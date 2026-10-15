@@ -3,8 +3,10 @@ use std::time::{Duration, Instant};
 use super::{ResumeAction, RuntimeTarget};
 use probe_rs_rpc::core_ops::{WireCoreStatus, WireSteppingMode};
 
-use gdbstub::target::ext::base::multithread::MultiThreadSingleStepOps;
-use gdbstub::target::ext::base::multithread::{MultiThreadResume, MultiThreadSingleStep};
+use gdbstub::target::ext::base::multithread::{
+    MultiThreadResume, MultiThreadSchedulerLocking, MultiThreadSchedulerLockingOps,
+    MultiThreadSingleStep, MultiThreadSingleStepOps,
+};
 
 /// How long a resumed core may still read as halted (#3965).
 const RESUME_SETTLE_TIMEOUT: Duration = Duration::from_millis(100);
@@ -13,43 +15,51 @@ impl MultiThreadResume for RuntimeTarget {
     fn resume(&mut self) -> Result<(), Self::Error> {
         self.running_cores.clear();
 
-        match self.resume_action {
-            (_, ResumeAction::Resume) => {
-                let cores: Vec<u32> = self.cores.iter().map(|core| core.index as u32).collect();
-                let mut statuses = self
-                    .block_on(self.session.resume_cores(Some(cores.clone())))?
-                    .statuses;
-
-                let start = Instant::now();
-                // Right after run(), a core can still read as halted with its previous reason,
-                // which would report an instant stop at the breakpoint gdb just continued from.
-                while statuses
-                    .iter()
-                    .any(|(_, status)| matches!(status, WireCoreStatus::Halted(_)))
-                    && start.elapsed() < RESUME_SETTLE_TIMEOUT
-                {
-                    std::thread::sleep(Duration::from_millis(1));
-                    statuses = self
-                        .block_on(self.session.cores_status(Some(cores.clone())))?
-                        .statuses;
+        let mut resume = Vec::new();
+        for core in &self.cores {
+            match self.resume_actions.get(&core.index) {
+                Some(ResumeAction::Step) => {
+                    self.block_on(
+                        self.session
+                            .debug_step(core.index as u32, WireSteppingMode::StepInstruction),
+                    )?;
+                    self.running_cores.push(core.index);
                 }
+                Some(ResumeAction::Resume) => resume.push(core.index as u32),
+                None if !self.scheduler_locked => resume.push(core.index as u32),
+                None => {}
+            }
+        }
 
-                self.running_cores = cores.into_iter().map(|index| index as usize).collect();
+        if !resume.is_empty() {
+            let mut statuses = self
+                .block_on(self.session.resume_cores(Some(resume.clone())))?
+                .statuses;
+
+            let start = Instant::now();
+            // Right after run(), a core can still read as halted with its previous reason,
+            // which would report an instant stop at the breakpoint gdb just continued from.
+            while statuses
+                .iter()
+                .any(|(_, status)| matches!(status, WireCoreStatus::Halted(_)))
+                && start.elapsed() < RESUME_SETTLE_TIMEOUT
+            {
+                std::thread::sleep(Duration::from_millis(1));
+                statuses = self
+                    .block_on(self.session.cores_status(Some(resume.clone())))?
+                    .statuses;
             }
-            (core_id, ResumeAction::Step) => {
-                self.block_on(
-                    self.session
-                        .debug_step(core_id as u32, WireSteppingMode::StepInstruction),
-                )?;
-                self.running_cores.push(core_id);
-            }
+
+            self.running_cores
+                .extend(resume.into_iter().map(|index| index as usize));
         }
 
         Ok(())
     }
 
     fn clear_resume_actions(&mut self) -> Result<(), Self::Error> {
-        self.resume_action = (0, ResumeAction::Resume);
+        self.resume_actions.clear();
+        self.scheduler_locked = false;
         Ok(())
     }
 
@@ -59,11 +69,15 @@ impl MultiThreadResume for RuntimeTarget {
         _signal: Option<gdbstub::common::Signal>,
     ) -> Result<(), Self::Error> {
         let core_id = tid.get() - 1;
-        self.resume_action = (core_id, ResumeAction::Resume);
+        self.resume_actions.insert(core_id, ResumeAction::Resume);
         Ok(())
     }
 
     fn support_single_step(&mut self) -> Option<MultiThreadSingleStepOps<'_, Self>> {
+        Some(self)
+    }
+
+    fn support_scheduler_locking(&mut self) -> Option<MultiThreadSchedulerLockingOps<'_, Self>> {
         Some(self)
     }
 }
@@ -75,7 +89,14 @@ impl MultiThreadSingleStep for RuntimeTarget {
         _signal: Option<gdbstub::common::Signal>,
     ) -> Result<(), Self::Error> {
         let core_id = tid.get() - 1;
-        self.resume_action = (core_id, ResumeAction::Step);
+        self.resume_actions.insert(core_id, ResumeAction::Step);
+        Ok(())
+    }
+}
+
+impl MultiThreadSchedulerLocking for RuntimeTarget {
+    fn set_resume_action_scheduler_lock(&mut self) -> Result<(), Self::Error> {
+        self.scheduler_locked = true;
         Ok(())
     }
 }
