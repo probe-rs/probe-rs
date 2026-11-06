@@ -40,6 +40,7 @@ use crate::rtt_client::{
     CreateRttClientRequest, CreateRttClientResponse, PollRttUpRequest, PollRttUpResponse,
     RttChannelRequest, RttChannelsResponse, RttDownRequest, RttDownResponse,
 };
+use crate::server_proof::{ServerProofRequest, ServerProofResponse};
 use crate::stack_trace::{
     LoadDebugInfoRequest, LoadDebugInfoResponse, TakeRichStackTraceRequest,
     TakeRichStackTraceResponse, TakeStackTraceRequest, TakeStackTraceResponse,
@@ -145,6 +146,7 @@ endpoints! {
     | CoreDumpEndpoint             | CoreDumpRequest          | CoreDumpResponse           | "core/dump"               |
     | CoreDumpDefaultEndpoint      | CoreAccessRequest        | CoreDumpDefaultResponse    | "core/dump_default"       |
     | HandleSemihostingEndpoint    | HandleSemihostingRequest | HandleSemihostingResponse  | "core/handle_semihosting" |
+    | ServerProofEndpoint          | ServerProofRequest       | ServerProofResponse        | "server_proof"            |
     | DisassembleEndpoint          | DisassembleRequest       | DisassembleResponse        | "core/disassemble"        |
 
     | ReadMemory8Endpoint       | ReadMemoryRequest       | ReadMemory8Response     | "memory/read8"      |
