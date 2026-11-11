@@ -71,7 +71,7 @@ impl Request for TestDomainTimeCommand {
     }
 }
 
-info_command!(0xFE, UartReceiveBufferSizeCommand, u32);
+info_command!(0xFB, UartReceiveBufferSizeCommand, u32);
 info_command!(0xFC, UartTransmitBufferSizeCommand, u32);
 info_command!(0xFD, SWOTraceBufferSizeCommand, u32);
 info_command!(0xFE, PacketCountCommand, u8);
