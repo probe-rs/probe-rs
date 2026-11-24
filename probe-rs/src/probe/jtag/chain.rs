@@ -4,7 +4,7 @@ use std::fmt;
 
 use probe_rs_target::ScanChainElement;
 
-use super::{JtagBatch, JtagChainAccess, JtagOp, TapState};
+use super::{JtagBatch, JtagChainAccess, JtagOp, TapState, dap::dap_instruction};
 use crate::probe::common::{
     bit_sequence_to_bitvec, common_sequence, extract_idcodes, extract_ir_lengths,
 };
@@ -238,15 +238,16 @@ impl<'p> JtagChain<'p> {
     /// Check whether the TAP at `tap` of [`Self::chain`] is a JTAG-DP, and reset the TAPs
     /// afterwards.
     ///
-    /// ADIv5 and ADIv6 give a JTAG-DP a 4-bit IR and a 35-bit DR behind DPACC. A boundary-scan
-    /// TAP can also have a 4-bit IR, but its DR behind that instruction has a different length.
+    /// A JTAG-DP has a 4-bit IR, or an 8-bit IR on SoC-600, and a 35-bit DR behind DPACC. A
+    /// boundary-scan TAP can have the same IR length, but its DR behind that instruction has a
+    /// different length.
     /// The check shifts a marker through DPACC and measures the delay. It ends with a read of
     /// RDBUFF in the DR, so the DR update on a JTAG-DP has no side effects.
     ///
-    /// Returns an error when the TAP is not in the chain, when it does not have a 4-bit IR, when
-    /// the other TAPs do not behave as BYPASS, or when the probe fails.
+    /// Returns an error when the TAP is not in the chain, when it does not have a 4-bit or 8-bit
+    /// IR, when the other TAPs do not behave as BYPASS, or when the probe fails.
     pub fn is_jtag_dp(&mut self, tap: usize) -> Result<bool, DebugProbeError> {
-        const DPACC: u64 = 0xA;
+        const DPACC: u32 = 0xA;
         const DPACC_LEN: usize = 35;
         /// RnW set, A[3:2] = 0b11.
         const RDBUFF_READ: u64 = 0b111;
@@ -257,9 +258,9 @@ impl<'p> JtagChain<'p> {
         let Some(params) = ChainParams::from_jtag_chain(chain, tap) else {
             return Err(DebugProbeError::TargetNotFound);
         };
-        if params.irlen != 4 {
+        if params.irlen != 4 && params.irlen != 8 {
             return Err(DebugProbeError::Other(format!(
-                "TAP {tap} has an IR length of {}, not 4",
+                "TAP {tap} has an IR length of {}, not 4 or 8",
                 params.irlen
             )));
         }
@@ -284,7 +285,11 @@ impl<'p> JtagChain<'p> {
         let mut dr = marker.clone();
         dr.extend(&BitSequence::repeat(false, params.drpre + params.drpost));
         dr.extend(&BitSequence::from_u64(DPACC_LEN, RDBUFF_READ));
-        self.shift_ir(&mut batch, &BitSequence::from_u64(params.irlen, DPACC));
+        let dpacc = dap_instruction(DPACC, params.irlen);
+        self.shift_ir(
+            &mut batch,
+            &BitSequence::from_u64(params.irlen, dpacc.into()),
+        );
         let dpacc_handle = self.exchange_dr(&mut batch, &dr);
         self.tap_reset(&mut batch);
 
@@ -934,6 +939,17 @@ mod tests {
             [vec![false; 2], vec![false; 35]],
         );
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn is_jtag_dp_uses_8_bit_dpacc() {
+        let chain = [ScanChainElement {
+            name: None,
+            ir_len: Some(8),
+        }];
+        let (result, probe) = is_jtag_dp(&chain, 0, [vec![false], vec![false; 35]]);
+        assert!(result.unwrap());
+        assert_eq!(probe.exchanges[2], BitSequence::from_u64(8, 0xFA));
     }
 
     #[test]
