@@ -142,6 +142,11 @@ pub fn read_chip_info_from_rom_table(
             let mut read_id = || {
                 ComponentInformationReader::new(base_address, &mut *memory)
                     .read_all()
+                    .inspect_err(|_| {
+                        tracing::error!(
+                            "\tFailed to read component information at {base_address:#x}."
+                        )
+                    })
                     .ok()
             };
             let mut id = read_id();
