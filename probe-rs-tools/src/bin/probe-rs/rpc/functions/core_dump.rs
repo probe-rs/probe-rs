@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use postcard_rpc::header::VarHeader;
 use probe_rs::{Core, CoreDump, CoreType, MemoryInterface, config::MemoryRegion};
+use probe_rs_debug::DebugInfo;
 use probe_rs_rpc::core_ops::{
     CoreAccessRequest, CoreDumpDefaultResponse, WireDefaultCoreDump, WireSkippedRange,
 };
@@ -67,16 +68,9 @@ pub async fn core_dump_default(
         })
         .collect();
 
-    let variable_ranges = match &debug_info {
-        Some(debug_info) => match variable_memory_ranges(debug_info, &mut core) {
-            Ok(variable_ranges) => variable_ranges,
-            Err(error) => {
-                tracing::warn!("The coredump leaves out the memory of the variables: {error}");
-                Vec::new()
-            }
-        },
-        None => Vec::new(),
-    };
+    let variable_ranges = debug_info
+        .map(|debug_info| variable_ranges(&debug_info, &mut core))
+        .unwrap_or_default();
 
     let mut dump = lift(CoreDump::dump_core(&mut core, Vec::new()))?;
     let mut reader = DumpReader {
@@ -98,6 +92,14 @@ pub async fn core_dump_default(
     Ok(WireDefaultCoreDump {
         dump: to_wire_core_dump(dump),
         skipped: reader.skipped,
+    })
+}
+
+/// The memory ranges that the variables of `core` point at, or none if the walk fails.
+fn variable_ranges(debug_info: &DebugInfo, core: &mut Core<'_>) -> Vec<Range<u64>> {
+    variable_memory_ranges(debug_info, core).unwrap_or_else(|error| {
+        tracing::warn!("The coredump leaves out the memory of the variables: {error}");
+        Vec::new()
     })
 }
 
