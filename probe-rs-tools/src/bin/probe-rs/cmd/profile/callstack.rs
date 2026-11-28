@@ -108,13 +108,21 @@ pub struct EntryPointAddressRangeError;
 fn get_entry_point_address_range<'data>(
     obj: &impl Object<'data>,
 ) -> Result<std::ops::Range<u64>, EntryPointAddressRangeError> {
-    let entry_start = obj.entry();
+    // On ARM, bit 0 of the entry point and of a Thumb function's symbol value is set.
+    let code_address = |address: u64| {
+        if obj.architecture() == object::Architecture::Arm {
+            address & !1
+        } else {
+            address
+        }
+    };
+    let entry_start = code_address(obj.entry());
 
     // find next function symbol after entry point
     let entry_end = obj
         .symbols()
         .filter(|sym| sym.kind() == object::SymbolKind::Text)
-        .map(|sym| sym.address())
+        .map(|sym| code_address(sym.address()))
         .filter(|addr| *addr > entry_start)
         .min()
         .ok_or(EntryPointAddressRangeError)?;
@@ -276,5 +284,18 @@ mod test {
 
         let expect = 0x42000020..0x42000104;
         assert_eq!(entry_point_address_range, expect);
+    }
+
+    #[test]
+    fn entry_point_address_range_of_a_thumb_elf_starts_at_the_first_instruction() {
+        let object_bytes =
+            std::fs::read(get_path_for_test_files("RP2040_full_unwind.elf")).unwrap();
+        let obj = object::File::parse(object_bytes.as_slice()).unwrap();
+
+        // `Reset` (entry point `0x100001c1`) is followed by `main` at `0x100001fc`.
+        assert_eq!(
+            get_entry_point_address_range(&obj).unwrap(),
+            0x100001c0..0x100001fc
+        );
     }
 }
