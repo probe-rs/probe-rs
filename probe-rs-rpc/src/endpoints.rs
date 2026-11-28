@@ -6,8 +6,8 @@ use crate::breakpoints::{
 };
 use crate::chip::{ChipInfoRequest, ChipInfoResponse, ListFamiliesResponse, LoadChipFamilyRequest};
 use crate::core_ops::{
-    CoreAccessRequest, CoreBreakpointsRequest, CoreDumpRequest, CoreHaltRequest,
-    CoreReadRegistersRequest, CoreVectorCatchRequest, CoreWriteRegRequest,
+    CoreAccessRequest, CoreBreakpointsRequest, CoreDumpDefaultResponse, CoreDumpRequest,
+    CoreHaltRequest, CoreReadRegistersRequest, CoreVectorCatchRequest, CoreWriteRegRequest,
     HandleSemihostingRequest, HandleSemihostingResponse, StepRequest, StepResult, WireCoreDump,
     WireCoreInformation, WireCoreMetadata, WireCoreStatus, WireRegisterReadResult,
 };
@@ -143,6 +143,7 @@ endpoints! {
     | CoreMetadataEndpoint         | CoreAccessRequest        | CoreMetadataResponse       | "core/metadata"           |
     | CoreReadRegistersEndpoint    | CoreReadRegistersRequest | CoreReadRegistersResponse  | "core/read_registers"     |
     | CoreDumpEndpoint             | CoreDumpRequest          | CoreDumpResponse           | "core/dump"               |
+    | CoreDumpDefaultEndpoint      | CoreAccessRequest        | CoreDumpDefaultResponse    | "core/dump_default"       |
     | HandleSemihostingEndpoint    | HandleSemihostingRequest | HandleSemihostingResponse  | "core/handle_semihosting" |
     | DisassembleEndpoint          | DisassembleRequest       | DisassembleResponse        | "core/disassemble"        |
 

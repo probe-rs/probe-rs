@@ -14,6 +14,7 @@ pub mod rust;
 
 mod parsing;
 mod value;
+pub(crate) use value::MAX_STRING_LENGTH;
 
 pub fn from_dwarf(language: DwLang) -> Box<dyn ProgrammingLanguage + Send + Sync> {
     match language {

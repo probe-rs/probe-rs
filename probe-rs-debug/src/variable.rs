@@ -1354,13 +1354,9 @@ impl Variable {
             return None;
         };
 
-        self.byte_size.map(|byte_size| {
-            if byte_size == 0 {
-                address..address + 4
-            } else {
-                address..(address + byte_size)
-            }
-        })
+        let byte_size = self.byte_size?;
+        let end = address.checked_add(if byte_size == 0 { 4 } else { byte_size })?;
+        Some(address..end)
     }
 }
 

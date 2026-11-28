@@ -7,6 +7,9 @@ use crate::{
 
 use probe_rs::MemoryInterface;
 
+/// The number of bytes of a string that the debugger reads at most.
+pub(crate) const MAX_STRING_LENGTH: usize = 200;
+
 /// Traits and Impl's to read from, and write to, memory value based on Variable::typ and Variable::location.
 pub trait Value {
     /// The MS DAP protocol passes the value as a string, so this trait is here to provide the memory read logic before returning it as a string.
@@ -162,12 +165,12 @@ impl Value for String {
                 //
                 // TODO: If implemented, the variable should not be fetched automatically,
                 // but only when requested by the user. This workaround can then be removed.
-                if string_length > 200 {
+                if string_length > MAX_STRING_LENGTH {
                     tracing::warn!(
-                        "Very long string ({} bytes), truncating to 200 bytes.",
+                        "Very long string ({} bytes), truncating to {MAX_STRING_LENGTH} bytes.",
                         string_length
                     );
-                    string_length = 200;
+                    string_length = MAX_STRING_LENGTH;
                 }
 
                 if string_length == 0 {
