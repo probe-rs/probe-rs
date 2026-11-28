@@ -176,15 +176,9 @@ fn variable_dump_ranges(
     };
     variable_ranges.sort_by_key(|range| range.start);
 
-    let regions = memory_map.iter().filter_map(|region| match region {
-        MemoryRegion::Ram(ram) if ram.is_readable() && ram.accessible_by(core_name) => {
-            Some(&ram.range)
-        }
-        MemoryRegion::Nvm(nvm) if nvm.is_readable() && nvm.accessible_by(core_name) => {
-            Some(&nvm.range)
-        }
-        _ => None,
-    });
+    let regions = memory_map
+        .iter()
+        .filter_map(|region| readable_region(region, core_name));
 
     let mut ranges = Vec::new();
     for region in regions {
@@ -193,6 +187,19 @@ fn variable_dump_ranges(
         })));
     }
     ranges
+}
+
+/// The range of `region` if it is RAM or non-volatile memory that `core_name` can read.
+fn readable_region<'a>(region: &'a MemoryRegion, core_name: &str) -> Option<&'a Range<u64>> {
+    match region {
+        MemoryRegion::Ram(ram) if ram.is_readable() && ram.accessible_by(core_name) => {
+            Some(&ram.range)
+        }
+        MemoryRegion::Nvm(nvm) if nvm.is_readable() && nvm.accessible_by(core_name) => {
+            Some(&nvm.range)
+        }
+        _ => None,
+    }
 }
 
 /// Joins the sorted `ranges` that are closer than [`VARIABLE_RANGE_JOIN_DISTANCE`].
