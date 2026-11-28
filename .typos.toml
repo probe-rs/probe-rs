@@ -1,6 +1,10 @@
 [files]
 # Keep the DAP schema identical to upstream, so the update workflow opens no PR for typo-only diffs.
-extend-exclude = ["probe-rs-tools/src/bin/probe-rs/cmd/dap_server/debug_adapter/dap/debugProtocol.*"]
+# The unwind test firmware must stay as it is, because its fixtures are built from it.
+extend-exclude = [
+    "probe-rs-tools/src/bin/probe-rs/cmd/dap_server/debug_adapter/dap/debugProtocol.*",
+    "probe-rs-debug/tests/debug-unwind-tests/firmware/",
+]
 
 [default]
 # Chip part numbers (e.g. PSC3P7GES3PAFQ1, STM32H747XI) are single caps+digit

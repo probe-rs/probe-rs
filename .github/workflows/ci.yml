@@ -141,7 +141,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@cargo-machete
-      - run: cargo machete
+      # The unwind test firmware crates are standalone, and their dependencies stay as they are.
+      - run: rm -r probe-rs-debug/tests/debug-unwind-tests/firmware && cargo machete
 
   doc:
     name: Check docs
