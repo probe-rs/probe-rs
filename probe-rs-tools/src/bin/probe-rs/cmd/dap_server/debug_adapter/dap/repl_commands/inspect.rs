@@ -51,7 +51,7 @@ static EXAMINE: ReplCommand = ReplCommand {
 #[distributed_slice(REPL_COMMANDS)]
 static DUMP: ReplCommand = ReplCommand {
     command: "dump",
-    help_text: "Create a core dump at a target location. Specify memory ranges to dump, or leave blank to dump all RAM.",
+    help_text: "Create a core dump at a target location. Specify memory ranges to dump, or leave blank to dump all RAM and the flash data that variables point at.",
     requires_target_halted: true,
     sub_commands: &[],
     args: &[

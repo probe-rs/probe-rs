@@ -111,6 +111,8 @@ pub struct SessionTargetMetadata {
     pub cores: Vec<(usize, CoreType)>,
     /// The readable RAM regions that each core can access, by core index. Aliases are included.
     pub ram_regions: HashMap<usize, Vec<Range<u64>>>,
+    /// The readable non-volatile memory regions that each core can access, by core index.
+    pub nvm_regions: HashMap<usize, Vec<Range<u64>>>,
 }
 
 impl SessionTargetMetadata {
@@ -138,6 +140,56 @@ impl SessionTargetMetadata {
 
         ranges
     }
+
+    /// Ranges closer than this are joined into one, to keep the number of reads small.
+    const VARIABLE_RANGE_JOIN_DISTANCE: u64 = 0x400;
+
+    /// The ranges of `variable_ranges` that a core dump of `core_index` reads in addition to
+    /// `dump_ranges`: those that lie in one RAM or non-volatile memory region of the core, and that
+    /// no range of `dump_ranges` holds. Ranges in the same region that are close are joined.
+    ///
+    /// Memory outside these regions, such as peripheral registers, can change when it is read.
+    pub(crate) fn variable_dump_ranges(
+        &self,
+        core_index: usize,
+        dump_ranges: &[Range<u64>],
+        mut variable_ranges: Vec<Range<u64>>,
+    ) -> Vec<Range<u64>> {
+        let contains = |outer: &Range<u64>, inner: &Range<u64>| {
+            outer.start <= inner.start && inner.end <= outer.end
+        };
+        variable_ranges.sort_by_key(|range| range.start);
+
+        let regions = [&self.ram_regions, &self.nvm_regions]
+            .into_iter()
+            .filter_map(|regions| regions.get(&core_index))
+            .flatten();
+
+        let mut ranges = Vec::new();
+        for region in regions {
+            ranges.extend(join_close_ranges(variable_ranges.iter().filter(|range| {
+                contains(region, range) && !dump_ranges.iter().any(|dump| contains(dump, range))
+            })));
+        }
+
+        ranges
+    }
+}
+
+/// Joins the sorted `ranges` that are closer than
+/// [`SessionTargetMetadata::VARIABLE_RANGE_JOIN_DISTANCE`].
+fn join_close_ranges<'a>(ranges: impl Iterator<Item = &'a Range<u64>>) -> Vec<Range<u64>> {
+    let mut joined: Vec<Range<u64>> = Vec::new();
+    for range in ranges {
+        let distance = SessionTargetMetadata::VARIABLE_RANGE_JOIN_DISTANCE;
+        match joined.last_mut() {
+            Some(last) if range.start <= last.end.saturating_add(distance) => {
+                last.end = last.end.max(range.end);
+            }
+            _ => joined.push(range.clone()),
+        }
+    }
+    joined
 }
 
 /// A DAP backend that drives a remote target over RPC.
@@ -568,8 +620,9 @@ impl RpcBackend {
     /// external memory, which takes minutes to read and can exceed the RPC reply limit.
     const MAX_DEFAULT_DUMP_RANGE: u64 = 16 * 1024 * 1024;
 
-    /// Dumps the registers of `core_index` and the memory ranges of
-    /// [`SessionTargetMetadata::default_dump_ranges`].
+    /// Dumps the registers of `core_index`, the memory ranges of
+    /// [`SessionTargetMetadata::default_dump_ranges`], and the memory that the variables of the core
+    /// cover outside those ranges, for example data in flash that a pointer points at.
     ///
     /// Each range is read on its own. A range that the target cannot read, or that is larger than
     /// [`Self::MAX_DEFAULT_DUMP_RANGE`], is left out of the dump and returned with the reason. A
@@ -580,29 +633,87 @@ impl RpcBackend {
     ) -> Result<(probe_rs::CoreDump, Vec<(Range<u64>, String)>), Error> {
         let mut dump = self.dump_core(core_index, Vec::new()).await?;
 
-        let mut data = Vec::new();
-        let mut skipped = Vec::new();
-        for range in self.target_metadata.default_dump_ranges(core_index) {
-            if range.end - range.start > Self::MAX_DEFAULT_DUMP_RANGE {
-                let limit_mib = Self::MAX_DEFAULT_DUMP_RANGE / (1024 * 1024);
-                skipped.push((range, format!("larger than {limit_mib} MiB")));
-                continue;
+        let ranges = self.target_metadata.default_dump_ranges(core_index);
+        let variable_ranges = match self.core(core_index).variable_memory_ranges().await {
+            Ok(variable_ranges) => variable_ranges,
+            Err(ClientError::Remote(error)) => {
+                tracing::warn!("The coredump leaves out the memory of the variables: {error}");
+                Vec::new()
             }
+            Err(error) => return Err(rpc_err(error)),
+        };
+        let (small, large): (Vec<_>, Vec<_>) = ranges
+            .into_iter()
+            .partition(|range| range.end - range.start <= Self::MAX_DEFAULT_DUMP_RANGE);
+        // A variable in a range that is too large to dump is still dumped on its own.
+        let variable_ranges =
+            self.target_metadata
+                .variable_dump_ranges(core_index, &small, variable_ranges);
+        let limit_mib = Self::MAX_DEFAULT_DUMP_RANGE / (1024 * 1024);
+        let mut skipped: Vec<_> = large
+            .into_iter()
+            .map(|range| (range, format!("larger than {limit_mib} MiB")))
+            .collect();
 
-            match self.core(core_index).dump_core(vec![range.clone()]).await {
-                Ok(range_dump) => data.extend(range_dump.data),
-                Err(ClientError::Remote(error)) => {
-                    // The server reports a failed memory read and a failed probe the same way.
-                    // A failed probe also fails the status read.
-                    self.status(core_index).await?;
-                    skipped.push((range, error.to_string()));
+        let (mut data, small_skipped) = self.dump_each_range(core_index, small).await?;
+        skipped.extend(small_skipped);
+
+        // The variable ranges are small and many, so read them together when the target can read
+        // all of them.
+        if !variable_ranges.is_empty() {
+            match self
+                .dump_ranges(core_index, variable_ranges.clone())
+                .await?
+            {
+                Ok(variable_data) => data.extend(variable_data),
+                Err(_) => {
+                    let (variable_data, variable_skipped) =
+                        self.dump_each_range(core_index, variable_ranges).await?;
+                    data.extend(variable_data);
+                    skipped.extend(variable_skipped);
                 }
-                Err(error) => return Err(rpc_err(error)),
             }
         }
         dump.data = merge_adjacent_ranges(data);
 
         Ok((dump, skipped))
+    }
+
+    /// Reads `ranges`. The inner error is the reason why the target cannot read them. A failed
+    /// connection to the RPC server or to the probe is the outer error.
+    async fn dump_ranges(
+        &mut self,
+        core_index: usize,
+        ranges: Vec<Range<u64>>,
+    ) -> Result<Result<Vec<(Range<u64>, Vec<u8>)>, String>, Error> {
+        match self.core(core_index).dump_core(ranges).await {
+            Ok(range_dump) => Ok(Ok(range_dump.data)),
+            Err(ClientError::Remote(error)) => {
+                // The server reports a failed memory read and a failed probe the same way.
+                // A failed probe also fails the status read.
+                self.status(core_index).await?;
+                Ok(Err(error.to_string()))
+            }
+            Err(error) => Err(rpc_err(error)),
+        }
+    }
+
+    /// Reads each of `ranges` on its own, and returns the data and the ranges that the target
+    /// cannot read, with the reason.
+    async fn dump_each_range(
+        &mut self,
+        core_index: usize,
+        ranges: Vec<Range<u64>>,
+    ) -> Result<(Vec<(Range<u64>, Vec<u8>)>, Vec<(Range<u64>, String)>), Error> {
+        let mut data = Vec::new();
+        let mut skipped = Vec::new();
+        for range in ranges {
+            match self.dump_ranges(core_index, vec![range.clone()]).await? {
+                Ok(range_data) => data.extend(range_data),
+                Err(reason) => skipped.push((range, reason)),
+            }
+        }
+        Ok((data, skipped))
     }
 
     pub(crate) async fn handle_semihosting(
@@ -972,26 +1083,21 @@ impl RpcBackend {
 
 impl From<WireSessionTargetMetadata> for SessionTargetMetadata {
     fn from(wire: WireSessionTargetMetadata) -> Self {
-        let ram_regions = wire
-            .cores
-            .iter()
-            .map(|core| {
-                let ranges = wire
-                    .memory_map
-                    .iter()
-                    .filter_map(|region| match region {
-                        WireMemoryRegion::Ram(ram)
-                            if ram.access.unwrap_or_default().read
-                                && ram.cores.contains(&core.name) =>
-                        {
-                            Some(ram.range.0..ram.range.1)
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                (core.index as usize, ranges)
-            })
-            .collect();
+        let regions_by_core = |region_of: fn(&WireMemoryRegion, &str) -> Option<Range<u64>>| {
+            wire.cores
+                .iter()
+                .map(|core| {
+                    let ranges = wire
+                        .memory_map
+                        .iter()
+                        .filter_map(|region| region_of(region, &core.name))
+                        .collect();
+                    (core.index as usize, ranges)
+                })
+                .collect::<HashMap<_, _>>()
+        };
+        let ram_regions = regions_by_core(readable_ram_region);
+        let nvm_regions = regions_by_core(readable_nvm_region);
 
         Self {
             target_name: wire.target_name,
@@ -1002,8 +1108,27 @@ impl From<WireSessionTargetMetadata> for SessionTargetMetadata {
                 .map(|core| (core.index as usize, from_wire_core_type(core.core_type)))
                 .collect(),
             ram_regions,
+            nvm_regions,
         }
     }
+}
+
+/// The range of `region` if it is RAM that `core` can read.
+fn readable_ram_region(region: &WireMemoryRegion, core: &str) -> Option<Range<u64>> {
+    let WireMemoryRegion::Ram(ram) = region else {
+        return None;
+    };
+    let readable = ram.access.unwrap_or_default().read && ram.cores.iter().any(|c| c == core);
+    readable.then_some(ram.range.0..ram.range.1)
+}
+
+/// The range of `region` if it is non-volatile memory that `core` can read.
+fn readable_nvm_region(region: &WireMemoryRegion, core: &str) -> Option<Range<u64>> {
+    let WireMemoryRegion::Nvm(nvm) = region else {
+        return None;
+    };
+    let readable = nvm.access.unwrap_or_default().read && nvm.cores.iter().any(|c| c == core);
+    readable.then_some(nvm.range.0..nvm.range.1)
 }
 
 /// Joins memory chunks that touch, so that a read across a region boundary finds one chunk.
@@ -1179,7 +1304,7 @@ mod test {
         core_type: probe_rs_rpc::core_ops::WireCoreType,
     ) -> probe_rs_rpc::info::WireSessionTargetMetadata {
         use probe_rs_rpc::chip::{
-            GenericRegion, MemoryAccess, MemoryRegion as WireMemoryRegion, RamRegion,
+            GenericRegion, MemoryAccess, MemoryRegion as WireMemoryRegion, NvmRegion, RamRegion,
         };
         use probe_rs_rpc::info::{WireSessionCore, WireSessionTargetMetadata};
 
@@ -1208,6 +1333,13 @@ mod test {
                 },
             ],
             memory_map: vec![
+                WireMemoryRegion::Nvm(NvmRegion {
+                    name: None,
+                    range: (0x0000_0000, 0x0004_0000),
+                    cores: vec!["app".to_string()],
+                    is_alias: false,
+                    access: None,
+                }),
                 ram(0x0080_0000, 0x0082_0000, &["app", "net"], None),
                 WireMemoryRegion::Generic(GenericRegion {
                     name: None,
@@ -1267,6 +1399,36 @@ mod test {
         assert_eq!(
             metadata.default_dump_ranges(0),
             vec![0x0080_0000..0x0082_0000, 0x2000_0000..0x2002_0000]
+        );
+    }
+
+    #[test]
+    fn variable_dump_ranges_are_the_new_ranges_in_memory_regions_joined() {
+        use super::SessionTargetMetadata;
+
+        let metadata = SessionTargetMetadata::from(wire_metadata(
+            probe_rs_rpc::core_ops::WireCoreType::Armv8m,
+        ));
+        let dump_ranges = metadata.default_dump_ranges(0);
+
+        let variable_ranges = vec![
+            // Flash, close together: joined.
+            0x0000_1000..0x0000_1010,
+            0x0000_1200..0x0000_1204,
+            // Flash, far from the others.
+            0x0000_8000..0x0000_8004,
+            // Inside a RAM range that the dump already reads.
+            0x2000_0100..0x2000_0104,
+            // Peripheral registers, and memory outside every region.
+            0x4000_0000..0x4000_0004,
+            0x6000_0000..0x6000_0004,
+            // Runs past the end of flash.
+            0x0003_FFFC..0x0004_0004,
+        ];
+
+        assert_eq!(
+            metadata.variable_dump_ranges(0, &dump_ranges, variable_ranges),
+            vec![0x0000_1000..0x0000_1204, 0x0000_8000..0x0000_8004]
         );
     }
 

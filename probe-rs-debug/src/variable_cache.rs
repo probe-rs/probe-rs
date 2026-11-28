@@ -1,5 +1,5 @@
 use super::*;
-use crate::{stack_frame::StackFrameInfo, unit_info::UnitInfo};
+use crate::{language::MAX_STRING_LENGTH, stack_frame::StackFrameInfo, unit_info::UnitInfo};
 use gimli::UnitOffset;
 use probe_rs::Error;
 use probe_rs_target::MemoryRange;
@@ -528,9 +528,7 @@ impl VariableCache {
                 // This memory may need to be read by 32-bit aligned words, so make sure
                 // the range is aligned to 32 bits.
                 memory_range.align_to_32_bits();
-                if !memory_ranges.contains(&memory_range) {
-                    memory_ranges.push(memory_range);
-                }
+                memory_ranges.push(memory_range);
             }
 
             // The datatype &str is a special case, because it is stores a pointer to the string data,
@@ -571,19 +569,21 @@ impl VariableCache {
                             "Failed to find string location or length for variable: {:?}",
                             variable
                         );
-                    } else {
-                        let mut memory_range =
-                            string_location..(string_location + string_length as u64);
+                    } else if let Some(string_end) =
+                        string_location.checked_add(string_length.min(MAX_STRING_LENGTH) as u64)
+                    {
+                        // The debugger reads at most `MAX_STRING_LENGTH` bytes of a string.
+                        let mut memory_range = string_location..string_end;
                         // This memory might need to be read by 32-bit aligned words, so make sure
                         // the range is aligned to 32 bits.
                         memory_range.align_to_32_bits();
-                        if !memory_ranges.contains(&memory_range) {
-                            memory_ranges.push(memory_range);
-                        }
+                        memory_ranges.push(memory_range);
                     }
                 }
             }
         }
+        memory_ranges.sort_by_key(|range| (range.start, range.end));
+        memory_ranges.dedup();
         memory_ranges
     }
 }

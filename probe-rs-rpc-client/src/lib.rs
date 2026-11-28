@@ -104,8 +104,8 @@ use probe_rs_rpc::{
     SelectProbeEndpoint, SemihostingTopic, SerialTopic, SerialWriteEndpoint, SetVariableEndpoint,
     TakeRichStackTraceEndpoint, TakeStackTraceEndpoint, TargetInfoDataTopic, TargetInfoEndpoint,
     TargetMetadataEndpoint, TempFileDataEndpoint, TestKickoffEndpoint, TokioSpawner,
-    VariablesEndpoint, VerifyEndpoint, WriteBytesEndpoint, WriteMemory8Endpoint,
-    WriteMemory16Endpoint, WriteMemory32Endpoint, WriteMemory64Endpoint,
+    VariableMemoryRangesEndpoint, VariablesEndpoint, VerifyEndpoint, WriteBytesEndpoint,
+    WriteMemory8Endpoint, WriteMemory16Endpoint, WriteMemory32Endpoint, WriteMemory64Endpoint,
 };
 use probe_rs_rpc::{FlashLoader, Key, RttClient, Session};
 
@@ -1772,6 +1772,14 @@ impl CoreInterface {
                 core: self.core,
                 ids,
             })
+            .await
+    }
+
+    /// The memory ranges that the variables of the halted core cover, including the data that they
+    /// point at. Empty when the session has no debug information.
+    pub async fn variable_memory_ranges(&self) -> Result<Vec<std::ops::Range<u64>>, ClientError> {
+        self.client
+            .send_resp::<VariableMemoryRangesEndpoint, _>(&self.access_request())
             .await
     }
 

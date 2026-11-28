@@ -33,7 +33,9 @@ use crate::rpc::{
             clean_up_rtt, clear_rtt_control_block, create_rtt_client, get_rtt_channels,
             poll_rtt_up, write_rtt_down,
         },
-        stack_trace::{load_debug_info, take_rich_stack_trace, take_stack_trace},
+        stack_trace::{
+            load_debug_info, take_rich_stack_trace, take_stack_trace, variable_memory_ranges,
+        },
         test::{list_tests, run_test, test_kickoff},
     },
 };
@@ -605,6 +607,7 @@ postcard_rpc::define_dispatch! {
         | CoreMetadataEndpoint             | async | core_metadata              |
         | CoreReadRegistersEndpoint        | async | core_read_registers        |
         | CoreDumpEndpoint                 | async | core_dump                  |
+        | VariableMemoryRangesEndpoint     | async | variable_memory_ranges     |
         | HandleSemihostingEndpoint        | async | core_handle_semihosting    |
 
         | ReadMemory8Endpoint              | async | read_memory                |

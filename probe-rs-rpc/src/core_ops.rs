@@ -13,6 +13,8 @@ pub struct CoreAccessRequest {
     pub core: u32,
 }
 
+pub type VariableMemoryRangesResponse = RpcResult<Vec<Range<u64>>>;
+
 /// Live core properties needed to select the matching static register file.
 #[derive(Debug, Serialize, Deserialize, Schema, Clone, Copy, PartialEq, Eq)]
 pub struct WireCoreMetadata {
