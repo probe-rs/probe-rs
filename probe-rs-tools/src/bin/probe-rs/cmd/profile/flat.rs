@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
@@ -14,6 +16,9 @@ use probe_rs::architecture::arm::{
 use addr2line::Loader;
 use anyhow::anyhow;
 use itm::TracePacket;
+use object::Endianness;
+use object::elf::{EM_ARM, FileHeader32};
+use object::read::elf::FileHeader;
 
 #[derive(clap::Args, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FlatProfileArgs {
@@ -167,15 +172,38 @@ pub(super) fn flat_profile(
     Ok(())
 }
 
+/// Returns whether the file at `path` is a 32-bit ARM ELF file. Reads only the ELF header.
+fn is_arm_elf(path: &Path) -> std::io::Result<bool> {
+    let mut header = [0; size_of::<FileHeader32<Endianness>>()];
+    match File::open(path)?.read_exact(&mut header) {
+        Ok(()) => {}
+        // Too short for an ELF32 header, so not a 32-bit ELF file.
+        Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    let Ok(header) = FileHeader32::<Endianness>::parse(&header[..]) else {
+        return Ok(false);
+    };
+    Ok(header
+        .endian()
+        .is_ok_and(|endian| header.e_machine(endian) == EM_ARM))
+}
+
 // Wrapper around addr2line that allows the caller to look up function names
 pub(crate) struct Symbols {
     loader: Loader,
+    /// True for an ARM ELF file, where the symbol value of a Thumb function has bit 0 set.
+    thumb_symbols: bool,
 }
 
 impl Symbols {
     pub fn try_from(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         let loader = Loader::new(path)?;
-        Ok(Self { loader })
+        let thumb_symbols = is_arm_elf(path)?;
+        Ok(Self {
+            loader,
+            thumb_symbols,
+        })
     }
 
     /// Returns the name of the function at the given address, if one can be found.
@@ -197,7 +225,15 @@ impl Symbols {
                     .function
                     .and_then(|name| name.demangle().map(|s| s.into_owned()).ok())
             })
-            .or_else(|| self.loader.find_symbol(addr).map(|sym| sym.to_string()))
+            .or_else(|| self.find_symbol(addr))
+    }
+
+    /// Returns the name of the symbol that covers the given address.
+    fn find_symbol(&self, addr: u64) -> Option<String> {
+        // A Thumb function covers `value..value + size`, with bit 0 set in `value`. Setting bit 0
+        // of `addr` keeps it in the same instruction, also for an ARM-state function.
+        let addr = if self.thumb_symbols { addr | 1 } else { addr };
+        self.loader.find_symbol(addr).map(|sym| sym.to_string())
     }
 
     /// Returns the file name and line number of the function at the given address, if one can be.
@@ -210,5 +246,40 @@ impl Symbols {
 
             Some((file, line))
         })
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use std::path::{Path, PathBuf};
+
+    use super::{Symbols, is_arm_elf};
+
+    fn test_elf(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../probe-rs-debug/tests/debug-unwind-tests")
+            .join(name)
+    }
+
+    #[test]
+    fn is_arm_elf_reads_the_machine_from_the_header() {
+        assert!(is_arm_elf(&test_elf("RP2040_full_unwind.elf")).unwrap());
+        // A 32-bit RISC-V ELF file.
+        assert!(!is_arm_elf(&test_elf("esp32c3_full_unwind.elf")).unwrap());
+        // Not an ELF file.
+        let cargo_toml = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(!is_arm_elf(&cargo_toml).unwrap());
+    }
+
+    #[test]
+    fn find_symbol_returns_the_thumb_function_that_starts_at_the_address() {
+        let symbols = Symbols::try_from(&test_elf("RP2040_full_unwind.elf")).unwrap();
+
+        // `SysTick` starts where `__cortex_m_rt_main` ends.
+        assert_eq!(
+            symbols.find_symbol(0x1000_034a).as_deref(),
+            Some("_ZN6RP204018__cortex_m_rt_main17h39f2ec44e874f1e2E")
+        );
+        assert_eq!(symbols.find_symbol(0x1000_034c).as_deref(), Some("SysTick"));
     }
 }

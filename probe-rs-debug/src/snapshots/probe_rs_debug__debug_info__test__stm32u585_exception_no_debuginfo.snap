@@ -2,7 +2,7 @@
 source: probe-rs-debug/src/debug_info.rs
 expression: stack_frames
 ---
-- function_name: "<unknown function @ 0x08000858>"
+- function_name: SVCall
   source_location: ~
   registers:
     - core_register:

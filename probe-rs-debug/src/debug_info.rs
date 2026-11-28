@@ -46,6 +46,9 @@ pub struct DebugInfo {
     /// Wrapped in a [`Mutex`] because `addr2line::Loader` is `Send` but not
     /// `Sync`, while [`DebugInfo`] must be both so an RPC server can share it.
     pub(crate) addr2line: Option<Mutex<Box<addr2line::Loader>>>,
+
+    /// True for an ARM ELF file, where the symbol value of a Thumb function has bit 0 set.
+    thumb_symbols: bool,
 }
 
 impl DebugInfo {
@@ -115,6 +118,7 @@ impl DebugInfo {
             unit_infos,
             endianness,
             addr2line: None,
+            thumb_symbols: object.architecture() == object::Architecture::Arm,
         })
     }
 
@@ -156,6 +160,7 @@ impl DebugInfo {
                 unit_infos: Vec::new(),
                 endianness,
                 addr2line: None,
+                thumb_symbols: false,
             })
         };
 
@@ -371,6 +376,13 @@ impl DebugInfo {
     pub(crate) fn find_symbol(&self, address: u64) -> Option<String> {
         // `Loader` is not `Sync`; serialize lookups against the shared cache.
         let addr2line = self.addr2line.as_ref()?.lock().ok()?;
+        // A Thumb function covers `value..value + size`, with bit 0 set in `value`. Setting bit 0
+        // of `address` keeps it in the same instruction, also for an ARM-state function.
+        let address = if self.thumb_symbols {
+            address | 1
+        } else {
+            address
+        };
         addr2line.find_symbol(address).map(str::to_string)
     }
 
@@ -621,6 +633,21 @@ mod test {
         DebugInfo::from_file(&path).unwrap_or_else(|err: crate::DebugError| {
             panic!("Failed to open file {}: {:?}", path.display(), err)
         })
+    }
+
+    #[test]
+    fn find_symbol_returns_the_thumb_function_that_starts_at_the_address() {
+        let debug_info = load_test_elf_as_debug_info("debug-unwind-tests/RP2040_full_unwind.elf");
+
+        // `SysTick` starts where `__cortex_m_rt_main` ends.
+        assert_eq!(
+            debug_info.find_symbol(0x1000_034a).as_deref(),
+            Some("_ZN6RP204018__cortex_m_rt_main17h39f2ec44e874f1e2E")
+        );
+        assert_eq!(
+            debug_info.find_symbol(0x1000_034c).as_deref(),
+            Some("SysTick")
+        );
     }
 
     #[test]
