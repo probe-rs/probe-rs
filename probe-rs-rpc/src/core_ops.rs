@@ -13,7 +13,21 @@ pub struct CoreAccessRequest {
     pub core: u32,
 }
 
-pub type VariableMemoryRangesResponse = RpcResult<Vec<Range<u64>>>;
+/// A range that the default core dump left out, and why.
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
+pub struct WireSkippedRange {
+    pub range: Range<u64>,
+    pub reason: String,
+}
+
+/// A core dump with the default memory ranges, and the ranges that it left out.
+#[derive(Serialize, Deserialize, Schema)]
+pub struct WireDefaultCoreDump {
+    pub dump: WireCoreDump,
+    pub skipped: Vec<WireSkippedRange>,
+}
+
+pub type CoreDumpDefaultResponse = RpcResult<WireDefaultCoreDump>;
 
 /// Live core properties needed to select the matching static register file.
 #[derive(Debug, Serialize, Deserialize, Schema, Clone, Copy, PartialEq, Eq)]

@@ -6,7 +6,6 @@ use probe_rs_debug::{
     DebugInfo, DebugRegisters, StackFrame, StackFrameInfo, VariableCache,
     exception_handler_for_core,
 };
-use probe_rs_rpc::core_ops::{CoreAccessRequest, VariableMemoryRangesResponse};
 use probe_rs_rpc::stack_trace::{
     LoadDebugInfoRequest, LoadDebugInfoResponse, RichStackTrace, RichStackTraceFrame,
     RichStackTraces, SourceLocation, StackTrace, StackTraceFrame, StackTraces,
@@ -260,37 +259,19 @@ const VARIABLE_MEMORY_FRAME_LIMIT: usize = 1000;
 
 /// The memory ranges that the static variables and the local variables of every stack frame of a
 /// halted core cover, including the data that they point at.
-pub async fn variable_memory_ranges(
-    ctx: &mut RpcContext,
-    _header: VarHeader,
-    request: CoreAccessRequest,
-) -> VariableMemoryRangesResponse {
-    let debug_info = ctx
-        .with_server_debug_state(request.sessid, |state| state.debug_info.clone())
-        .await;
-    let Some(debug_info) = debug_info else {
-        return Ok(Vec::new());
-    };
-
-    let mut session = ctx.session(request.sessid).await;
-    let mut core = lift(session.core(request.core as usize))?;
-    if !lift(core.core_halted())? {
-        Err("The core must be halted to find the memory of its variables")?;
-    }
+pub(crate) fn variable_memory_ranges(
+    debug_info: &DebugInfo,
+    core: &mut Core<'_>,
+) -> Result<Vec<Range<u64>>, Error> {
     let core_type = core.core_type();
-    let mut frames = lift(unwind_with_locals(
-        &debug_info,
-        &mut core,
-        core_type,
-        VARIABLE_MEMORY_FRAME_LIMIT,
-    ))?;
+    let mut frames = unwind_with_locals(debug_info, core, core_type, VARIABLE_MEMORY_FRAME_LIMIT)?;
 
     // Static variables need no stack frame, only the registers of the core.
-    let core_registers = DebugRegisters::from_core(&mut core);
+    let core_registers = DebugRegisters::from_core(core);
     let mut static_variables = debug_info.create_static_scope_cache();
     static_variables.recurse_deferred_variables(
-        &debug_info,
-        &mut core,
+        debug_info,
+        core,
         VARIABLE_MEMORY_DEPTH,
         &StackFrameInfo {
             registers: &core_registers,
@@ -301,7 +282,7 @@ pub async fn variable_memory_ranges(
     );
     let mut ranges = static_variables.get_discrete_memory_ranges();
 
-    ranges.extend(frame_variable_ranges(&debug_info, &mut core, &mut frames));
+    ranges.extend(frame_variable_ranges(debug_info, core, &mut frames));
 
     Ok(ranges)
 }

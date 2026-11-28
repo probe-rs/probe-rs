@@ -40,8 +40,8 @@ use probe_rs_rpc::core_ops::{
     CoreAccessRequest, CoreBreakpointsRequest, CoreDumpRequest, CoreHaltRequest,
     CoreReadRegistersRequest, CoreVectorCatchRequest, CoreWriteRegRequest,
     HandleSemihostingRequest, HandleSemihostingResult, StepRequest, StepResponse, WireCoreDump,
-    WireCoreInformation, WireCoreMetadata, WireCoreStatus, WireRegisterId, WireRegisterReadResult,
-    WireRegisterValue, WireSteppingMode, WireVectorCatchCondition,
+    WireCoreInformation, WireCoreMetadata, WireCoreStatus, WireDefaultCoreDump, WireRegisterId,
+    WireRegisterReadResult, WireRegisterValue, WireSteppingMode, WireVectorCatchCondition,
 };
 use probe_rs_rpc::cores::{CoresRequest, CoresStatusMap, HaltCoresRequest};
 use probe_rs_rpc::debug_vars::{
@@ -89,11 +89,11 @@ use probe_rs_rpc::transport::{
 use probe_rs_rpc::{
     AttachEndpoint, BootEndpoint, BuildEndpoint, ChipInfoEndpoint, CleanUpRttEndpoint,
     ClearCoreDebugStateEndpoint, ClearRttControlBlockEndpoint, CoreClearHwBpsEndpoint,
-    CoreDumpEndpoint, CoreEnableVcEndpoint, CoreHaltEndpoint, CoreMetadataEndpoint,
-    CoreReadRegistersEndpoint, CoreRunEndpoint, CoreSetHwBpsEndpoint, CoreStatusEndpoint,
-    CoreStepEndpoint, CoreWriteRegEndpoint, CoresStatusEndpoint, CreateRttClientEndpoint,
-    CreateTempFileEndpoint, DisassembleEndpoint, EraseAllEndpoint, EraseRangeEndpoint,
-    EvaluateEndpoint, FlashEndpoint, GetRttChannelsEndpoint, HaltCoresEndpoint,
+    CoreDumpDefaultEndpoint, CoreDumpEndpoint, CoreEnableVcEndpoint, CoreHaltEndpoint,
+    CoreMetadataEndpoint, CoreReadRegistersEndpoint, CoreRunEndpoint, CoreSetHwBpsEndpoint,
+    CoreStatusEndpoint, CoreStepEndpoint, CoreWriteRegEndpoint, CoresStatusEndpoint,
+    CreateRttClientEndpoint, CreateTempFileEndpoint, DisassembleEndpoint, EraseAllEndpoint,
+    EraseRangeEndpoint, EvaluateEndpoint, FlashEndpoint, GetRttChannelsEndpoint, HaltCoresEndpoint,
     HandleSemihostingEndpoint, ListChipFamiliesEndpoint, ListProbesEndpoint, ListTestsEndpoint,
     LoadChipFamilyEndpoint, LoadDebugInfoEndpoint, LoadRegionEndpoint, LoadSvdEndpoint,
     MonitorEndpoint, NewFlashLoaderEndpoint, PollRttUpEndpoint, ProgressEventTopic,
@@ -104,8 +104,8 @@ use probe_rs_rpc::{
     SelectProbeEndpoint, SemihostingTopic, SerialTopic, SerialWriteEndpoint, SetVariableEndpoint,
     TakeRichStackTraceEndpoint, TakeStackTraceEndpoint, TargetInfoDataTopic, TargetInfoEndpoint,
     TargetMetadataEndpoint, TempFileDataEndpoint, TestKickoffEndpoint, TokioSpawner,
-    VariableMemoryRangesEndpoint, VariablesEndpoint, VerifyEndpoint, WriteBytesEndpoint,
-    WriteMemory8Endpoint, WriteMemory16Endpoint, WriteMemory32Endpoint, WriteMemory64Endpoint,
+    VariablesEndpoint, VerifyEndpoint, WriteBytesEndpoint, WriteMemory8Endpoint,
+    WriteMemory16Endpoint, WriteMemory32Endpoint, WriteMemory64Endpoint,
 };
 use probe_rs_rpc::{FlashLoader, Key, RttClient, Session};
 
@@ -1775,11 +1775,12 @@ impl CoreInterface {
             .await
     }
 
-    /// The memory ranges that the variables of the halted core cover, including the data that they
-    /// point at. Empty when the session has no debug information.
-    pub async fn variable_memory_ranges(&self) -> Result<Vec<std::ops::Range<u64>>, ClientError> {
+    /// Dump the halted core server-side with the default memory ranges: all RAM, the System
+    /// Control Space on Cortex-M, and the memory that variables point at. Also returns the ranges
+    /// that the dump left out, with the reason.
+    pub async fn dump_core_default(&self) -> Result<WireDefaultCoreDump, ClientError> {
         self.client
-            .send_resp::<VariableMemoryRangesEndpoint, _>(&self.access_request())
+            .send_resp::<CoreDumpDefaultEndpoint, _>(&self.access_request())
             .await
     }
 

@@ -9,6 +9,7 @@ use crate::rpc::{
     functions::{
         breakpoints::{resolve_source_breakpoints, resolve_source_locations},
         chip::{chip_info, list_families, load_chip_family},
+        core_dump::core_dump_default,
         core_ops::{
             core_clear_hw_bps, core_dump, core_enable_vc, core_halt, core_handle_semihosting,
             core_metadata, core_read_registers, core_run, core_set_hw_bps, core_status, core_step,
@@ -33,9 +34,7 @@ use crate::rpc::{
             clean_up_rtt, clear_rtt_control_block, create_rtt_client, get_rtt_channels,
             poll_rtt_up, write_rtt_down,
         },
-        stack_trace::{
-            load_debug_info, take_rich_stack_trace, take_stack_trace, variable_memory_ranges,
-        },
+        stack_trace::{load_debug_info, take_rich_stack_trace, take_stack_trace},
         test::{list_tests, run_test, test_kickoff},
     },
 };
@@ -69,6 +68,7 @@ use tokio_util::sync::CancellationToken;
 
 pub mod breakpoints;
 pub mod chip;
+pub mod core_dump;
 pub mod core_ops;
 pub mod cores;
 pub mod debug_vars;
@@ -607,7 +607,7 @@ postcard_rpc::define_dispatch! {
         | CoreMetadataEndpoint             | async | core_metadata              |
         | CoreReadRegistersEndpoint        | async | core_read_registers        |
         | CoreDumpEndpoint                 | async | core_dump                  |
-        | VariableMemoryRangesEndpoint     | async | variable_memory_ranges     |
+        | CoreDumpDefaultEndpoint          | async | core_dump_default          |
         | HandleSemihostingEndpoint        | async | core_handle_semihosting    |
 
         | ReadMemory8Endpoint              | async | read_memory                |
