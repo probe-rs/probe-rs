@@ -159,12 +159,15 @@ pub struct Registry {
     families: Vec<ChipFamily>,
 }
 
-/// A list of all targets
-static BUILTIN_TARGETS: LazyLock<RwLock<Vec<ChipFamily>>> =
-    LazyLock::new(|| RwLock::new(builtin_targets()));
+/// The targets built into probe-rs. They are decoded on first use.
+static BUILTIN_TARGETS: LazyLock<Vec<ChipFamily>> = LazyLock::new(builtin_targets);
+
+/// The targets added by plugins. They are stored separately so that adding a target does not
+/// decode [`BUILTIN_TARGETS`].
+static PLUGIN_TARGETS: RwLock<Vec<ChipFamily>> = RwLock::new(Vec::new());
 
 pub fn add_builtin_target(family: ChipFamily) {
-    BUILTIN_TARGETS.write().push(family);
+    PLUGIN_TARGETS.write().push(family);
 }
 
 #[cfg(feature = "builtin-targets")]
@@ -192,7 +195,8 @@ impl Registry {
         // TODO: we could handle the registry as an overlay on top of the builtin targets, which would
         // avoid cloning the data while keeping it extendable. Basically, at each access, look through
         // the overlay, then look through the builtin targets.
-        let mut families = BUILTIN_TARGETS.read().to_vec();
+        let mut families = BUILTIN_TARGETS.to_vec();
+        families.extend(PLUGIN_TARGETS.read().iter().cloned());
 
         add_generic_targets(&mut families);
 
