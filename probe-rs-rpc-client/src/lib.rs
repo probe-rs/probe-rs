@@ -1119,8 +1119,7 @@ impl SessionInterface {
     pub async fn list_tests(
         &self,
         boot_info: BootInfo,
-        rtt_client: Option<Key<RttClient>>,
-        semihosting_options: SemihostingOptions,
+        options: MonitorOptions,
         on_msg: impl AsyncFnMut(MonitorEvent),
     ) -> Result<Tests, ClientError> {
         self.client
@@ -1128,8 +1127,7 @@ impl SessionInterface {
                 &ListTestsRequest {
                     sessid: self.sessid,
                     boot_info,
-                    rtt_client,
-                    semihosting_options,
+                    options,
                 },
                 on_msg,
             )

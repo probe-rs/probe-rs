@@ -20,6 +20,7 @@ use crate::cmd::{
     },
     run::EmbeddedTestElfInfo,
 };
+use crate::rpc::utils::run_loop::VectorCatchConfig;
 use crate::rpc::{Key, RttClient};
 use crate::util::cli::attach_probe as attach_probe_rpc;
 use crate::util::stream_decoder::{DefmtProcessor, DefmtState, StreamDecoder, TextDecoder};
@@ -995,6 +996,12 @@ fn build_core_data(
         rtt_remote_handle: None,
         repl_commands,
         test_data,
+        vector_catch: VectorCatchConfig {
+            catch_hardfault: core_configuration.catch_hardfault,
+            catch_reset: core_configuration.catch_reset,
+            catch_svc: core_configuration.catch_svc,
+            catch_hlt: core_configuration.catch_hlt,
+        },
     })
 }
 
