@@ -103,8 +103,9 @@ mod tests {
     const TEST_CHIP_NAME: &str = "nRF52833_xxAA";
 
     fn program_binary() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../probe-rs-debug/tests/debug-unwind-tests/nRF52833_xxAA_full_unwind.elf")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../probe-rs-debug/tests/debug-unwind-tests/nrf52833_nightly-2024-04-23/firmware.elf",
+        )
     }
 
     fn fake_probe(serial: &str) -> (DebugProbeInfo, FakeProbe) {

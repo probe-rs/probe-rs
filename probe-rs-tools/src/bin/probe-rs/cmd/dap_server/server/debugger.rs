@@ -1484,8 +1484,9 @@ mod test {
     }
 
     fn program_binary() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../probe-rs-debug/tests/debug-unwind-tests/nRF52833_xxAA_full_unwind.elf")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../probe-rs-debug/tests/debug-unwind-tests/nrf52833_nightly-2024-04-23/firmware.elf",
+        )
     }
 
     fn valid_session_config() -> SessionConfig {
@@ -1794,16 +1795,16 @@ mod test {
             type TestInstruction = (&'static str, &'static str, &'static str);
             const TEST_INSTRUCTIONS: [TestInstruction; 10] = [
                 // address, instruction, instruction_bytes
-                ("0x00000772", "b  #0x7a8", "19 E0"),         // 32 bit Thumb-v2 instruction
-                ("0x00000774", "ldr  r0, [sp, #4]", "01 98"), // 16 bit Thumb-v2 instruction
-                ("0x00000776", "mov.w  r1, #0x55555555", "4F F0 55 31"),
-                ("0x0000077A", "and.w  r1, r1, r0, lsr #1", "01 EA 50 01"),
-                ("0x0000077E", "subs  r0, r0, r1", "40 1A"),
-                ("0x00000780", "mov.w  r1, #0x33333333", "4F F0 33 31"),
-                ("0x00000784", "and.w  r1, r1, r0, lsr #2", "01 EA 90 01"),
-                ("0x00000788", "bic  r0, r0, #0xcccccccc", "20 F0 CC 30"),
-                ("0x0000078C", "add  r0, r1", "08 44"),
-                ("0x0000078E", "add.w  r0, r0, r0, lsr #4", "00 EB 10 10"),
+                ("0x00001474", "b  #0x14aa", "19 E0"),         // 32 bit Thumb-v2 instruction
+                ("0x00001476", "ldr  r0, [sp, #4]", "01 98"), // 16 bit Thumb-v2 instruction
+                ("0x00001478", "mov.w  r1, #0x55555555", "4F F0 55 31"),
+                ("0x0000147C", "and.w  r1, r1, r0, lsr #1", "01 EA 50 01"),
+                ("0x00001480", "subs  r0, r0, r1", "40 1A"),
+                ("0x00001482", "mov.w  r1, #0x33333333", "4F F0 33 31"),
+                ("0x00001486", "and.w  r1, r1, r0, lsr #2", "01 EA 90 01"),
+                ("0x0000148A", "bic  r0, r0, #0xcccccccc", "20 F0 CC 30"),
+                ("0x0000148E", "add  r0, r1", "08 44"),
+                ("0x00001490", "add.w  r0, r0, r0, lsr #4", "00 EB 10 10"),
             ];
 
             // The DAP server emits source paths from DWARF debug information verbatim. The path
@@ -1825,25 +1826,25 @@ mod test {
                 //    hash from instruction addresses to expected locations:
 
                 // Test Case: instructions before and not including the ref address, multiple locations
-                ("0x00000788", 0, -7, 6, &TEST_INSTRUCTIONS[0..6],
-                    HashMap::from([("0x00000772", &TEST_LOCATIONS[0]), ("0x00000774", &TEST_LOCATIONS[1]), ("0x0000077A", &TEST_LOCATIONS[2])])),
+                ("0x0000148A", 0, -7, 6, &TEST_INSTRUCTIONS[0..6],
+                    HashMap::from([("0x00001474", &TEST_LOCATIONS[0]), ("0x00001476", &TEST_LOCATIONS[1]), ("0x0000147C", &TEST_LOCATIONS[2])])),
 
                 // Test Case: instructions including the ref address, location cloned from earlier line
-                ("0x00000788", 0, -3, 6, &TEST_INSTRUCTIONS[4..10],
-                    HashMap::from([("0x0000077E", &TEST_LOCATIONS[2])])),
+                ("0x0000148A", 0, -3, 6, &TEST_INSTRUCTIONS[4..10],
+                    HashMap::from([("0x00001480", &TEST_LOCATIONS[2])])),
 
                 // Test Case: instructions after and not including the ref address
-                ("0x00000772", 0, 3, 6, &TEST_INSTRUCTIONS[3..9],
-                    HashMap::from([("0x0000077A", &TEST_LOCATIONS[2])])),
+                ("0x00001474", 0, 3, 6, &TEST_INSTRUCTIONS[3..9],
+                    HashMap::from([("0x0000147C", &TEST_LOCATIONS[2])])),
 
                 // Test Case: negative byte offset of exactly one instruction (aligned)
-                ("0x00000772", -4, 3, 6, &TEST_INSTRUCTIONS[2..8],
-                    HashMap::from([("0x00000776", &TEST_LOCATIONS[1]), ("0x0000077A", &TEST_LOCATIONS[2])])),
+                ("0x00001474", -4, 3, 6, &TEST_INSTRUCTIONS[2..8],
+                    HashMap::from([("0x00001478", &TEST_LOCATIONS[1]), ("0x0000147C", &TEST_LOCATIONS[2])])),
 
                 // Test Case: positive byte offset that lands in the middle of an instruction (unaligned):
                 //            automatic instruction alignment and defensive ref address matching
-                ("0x00000776", 6, 0, 6, &TEST_INSTRUCTIONS[4..10],
-                    HashMap::from([("0x0000077E", &TEST_LOCATIONS[2])])),
+                ("0x00001478", 6, 0, 6, &TEST_INSTRUCTIONS[4..10],
+                    HashMap::from([("0x00001480", &TEST_LOCATIONS[2])])),
             ]}
         }
 

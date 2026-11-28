@@ -1,0 +1,31 @@
+# Standalone crate: kept out of the probe-rs workspace so it builds on its own.
+[workspace]
+
+[package]
+name = "stm32u545-unwind-tests"
+edition = "2021"
+version = "0.1.0"
+publish = false
+
+[lib]
+test = false
+harness = false
+
+[[test]]
+name = "cases"
+harness = false
+
+[dependencies]
+# No HAL: the cases only run instructions on the core, so the generic
+# cortex-m-rt vector table is enough.
+cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7.5"
+embedded-test = "0.7.3"
+
+[profile.release]
+debug = 2
+opt-level = "s"
+
+[lints.rust]
+# `#[embedded_test::tests]` emits `cfg(rust_analyzer)`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(rust_analyzer)"] }

@@ -1,0 +1,6890 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: stack_frames
+---
+- function_name: software_breakpoint
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+    line: 364
+    column:
+      Column: 9
+    address: 50014
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 1073741820
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 3
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536883912
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value:
+        U32: 0
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536883912
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 4294967281
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 50014
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 16777219
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+  pc:
+    U32: 50014
+  frame_base: 536883912
+  is_inlined: true
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 536883920
+- function_name: __cortex_m_rt_HardFault
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 65
+    column:
+      Column: 9
+    address: 50014
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 1073741820
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 3
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536883912
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value:
+        U32: 0
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536883912
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 4294967281
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 50014
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 16777219
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+  pc:
+    U32: 50014
+  frame_base: 536883912
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 536883920
+- function_name: "HardFault <Cause: Escalated BusFault <Cause: Precise data access error at location: 0x3ffffffc>>"
+  source_location: ~
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 1073741820
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 3
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536883968
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536883952
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 34947
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 34922
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 16777231
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 34922
+  frame_base: ~
+  is_inlined: false
+  local_variables: ~
+  canonical_frame_address: ~
+- function_name: read_volatile<u32>
+  source_location:
+    path: /rustc/7f2fc33da6633f5a764ddc263c769b6b2873d167/library/core/src/ptr/mod.rs
+    line: 1678
+    column:
+      Column: 9
+    address: 34920
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 1073741820
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 3
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536883968
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536883952
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 34947
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 34922
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 16777231
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 34922
+  frame_base: 536883968
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { src = *const u32 @ 0x3FFFFFFC }"
+      children:
+        - name:
+            Named: src
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: u32
+          value: "*const u32 @ 0x3FFFFFFC"
+          source_location:
+            path: /rustc/7f2fc33da6633f5a764ddc263c769b6b2873d167/library/core/src/ptr/mod.rs
+            line: 1667
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: "*src"
+              type_name:
+                Base: u32
+              value: "< The coredump does not include the memory for address 0x3ffffffc of size 0x4 >"
+  canonical_frame_address: 536883976
+- function_name: trigger_hardfault_from_busfault
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 20
+    column:
+      Column: 9
+    address: 12054
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536883976
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536883976
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 12059
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 12056
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 16777231
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 12056
+  frame_base: 536883976
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 536883984
+- function_name: __cortex_m_rt_SysTick
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 54
+    column:
+      Column: 9
+    address: 12282
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536883992
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536883984
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 12287
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 12284
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 16777231
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 12284
+  frame_base: 536883992
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 536884000
+- function_name: __cortex_m_rt_SysTick_trampoline
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 51
+    column:
+      Column: 1
+    address: 12238
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536884000
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884000
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 12243
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 12240
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 16777231
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 12240
+  frame_base: 536884000
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 536884008
+- function_name: SysTick
+  source_location: ~
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 444136
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 500001
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536884056
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884040
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 12181
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 6853
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 6853
+  frame_base: ~
+  is_inlined: false
+  local_variables: ~
+  canonical_frame_address: ~
+- function_name: __delay
+  source_location:
+    path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-0.7.7\\src\\..\\asm\\inline.rs"
+    line: 62
+    column:
+      Column: 5
+    address: 6852
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 444136
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 500001
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536884056
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884040
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 12181
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 6853
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 6853
+  frame_base: 536884056
+  is_inlined: true
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { cyc = 1000000, real_cyc = 500001 }"
+      children:
+        - name:
+            Named: cyc
+          type_name:
+            Base: u32
+          value: "1000000"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-0.7.7\\src\\..\\asm\\inline.rs"
+            line: 56
+            column: ~
+            address: ~
+        - name:
+            Named: real_cyc
+          type_name:
+            Base: u32
+          value: "500001"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-0.7.7\\src\\..\\asm\\inline.rs"
+            line: 61
+            column: ~
+            address: ~
+  canonical_frame_address: 536884064
+- function_name: delay
+  source_location:
+    path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-0.7.7\\src\\asm.rs"
+    line: 29
+    column:
+      Column: 5
+    address: 6826
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 444136
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 500001
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536884056
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884040
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 12181
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 6853
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 6826
+  frame_base: 536884056
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { cycles = 1000000 }"
+      children:
+        - name:
+            Named: cycles
+          type_name:
+            Base: u32
+          value: "1000000"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-0.7.7\\src\\asm.rs"
+            line: 28
+            column: ~
+            address: ~
+  canonical_frame_address: 536884064
+- function_name: enable_systick
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 47
+    column:
+      Column: 9
+    address: 12176
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536884072
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884064
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 12181
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 12178
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 12178
+  frame_base: 536884072
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { syst = SYST @ 0x20003364 }"
+      children:
+        - name:
+            Named: syst
+          type_name:
+            Struct:
+              ident: SYST
+              namespace:
+                - cortex_m
+                - peripheral
+              args: []
+          value: SYST @ 0x20003364
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+            line: 38
+            column: ~
+            address: ~
+  canonical_frame_address: 536884080
+- function_name: hardfault_in_systick
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 132
+    column:
+      Column: 9
+    address: 13974
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536884088
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884080
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 13979
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 13976
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 13976
+  frame_base: 536884088
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 536884096
+- function_name: "__embedded_test_start::{closure#5}"
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 97
+    column:
+      Column: 1
+    address: 11138
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536884104
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884096
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 11145
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 11142
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 11142
+  frame_base: 536884104
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { <unknown> = &{closure_env#5} @ 0x20003396, outcome = (), state = () }"
+      children:
+        - name: Unknown
+          type_name:
+            Pointer:
+              Struct:
+                ident: "&"
+                namespace: []
+                args:
+                  - Type:
+                      Struct:
+                        ident: "{closure_env#5}"
+                        namespace:
+                          - cases
+                          - tests
+                          - __embedded_test_start
+                        args: []
+          value: "&{closure_env#5} @ 0x20003396"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+            line: 97
+            column: ~
+            address: ~
+        - name:
+            Named: outcome
+          type_name:
+            Base: ()
+          value: ()
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+            line: 97
+            column: ~
+            address: ~
+        - name:
+            Named: state
+          type_name:
+            Base: ()
+          value: ()
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+            line: 97
+            column: ~
+            address: ~
+  canonical_frame_address: 536884112
+- function_name: "call_once<__embedded_test_start::{closure_env#5}, ()>"
+  source_location:
+    path: /rustc/7f2fc33da6633f5a764ddc263c769b6b2873d167/library/core/src/ops/function.rs
+    line: 250
+    column:
+      Column: 5
+    address: 11280
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536884120
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884112
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 11285
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 11282
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 11282
+  frame_base: 536884120
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { <unknown> = {closure_env#5}, <unknown> = () }"
+      children:
+        - name: Unknown
+          type_name:
+            Struct:
+              ident: "{closure_env#5}"
+              namespace:
+                - cases
+                - tests
+                - __embedded_test_start
+              args: []
+          value: "{closure_env#5}"
+          source_location:
+            path: /rustc/7f2fc33da6633f5a764ddc263c769b6b2873d167/library/core/src/ops/function.rs
+            line: 250
+            column: ~
+            address: ~
+        - name: Unknown
+          type_name:
+            Base: ()
+          value: ()
+          source_location:
+            path: /rustc/7f2fc33da6633f5a764ddc263c769b6b2873d167/library/core/src/ops/function.rs
+            line: 250
+            column: ~
+            address: ~
+  canonical_frame_address: 536884128
+- function_name: run_tests<795>
+  source_location:
+    path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+    line: 96
+    column:
+      Column: 13
+    address: 8302
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536886408
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536884128
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 8307
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 8304
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 8304
+  frame_base: 536886408
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { tests = &mut [Test] @ 0x20003C48, args = &Args<1024> @ 0x200033E0, args = &Args<1024> @ 0x200033E0, command = &str @ 0x20003C60, test_name = Result<&str, Utf8Error> @ 0x20003C1C, test_name = &str @ 0x20003C34, test = &mut Test @ 0x20003D14 }"
+      children:
+        - name:
+            Named: tests
+          type_name:
+            Struct:
+              ident: "&mut"
+              namespace: []
+              args:
+                - Type:
+                    Struct:
+                      ident: "[]"
+                      namespace: []
+                      args:
+                        - Type:
+                            Struct:
+                              ident: Test
+                              namespace:
+                                - embedded_test
+                                - export
+                              args: []
+          value: "&mut [Test] @ 0x20003C48"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+            line: 56
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: data_ptr
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: Test
+                    namespace: []
+                    args: []
+              value: "*raw Test @ 0x20003C9C"
+              children:
+                - name:
+                    Named: "*data_ptr"
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: Test @ 0x20003C9C
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003CA4"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D407"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "18"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002BFB"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003C9C
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+            - name:
+                Named: length
+              type_name:
+                Base: usize
+              value: "8"
+        - name:
+            Named: args
+          type_name:
+            Pointer:
+              Struct:
+                ident: "&"
+                namespace: []
+                args:
+                  - Type:
+                      Struct:
+                        ident: Args
+                        namespace:
+                          - semihosting
+                          - experimental
+                          - env
+                        args:
+                          - Const: "1024"
+          value: "&Args<1024> @ 0x200033E0"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+            line: 61
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: __0
+              type_name:
+                Struct:
+                  ident: ArgsBytes
+                  namespace:
+                    - semihosting
+                    - sys
+                    - env
+                  args:
+                    - Const: "1024"
+              value: ArgsBytes<1024> @ 0x200033E0
+              children:
+                - name:
+                    Named: buf
+                  type_name:
+                    Array:
+                      item_type_name:
+                        Base: MaybeUninit<u8>
+                      count: 1024
+                  value: "[MaybeUninit<u8>; 1024] = [MaybeUninit<u8> @ 0x200033E0, MaybeUninit<u8> @ 0x200033E1, MaybeUninit<u8> @ 0x200033E2, MaybeUninit<u8> @ 0x200033E3, MaybeUninit<u8> @ 0x200033E4, MaybeUninit<u8> @ 0x200033E5, MaybeUninit<u8> @ 0x200033E6, MaybeUninit<u8> @ 0x200033E7, MaybeUninit<u8> @ 0x200033E8, MaybeUninit<u8> @ 0x200033E9, ... and 1014 more]"
+                  children:
+                    - name:
+                        Indexed: 0
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E0
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "114"
+                    - name:
+                        Indexed: 1
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E1
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "117"
+                    - name:
+                        Indexed: 2
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E2
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "110"
+                    - name:
+                        Indexed: 3
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E3
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "32"
+                    - name:
+                        Indexed: 4
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E4
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Indexed: 5
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E5
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "101"
+                    - name:
+                        Indexed: 6
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E6
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "115"
+                    - name:
+                        Indexed: 7
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E7
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Indexed: 8
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E8
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "115"
+                    - name:
+                        Indexed: 9
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E9
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "58"
+                    - name:
+                        Indexed: 10
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EA
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "58"
+                    - name:
+                        Indexed: 11
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EB
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "104"
+                    - name:
+                        Indexed: 12
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EC
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "97"
+                    - name:
+                        Indexed: 13
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033ED
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "114"
+                    - name:
+                        Indexed: 14
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EE
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "100"
+                    - name:
+                        Indexed: 15
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EF
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "102"
+                    - name:
+                        Indexed: 16
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F0
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "97"
+                    - name:
+                        Indexed: 17
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F1
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "117"
+                    - name:
+                        Indexed: 18
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F2
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "108"
+                    - name:
+                        Indexed: 19
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F3
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Indexed: 20
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F4
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "95"
+                    - name:
+                        Indexed: 21
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F5
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "105"
+                    - name:
+                        Indexed: 22
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F6
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "110"
+                    - name:
+                        Indexed: 23
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F7
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "95"
+                    - name:
+                        Indexed: 24
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F8
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "115"
+                    - name:
+                        Indexed: 25
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F9
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "121"
+                    - name:
+                        Indexed: 26
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FA
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "115"
+                    - name:
+                        Indexed: 27
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FB
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Indexed: 28
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FC
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "105"
+                    - name:
+                        Indexed: 29
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FD
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "99"
+                    - name:
+                        Indexed: 30
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FE
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "107"
+                    - name:
+                        Indexed: 31
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FF
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 32
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003400
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 33
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003401
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 34
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003402
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 35
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003403
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 36
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003404
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 37
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003405
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 38
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003406
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 39
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003407
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 40
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003408
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 41
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003409
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 42
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340A
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 43
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340B
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 44
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340C
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 45
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340D
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 46
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340E
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 47
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340F
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 48
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003410
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 49
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003411
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name: Artificial
+                      type_name: Unknown
+                      value: "... and 974 more"
+                - name:
+                    Named: next
+                  type_name:
+                    Struct:
+                      ident: Cell
+                      namespace:
+                        - core
+                        - cell
+                      args:
+                        - Type:
+                            Base: usize
+                  value: Cell<usize> = 31
+                - name:
+                    Named: size
+                  type_name:
+                    Base: usize
+                  value: "31"
+        - name:
+            Named: args
+          type_name:
+            Pointer:
+              Struct:
+                ident: "&"
+                namespace: []
+                args:
+                  - Type:
+                      Struct:
+                        ident: Args
+                        namespace:
+                          - semihosting
+                          - experimental
+                          - env
+                        args:
+                          - Const: "1024"
+          value: "&Args<1024> @ 0x200033E0"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+            line: 64
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: __0
+              type_name:
+                Struct:
+                  ident: ArgsBytes
+                  namespace:
+                    - semihosting
+                    - sys
+                    - env
+                  args:
+                    - Const: "1024"
+              value: ArgsBytes<1024> @ 0x200033E0
+              children:
+                - name:
+                    Named: buf
+                  type_name:
+                    Array:
+                      item_type_name:
+                        Base: MaybeUninit<u8>
+                      count: 1024
+                  value: "[MaybeUninit<u8>; 1024] = [MaybeUninit<u8> @ 0x200033E0, MaybeUninit<u8> @ 0x200033E1, MaybeUninit<u8> @ 0x200033E2, MaybeUninit<u8> @ 0x200033E3, MaybeUninit<u8> @ 0x200033E4, MaybeUninit<u8> @ 0x200033E5, MaybeUninit<u8> @ 0x200033E6, MaybeUninit<u8> @ 0x200033E7, MaybeUninit<u8> @ 0x200033E8, MaybeUninit<u8> @ 0x200033E9, ... and 1014 more]"
+                  children:
+                    - name:
+                        Indexed: 0
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E0
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "114"
+                    - name:
+                        Indexed: 1
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E1
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "117"
+                    - name:
+                        Indexed: 2
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E2
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "110"
+                    - name:
+                        Indexed: 3
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E3
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "32"
+                    - name:
+                        Indexed: 4
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E4
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Indexed: 5
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E5
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "101"
+                    - name:
+                        Indexed: 6
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E6
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "115"
+                    - name:
+                        Indexed: 7
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E7
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Indexed: 8
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E8
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "115"
+                    - name:
+                        Indexed: 9
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033E9
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "58"
+                    - name:
+                        Indexed: 10
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EA
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "58"
+                    - name:
+                        Indexed: 11
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EB
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "104"
+                    - name:
+                        Indexed: 12
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EC
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "97"
+                    - name:
+                        Indexed: 13
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033ED
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "114"
+                    - name:
+                        Indexed: 14
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EE
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "100"
+                    - name:
+                        Indexed: 15
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033EF
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "102"
+                    - name:
+                        Indexed: 16
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F0
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "97"
+                    - name:
+                        Indexed: 17
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F1
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "117"
+                    - name:
+                        Indexed: 18
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F2
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "108"
+                    - name:
+                        Indexed: 19
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F3
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Indexed: 20
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F4
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "95"
+                    - name:
+                        Indexed: 21
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F5
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "105"
+                    - name:
+                        Indexed: 22
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F6
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "110"
+                    - name:
+                        Indexed: 23
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F7
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "95"
+                    - name:
+                        Indexed: 24
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F8
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "115"
+                    - name:
+                        Indexed: 25
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033F9
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "121"
+                    - name:
+                        Indexed: 26
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FA
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "115"
+                    - name:
+                        Indexed: 27
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FB
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Indexed: 28
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FC
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "105"
+                    - name:
+                        Indexed: 29
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FD
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "99"
+                    - name:
+                        Indexed: 30
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FE
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "107"
+                    - name:
+                        Indexed: 31
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x200033FF
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 32
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003400
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 33
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003401
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 34
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003402
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 35
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003403
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 36
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003404
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 37
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003405
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 38
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003406
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 39
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003407
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 40
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003408
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 41
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003409
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 42
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340A
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 43
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340B
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 44
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340C
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 45
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340D
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 46
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340E
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 47
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x2000340F
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 48
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003410
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name:
+                        Indexed: 49
+                      type_name:
+                        Base: MaybeUninit<u8>
+                      value: MaybeUninit<u8> @ 0x20003411
+                      children:
+                        - name:
+                            Named: uninit
+                          type_name:
+                            Base: ()
+                          value: ()
+                        - name:
+                            Named: value
+                          type_name:
+                            Base: u8
+                          value: "0"
+                    - name: Artificial
+                      type_name: Unknown
+                      value: "... and 974 more"
+                - name:
+                    Named: next
+                  type_name:
+                    Struct:
+                      ident: Cell
+                      namespace:
+                        - core
+                        - cell
+                      args:
+                        - Type:
+                            Base: usize
+                  value: Cell<usize> = 31
+                - name:
+                    Named: size
+                  type_name:
+                    Base: usize
+                  value: "31"
+        - name:
+            Named: command
+          type_name:
+            Struct:
+              ident: "&"
+              namespace: []
+              args:
+                - Type:
+                    Base: str
+          value: "&str @ 0x20003C60"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+            line: 66
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: data_ptr
+              type_name:
+                Pointer:
+                  Base: u8
+              value: "*raw u8 @ 0x200033E0"
+              children:
+                - name:
+                    Named: "*data_ptr"
+                  type_name:
+                    Base: u8
+                  value: "114"
+            - name:
+                Named: length
+              type_name:
+                Base: usize
+              value: "3"
+        - name:
+            Named: test_name
+          type_name:
+            Struct:
+              ident: Result
+              namespace:
+                - core
+                - result
+              args:
+                - Type:
+                    Struct:
+                      ident: "&"
+                      namespace: []
+                      args:
+                        - Type:
+                            Base: str
+                - Type:
+                    Struct:
+                      ident: Utf8Error
+                      namespace:
+                        - core
+                        - str
+                        - error
+                      args: []
+          value: "Result<&str, Utf8Error> @ 0x20003C1C"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+            line: 87
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: Ok
+              type_name:
+                Struct:
+                  ident: Ok
+                  namespace:
+                    - core
+                    - result
+                  args:
+                    - Type:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                    - Type:
+                        Struct:
+                          ident: Utf8Error
+                          namespace:
+                            - core
+                            - str
+                            - error
+                          args: []
+              value: "Ok<&str, Utf8Error> @ 0x20003C1C"
+              children:
+                - name:
+                    Named: __0
+                  type_name:
+                    Struct:
+                      ident: "&"
+                      namespace: []
+                      args:
+                        - Type:
+                            Base: str
+                  value: "&str @ 0x20003C20"
+                  children:
+                    - name:
+                        Named: data_ptr
+                      type_name:
+                        Pointer:
+                          Base: u8
+                      value: "*raw u8 @ 0x200033E4"
+                      children:
+                        - name:
+                            Named: "*data_ptr"
+                          type_name:
+                            Base: u8
+                          value: "116"
+                    - name:
+                        Named: length
+                      type_name:
+                        Base: usize
+                      value: "27"
+        - name:
+            Named: test_name
+          type_name:
+            Struct:
+              ident: "&"
+              namespace: []
+              args:
+                - Type:
+                    Base: str
+          value: "&str @ 0x20003C34"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+            line: 89
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: data_ptr
+              type_name:
+                Pointer:
+                  Base: u8
+              value: "*raw u8 @ 0x200033E4"
+              children:
+                - name:
+                    Named: "*data_ptr"
+                  type_name:
+                    Base: u8
+                  value: "116"
+            - name:
+                Named: length
+              type_name:
+                Base: usize
+              value: "27"
+        - name:
+            Named: test
+          type_name:
+            Pointer:
+              Struct:
+                ident: "&mut"
+                namespace: []
+                args:
+                  - Type:
+                      Struct:
+                        ident: Test
+                        namespace:
+                          - embedded_test
+                          - export
+                        args: []
+          value: "&mut Test @ 0x20003D14"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+            line: 91
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: name
+              type_name:
+                Struct:
+                  ident: "&"
+                  namespace: []
+                  args:
+                    - Type:
+                        Base: str
+              value: "&str @ 0x20003D1C"
+              children:
+                - name:
+                    Named: data_ptr
+                  type_name:
+                    Pointer:
+                      Base: u8
+                  value: "*raw u8 @ 0x0000D4B4"
+                  children:
+                    - name:
+                        Named: "*data_ptr"
+                      type_name:
+                        Base: u8
+                      value: "116"
+                - name:
+                    Named: length
+                  type_name:
+                    Base: usize
+                  value: "27"
+            - name:
+                Named: function
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: fn ->
+                    namespace: []
+                    args:
+                      - Type:
+                          Base: "!"
+              value: "*raw fn() -> ! @ 0x00002C09"
+            - name:
+                Named: should_panic
+              type_name:
+                Base: bool
+              value: "false"
+            - name:
+                Named: ignored
+              type_name:
+                Base: bool
+              value: "false"
+            - name:
+                Named: timeout
+              type_name:
+                Struct:
+                  ident: Option
+                  namespace:
+                    - core
+                    - option
+                  args:
+                    - Type:
+                        Base: u32
+              value: Option<u32> @ 0x20003D14
+              children:
+                - name:
+                    Named: None
+                  type_name:
+                    Struct:
+                      ident: None
+                      namespace:
+                        - core
+                        - option
+                      args:
+                        - Type:
+                            Base: u32
+                  value: None<u32>
+  canonical_frame_address: 536886416
+- function_name: __embedded_test_start
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 97
+    column:
+      Column: 1
+    address: 13712
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536887272
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536886416
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 13717
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 13714
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 13714
+  frame_base: 536887272
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { test_funcs = Vec<Test> @ 0x20003C9C }"
+      children:
+        - name:
+            Named: test_funcs
+          type_name:
+            Struct:
+              ident: Vec
+              namespace:
+                - heapless
+                - vec
+              args:
+                - Type:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+          value: Vec<Test> @ 0x20003C9C
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+            line: 97
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: len
+              type_name:
+                Base: usize
+              value: "8"
+            - name:
+                Named: buffer
+              type_name:
+                Array:
+                  item_type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  count: 8
+              value: "[Test; 8] = [Test { name = &str @ 0x20003CA4, function = *raw fn() -> ! @ 0x00002BFB, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003C9C }, Test { name = &str @ 0x20003CBC, function = *raw fn() -> ! @ 0x00002BAD, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003CB4 }, Test { name = &str @ 0x20003CD4, function = *raw fn() -> ! @ 0x00002C17, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003CCC }, Test { name = &str @ 0x20003CEC, function = *raw fn() -> ! @ 0x00002BED, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003CE4 }, Test { name = &str @ 0x20003D04, function = *raw fn() -> ! @ 0x00002C25, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003CFC }, Test { name = &str @ 0x20003D1C, function = *raw fn() -> ! @ 0x00002C09, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003D14 }, Test { name = &str @ 0x20003D34, function = *raw fn() -> ! @ 0x00002BC9, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003D2C }, Test { name = &str @ 0x20003D4C, function = *raw fn() -> ! @ 0x00002BBB, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003D44 }]"
+              children:
+                - name:
+                    Indexed: 0
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: "Test { name = &str @ 0x20003CA4, function = *raw fn() -> ! @ 0x00002BFB, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003C9C }"
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003CA4"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D407"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "18"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002BFB"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003C9C
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+                - name:
+                    Indexed: 1
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: "Test { name = &str @ 0x20003CBC, function = *raw fn() -> ! @ 0x00002BAD, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003CB4 }"
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003CBC"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D43F"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "14"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002BAD"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003CB4
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+                - name:
+                    Indexed: 2
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: "Test { name = &str @ 0x20003CD4, function = *raw fn() -> ! @ 0x00002C17, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003CCC }"
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003CD4"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D454"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "13"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002C17"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003CCC
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+                - name:
+                    Indexed: 3
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: "Test { name = &str @ 0x20003CEC, function = *raw fn() -> ! @ 0x00002BED, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003CE4 }"
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003CEC"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D468"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "32"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002BED"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003CE4
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+                - name:
+                    Indexed: 4
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: "Test { name = &str @ 0x20003D04, function = *raw fn() -> ! @ 0x00002C25, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003CFC }"
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003D04"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D48F"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "30"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002C25"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003CFC
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+                - name:
+                    Indexed: 5
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: "Test { name = &str @ 0x20003D1C, function = *raw fn() -> ! @ 0x00002C09, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003D14 }"
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003D1C"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D4B4"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "27"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002C09"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003D14
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+                - name:
+                    Indexed: 6
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: "Test { name = &str @ 0x20003D34, function = *raw fn() -> ! @ 0x00002BC9, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003D2C }"
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003D34"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D4D6"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "23"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002BC9"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003D2C
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+                - name:
+                    Indexed: 7
+                  type_name:
+                    Struct:
+                      ident: Test
+                      namespace:
+                        - embedded_test
+                        - export
+                      args: []
+                  value: "Test { name = &str @ 0x20003D4C, function = *raw fn() -> ! @ 0x00002BBB, should_panic = false, ignored = false, timeout = Option<u32> @ 0x20003D44 }"
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x20003D4C"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x0000D4F4"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "32"
+                    - name:
+                        Named: function
+                      type_name:
+                        Pointer:
+                          Struct:
+                            ident: fn ->
+                            namespace: []
+                            args:
+                              - Type:
+                                  Base: "!"
+                      value: "*raw fn() -> ! @ 0x00002BBB"
+                    - name:
+                        Named: should_panic
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: ignored
+                      type_name:
+                        Base: bool
+                      value: "false"
+                    - name:
+                        Named: timeout
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: u32
+                      value: Option<u32> @ 0x20003D44
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: None<u32>
+  canonical_frame_address: 536887280
+- function_name: ensure_linker_file_was_added_to_rustflags
+  source_location:
+    path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\embedded-test-0.6.2\\src\\export.rs"
+    line: 15
+    column:
+      Column: 14
+    address: 14574
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536887280
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536887280
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 14579
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 14576
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 14576
+  frame_base: 536887280
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 536887288
+- function_name: __embedded_test_entry
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+    line: 97
+    column:
+      Column: 1
+    address: 12790
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 536887288
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536887288
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 12795
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 12792
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 12792
+  frame_base: 536887288
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 536887296
+- function_name: Reset (unwinding stopped due to an error)
+  source_location: ~
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: R0
+          - Argument: a1
+          - Return: r1
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: R1
+          - Argument: a2
+          - Return: r2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value: ~
+    - core_register:
+        id: 2
+        roles:
+          - Core: R2
+          - Argument: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: R3
+          - Argument: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: R4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 0
+    - core_register:
+        id: 5
+        roles:
+          - Core: R5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 0
+    - core_register:
+        id: 6
+        roles:
+          - Core: R6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: R7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 0
+    - core_register:
+        id: 8
+        roles:
+          - Core: R8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 0
+    - core_register:
+        id: 9
+        roles:
+          - Core: R9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: R10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 0
+    - core_register:
+        id: 11
+        roles:
+          - Core: R11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 0
+    - core_register:
+        id: 12
+        roles:
+          - Core: R12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 4294967269
+    - core_register:
+        id: 13
+        roles:
+          - Core: R13
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 536887296
+    - core_register:
+        id: 14
+        roles:
+          - Core: R14
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 1085
+    - core_register:
+        id: 15
+        roles:
+          - Core: R15
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 1082
+    - core_register:
+        id: 17
+        roles:
+          - Core: MSP
+          - MainStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 536883912
+    - core_register:
+        id: 18
+        roles:
+          - Core: PSP
+          - ProcessStackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 16
+        roles:
+          - Core: XPSR
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 553648128
+    - core_register:
+        id: 20
+        roles:
+          - Core: EXTRA
+          - Other: EXTRA
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 1082
+  frame_base: ~
+  is_inlined: false
+  local_variables: ~
+  canonical_frame_address: ~

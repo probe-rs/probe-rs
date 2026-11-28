@@ -1,0 +1,24 @@
+# Standalone crate: kept out of the probe-rs workspace so it builds on its own.
+[workspace]
+
+[package]
+name = "rp2040-unwind-tests"
+edition = "2021"
+version = "0.1.0"
+publish = false
+rust-version = "1.79"
+
+[lib]
+test = false
+harness = false
+
+[[test]]
+name = "cases"
+harness = false
+
+[dependencies]
+cortex-m = { version = "0.7.7", features = ["critical-section-single-core", "inline-asm"] }
+cortex-m-rt = "0.7.5"
+embedded-test = "0.6.2"
+debugger-test = { path = "../debugger-test" }
+rp2040-boot2 = "0.3"

@@ -263,7 +263,7 @@ mod test {
 
     #[test]
     fn is_arm_elf_reads_the_machine_from_the_header() {
-        assert!(is_arm_elf(&test_elf("RP2040_full_unwind.elf")).unwrap());
+        assert!(is_arm_elf(&test_elf("rp2040_nightly-2024-04-23/firmware.elf")).unwrap());
         // A 32-bit RISC-V ELF file.
         assert!(!is_arm_elf(&test_elf("esp32c3_full_unwind.elf")).unwrap());
         // Not an ELF file.
@@ -273,13 +273,14 @@ mod test {
 
     #[test]
     fn find_symbol_returns_the_thumb_function_that_starts_at_the_address() {
-        let symbols = Symbols::try_from(&test_elf("RP2040_full_unwind.elf")).unwrap();
+        let symbols =
+            Symbols::try_from(&test_elf("rp2040_nightly-2024-04-23/firmware.elf")).unwrap();
 
-        // `SysTick` starts where `__cortex_m_rt_main` ends.
+        // `SysTick` starts where `semihosting_exit_extended` ends.
         assert_eq!(
-            symbols.find_symbol(0x1000_034a).as_deref(),
-            Some("_ZN6RP204018__cortex_m_rt_main17h39f2ec44e874f1e2E")
+            symbols.find_symbol(0x1000_2e96).as_deref(),
+            Some("semihosting_exit_extended")
         );
-        assert_eq!(symbols.find_symbol(0x1000_034c).as_deref(), Some("SysTick"));
+        assert_eq!(symbols.find_symbol(0x1000_2e98).as_deref(), Some("SysTick"));
     }
 }

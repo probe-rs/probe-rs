@@ -1,0 +1,14 @@
+# The variables and the deep call stack that the `full_unwind` cases of the nRF52833 and RP2040
+# firmware unwind through. Taken from https://github.com/probe-rs/probe-rs-debugger-test (131a5a9).
+# Standalone crate: kept out of the probe-rs workspace so it builds on its own.
+[workspace]
+
+[package]
+name = "debugger-test"
+edition = "2021"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+rtt-target = "0.5"
+heapless = { version = "0.8", default-features = false }

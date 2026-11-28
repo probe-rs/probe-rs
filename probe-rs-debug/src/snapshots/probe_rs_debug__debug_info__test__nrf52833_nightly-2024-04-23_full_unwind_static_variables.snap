@@ -1,0 +1,3672 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: static_variables
+---
+Child Variables:
+  name: StaticScopeRoot
+  type_name: Unknown
+  value: "<unknown> { <&str as core::fmt::Debug>::{vtable} = <&str as core::fmt::Debug>::{vtable_type} @ 0x0000C464, <fn() -> ! as core::fmt::Debug>::{vtable} = <fn() -> ! as core::fmt::Debug>::{vtable_type} @ 0x0000C4CC, <bool as core::fmt::Debug>::{vtable} = <bool as core::fmt::Debug>::{vtable_type} @ 0x0000C4E8, <&core::option::Option<u32> as core::fmt::Debug>::{vtable} = <&core::option::Option<u32> as core::fmt::Debug>::{vtable_type} @ 0x0000C508, <&u8 as core::fmt::Debug>::{vtable} = <&u8 as core::fmt::Debug>::{vtable_type} @ 0x0000C874, <&u32 as core::fmt::Debug>::{vtable} = <&u32 as core::fmt::Debug>::{vtable_type} @ 0x0000C884, <usize as core::fmt::Debug>::{vtable} = <usize as core::fmt::Debug>::{vtable_type} @ 0x0000CDCC, <&core::option::Option<u8> as core::fmt::Debug>::{vtable} = <&core::option::Option<u8> as core::fmt::Debug>::{vtable_type} @ 0x0000CDE8, <serde_json_core::ser::Error as core::fmt::Debug>::{vtable} = <serde_json_core::ser::Error as core::fmt::Debug>::{vtable_type} @ 0x0000CDF8, <core::str::error::Utf8Error as core::fmt::Debug>::{vtable} = <core::str::error::Utf8Error as core::fmt::Debug>::{vtable_type} @ 0x0000CE08, <semihosting::io::error::Error as core::fmt::Debug>::{vtable} = <semihosting::io::error::Error as core::fmt::Debug>::{vtable_type} @ 0x0000CE18, <embedded_test::export::Test as core::fmt::Debug>::{vtable} = <embedded_test::export::Test as core::fmt::Debug>::{vtable_type} @ 0x0000D3F0, <core::num::error::TryFromIntError as core::fmt::Debug>::{vtable} = < The value of this variable may have been optimized out of the debug info, by the compiler. >, <&() as core::fmt::Debug>::{vtable} = < The value of this variable may have been optimized out of the debug info, by the compiler. >, <serde_core::de::{impl#9}::fmt::LookForDecimalPoint as core::fmt::Write>::{vtable} = < The value of this variable may have been optimized out of the debug info, by the compiler. >, <&isize as core::fmt::Debug>::{vtable} = <&isize as core::fmt::Debug>::{vtable_type} @ 0x0000E05C, <&*const core::ffi::c_void as core::fmt::Debug>::{vtable} = <&*const core::ffi::c_void as core::fmt::Debug>::{vtable_type} @ 0x0000E06C, <&*mut core::ffi::c_void as core::fmt::Debug>::{vtable} = <&*mut core::ffi::c_void as core::fmt::Debug>::{vtable_type} @ 0x0000E07C, <&usize as core::fmt::Debug>::{vtable} = < The value of this variable may have been optimized out of the debug info, by the compiler. >, <i32 as core::fmt::Debug>::{vtable} = < The value of this variable may have been optimized out of the debug info, by the compiler. >, <&i32 as core::fmt::Debug>::{vtable} = <&i32 as core::fmt::Debug>::{vtable_type} @ 0x0000E120, <semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable} = <semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable_type} @ 0x0000E130, <&semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable} = <&semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable_type} @ 0x0000E140, <&str as core::fmt::Debug>::{vtable} = <&str as core::fmt::Debug>::{vtable_type} @ 0x0000E15C, <rtt_target::rtt::RttWriter as core::fmt::Write>::{vtable} = < The value of this variable may have been optimized out of the debug info, by the compiler. >, <rtt_target::TerminalWriter as core::fmt::Write>::{vtable} = <rtt_target::TerminalWriter as core::fmt::Write>::{vtable_type} @ 0x0000F198, <cortex_m_rt::{impl#1}::fmt::Hex as core::fmt::Debug>::{vtable} = < The value of this variable may have been optimized out of the debug info, by the compiler. > }"
+  children:
+    - name:
+        Named: "<&str as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&str as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&str as core::fmt::Debug>::{vtable_type} @ 0x0000C464"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C4B"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "8"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x000047DF"
+    - name:
+        Named: "<fn() -> ! as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<fn() -> ! as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<fn() -> ! as core::fmt::Debug>::{vtable_type} @ 0x0000C4CC"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C7B"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x000029C9"
+    - name:
+        Named: "<bool as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<bool as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<bool as core::fmt::Debug>::{vtable_type} @ 0x0000C4E8"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C33"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "1"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "1"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002167"
+    - name:
+        Named: "<&core::option::Option<u32> as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&core::option::Option<u32> as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&core::option::Option<u32> as core::fmt::Debug>::{vtable_type} @ 0x0000C508"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C8B"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00001555"
+    - name:
+        Named: "<&u8 as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&u8 as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&u8 as core::fmt::Debug>::{vtable_type} @ 0x0000C874"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C43"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00003081"
+    - name:
+        Named: "<&u32 as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&u32 as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&u32 as core::fmt::Debug>::{vtable_type} @ 0x0000C884"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C53"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00003095"
+    - name:
+        Named: "<usize as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<usize as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<usize as core::fmt::Debug>::{vtable_type} @ 0x0000CDCC"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C3B"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x000019A9"
+    - name:
+        Named: "<&core::option::Option<u8> as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&core::option::Option<u8> as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&core::option::Option<u8> as core::fmt::Debug>::{vtable_type} @ 0x0000CDE8"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C83"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00001541"
+    - name:
+        Named: "<serde_json_core::ser::Error as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<serde_json_core::ser::Error as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<serde_json_core::ser::Error as core::fmt::Debug>::{vtable_type} @ 0x0000CDF8"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C6B"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "0"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "1"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002447"
+    - name:
+        Named: "<core::str::error::Utf8Error as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<core::str::error::Utf8Error as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<core::str::error::Utf8Error as core::fmt::Debug>::{vtable_type} @ 0x0000CE08"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C5B"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "8"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002527"
+    - name:
+        Named: "<semihosting::io::error::Error as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<semihosting::io::error::Error as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<semihosting::io::error::Error as core::fmt::Debug>::{vtable_type} @ 0x0000CE18"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C73"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "8"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x000054EB"
+    - name:
+        Namespace: cases
+      type_name: Namespace
+      value: ""
+      children:
+        - name:
+            Named: FAULT_IN_SYSTICK
+          type_name:
+            Struct:
+              ident: AtomicBool
+              namespace:
+                - core
+                - sync
+                - atomic
+              args: []
+          value: AtomicBool = 0
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+            line: 15
+            column: ~
+            address: ~
+        - name:
+            Namespace: tests
+          type_name: Namespace
+          value: ""
+          children:
+            - name:
+                Named: EMBEDDED_TEST_VERSION
+              type_name: Unknown
+              value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+              source_location:
+                path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\nrf52833\\tests\\cases.rs"
+                line: 97
+                column: ~
+                address: ~
+    - name:
+        Named: "<embedded_test::export::Test as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<embedded_test::export::Test as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<embedded_test::export::Test as core::fmt::Debug>::{vtable_type} @ 0x0000D3F0"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00002C63"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "24"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x000004F1"
+    - name:
+        Named: "<core::num::error::TryFromIntError as core::fmt::Debug>::{vtable}"
+      type_name: Unknown
+      value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+    - name:
+        Named: "<&() as core::fmt::Debug>::{vtable}"
+      type_name: Unknown
+      value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+    - name:
+        Namespace: ryu
+      type_name: Namespace
+      value: ""
+      children:
+        - name:
+            Namespace: d2s_full_table
+          type_name: Namespace
+          value: ""
+          children:
+            - name:
+                Named: DOUBLE_POW5_INV_SPLIT
+              type_name: Unknown
+              value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\ryu-1.0.23\\src\\d2s_full_table.rs"
+                line: 24
+                column: ~
+                address: ~
+            - name:
+                Named: DOUBLE_POW5_SPLIT
+              type_name: Unknown
+              value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\ryu-1.0.23\\src\\d2s_full_table.rs"
+                line: 369
+                column: ~
+                address: ~
+        - name:
+            Namespace: digit_table
+          type_name: Namespace
+          value: ""
+          children:
+            - name:
+                Named: DIGIT_TABLE
+              type_name: Unknown
+              value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\ryu-1.0.23\\src\\digit_table.rs"
+                line: 23
+                column: ~
+                address: ~
+    - name:
+        Named: "<serde_core::de::{impl#9}::fmt::LookForDecimalPoint as core::fmt::Write>::{vtable}"
+      type_name: Unknown
+      value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+    - name:
+        Namespace: serde_core
+      type_name: Namespace
+      value: ""
+      children:
+        - name:
+            Namespace: de
+          type_name: Namespace
+          value: ""
+          children:
+            - name:
+                Namespace: impls
+              type_name: Namespace
+              value: ""
+              children:
+                - name:
+                    Namespace: "{impl#21}"
+                  type_name: Namespace
+                  value: ""
+                  children:
+                    - name:
+                        Namespace: deserialize
+                      type_name: Namespace
+                      value: ""
+                      children:
+                        - name:
+                            Namespace: check_overflow
+                          type_name: Namespace
+                          value: ""
+                          children:
+                            - name:
+                                Named: NANOS_PER_SEC
+                              type_name: Unknown
+                              value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+                              source_location:
+                                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\serde_core-1.0.229\\src\\de\\impls.rs"
+                                line: 2191
+                                column: ~
+                                address: ~
+                - name:
+                    Namespace: "{impl#18}"
+                  type_name: Namespace
+                  value: ""
+                  children:
+                    - name:
+                        Namespace: deserialize
+                      type_name: Namespace
+                      value: ""
+                      children:
+                        - name:
+                            Named: VARIANTS
+                          type_name: Unknown
+                          value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+                          source_location:
+                            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\serde_core-1.0.229\\src\\de\\impls.rs"
+                            line: 1604
+                            column: ~
+                            address: ~
+                - name:
+                    Namespace: "{impl#19}"
+                  type_name: Namespace
+                  value: ""
+                  children:
+                    - name:
+                        Namespace: deserialize
+                      type_name: Namespace
+                      value: ""
+                      children:
+                        - name:
+                            Named: VARIANTS
+                          type_name: Unknown
+                          value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+                          source_location:
+                            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\serde_core-1.0.229\\src\\de\\impls.rs"
+                            line: 1604
+                            column: ~
+                            address: ~
+    - name:
+        Named: "<&isize as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&isize as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&isize as core::fmt::Debug>::{vtable_type} @ 0x0000E05C"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x0000536F"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x0000527F"
+    - name:
+        Named: "<&*const core::ffi::c_void as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&*const core::ffi::c_void as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&*const core::ffi::c_void as core::fmt::Debug>::{vtable_type} @ 0x0000E06C"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00005387"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00005251"
+    - name:
+        Named: "<&*mut core::ffi::c_void as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&*mut core::ffi::c_void as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&*mut core::ffi::c_void as core::fmt::Debug>::{vtable_type} @ 0x0000E07C"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00005377"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00005293"
+    - name:
+        Named: "<&usize as core::fmt::Debug>::{vtable}"
+      type_name: Unknown
+      value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+    - name:
+        Named: "<i32 as core::fmt::Debug>::{vtable}"
+      type_name: Unknown
+      value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+    - name:
+        Named: "<&i32 as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&i32 as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&i32 as core::fmt::Debug>::{vtable_type} @ 0x0000E120"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x0000535F"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00005229"
+    - name:
+        Named: "<semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable_type} @ 0x0000E130"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x0000537F"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "1"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "1"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00005B5D"
+    - name:
+        Named: "<&semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&semihosting::io::error::ErrorKind as core::fmt::Debug>::{vtable_type} @ 0x0000E140"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x0000538F"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x0000523D"
+    - name:
+        Named: "<&str as core::fmt::Debug>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<&str as core::fmt::Debug>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<&str as core::fmt::Debug>::{vtable_type} @ 0x0000E15C"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00005367"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "8"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00005265"
+    - name:
+        Namespace: debugger_test
+      type_name: Namespace
+      value: ""
+      children:
+        - name:
+            Named: B
+          type_name:
+            Base: bool
+          value: "false"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 14
+            column: ~
+            address: ~
+        - name:
+            Named: I
+          type_name:
+            Base: isize
+          value: "-1"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 15
+            column: ~
+            address: ~
+        - name:
+            Named: C
+          type_name:
+            Base: char
+          value: a
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 16
+            column: ~
+            address: ~
+        - name:
+            Named: I8
+          type_name:
+            Base: i8
+          value: "68"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 17
+            column: ~
+            address: ~
+        - name:
+            Named: I16
+          type_name:
+            Base: i16
+          value: "-16"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 18
+            column: ~
+            address: ~
+        - name:
+            Named: I32
+          type_name:
+            Base: i32
+          value: "-32"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 19
+            column: ~
+            address: ~
+        - name:
+            Named: I64
+          type_name:
+            Base: i64
+          value: "-64"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 20
+            column: ~
+            address: ~
+        - name:
+            Named: U
+          type_name:
+            Base: usize
+          value: "1"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 21
+            column: ~
+            address: ~
+        - name:
+            Named: U8
+          type_name:
+            Base: u8
+          value: "100"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 22
+            column: ~
+            address: ~
+        - name:
+            Named: U16
+          type_name:
+            Base: u16
+          value: "16"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 23
+            column: ~
+            address: ~
+        - name:
+            Named: U32
+          type_name:
+            Base: u32
+          value: "32"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 24
+            column: ~
+            address: ~
+        - name:
+            Named: U64
+          type_name:
+            Base: u64
+          value: "64"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 25
+            column: ~
+            address: ~
+        - name:
+            Named: F32
+          type_name:
+            Base: f32
+          value: "2.5"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 26
+            column: ~
+            address: ~
+        - name:
+            Named: F64
+          type_name:
+            Base: f64
+          value: "3.5"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 27
+            column: ~
+            address: ~
+        - name:
+            Named: GLOBAL_STATIC
+          type_name:
+            Struct:
+              ident: "&"
+              namespace: []
+              args:
+                - Type:
+                    Base: str
+          value: "&str @ 0x20000040"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 29
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: data_ptr
+              type_name:
+                Pointer:
+                  Base: u8
+              value: "*raw u8 @ 0x0000E559"
+              children:
+                - name:
+                    Named: "*data_ptr"
+                  type_name:
+                    Base: u8
+                  value: "65"
+            - name:
+                Named: length
+              type_name:
+                Base: usize
+              value: "26"
+        - name:
+            Named: REGULAR_STRUCT
+          type_name:
+            Struct:
+              ident: ComplexEnum
+              namespace:
+                - debugger_test
+              args: []
+          value: ComplexEnum @ 0x20000048
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+            line: 63
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: Case1
+              type_name:
+                Struct:
+                  ident: Case1
+                  namespace:
+                    - debugger_test
+                  args: []
+              value: Case1 @ 0x20000048
+              children:
+                - name:
+                    Named: __0
+                  type_name:
+                    Base: u64
+                  value: "0"
+                - name:
+                    Named: __1
+                  type_name:
+                    Struct:
+                      ident: ComplexStruct
+                      namespace:
+                        - debugger_test
+                      args: []
+                  value: ComplexStruct @ 0x20000058
+                  children:
+                    - name:
+                        Named: x
+                      type_name:
+                        Base: i64
+                      value: "24"
+                    - name:
+                        Named: y
+                      type_name:
+                        Base: i32
+                      value: "25"
+                    - name:
+                        Named: z
+                      type_name:
+                        Base: i16
+                      value: "26"
+        - name:
+            Namespace: setup_data_types
+          type_name: Namespace
+          value: ""
+          children:
+            - name:
+                Named: LOCAL_STATIC
+              type_name:
+                Struct:
+                  ident: "&"
+                  namespace: []
+                  args:
+                    - Type:
+                        Base: str
+              value: "&str @ 0x20000068"
+              source_location:
+                path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\debugger-test\\src\\lib.rs"
+                line: 204
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: data_ptr
+                  type_name:
+                    Pointer:
+                      Base: u8
+                  value: "*raw u8 @ 0x0000E7C0"
+                  children:
+                    - name:
+                        Named: "*data_ptr"
+                      type_name:
+                        Base: u8
+                      value: "65"
+                - name:
+                    Named: length
+                  type_name:
+                    Base: usize
+                  value: "85"
+            - name:
+                Named: CONTROL_BLOCK
+              type_name:
+                Base: "MaybeUninit<debugger_test::setup_data_types::RttControlBlock>"
+              value: "MaybeUninit<debugger_test::setup_data_types::RttControlBlock> @ 0x20000074"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\rtt-target-0.5.0\\src\\init.rs"
+                line: 138
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: uninit
+                  type_name:
+                    Base: ()
+                  value: ()
+                - name:
+                    Named: value
+                  type_name:
+                    Struct:
+                      ident: ManuallyDrop
+                      namespace:
+                        - core
+                        - mem
+                        - manually_drop
+                      args:
+                        - Type:
+                            Struct:
+                              ident: RttControlBlock
+                              namespace:
+                                - debugger_test
+                                - setup_data_types
+                              args: []
+                  value: ManuallyDrop<RttControlBlock> @ 0x20000074
+                  children:
+                    - name:
+                        Named: value
+                      type_name:
+                        Struct:
+                          ident: RttControlBlock
+                          namespace:
+                            - debugger_test
+                            - setup_data_types
+                          args: []
+                      value: RttControlBlock @ 0x20000074
+                      children:
+                        - name:
+                            Named: header
+                          type_name:
+                            Struct:
+                              ident: RttHeader
+                              namespace:
+                                - rtt_target
+                                - rtt
+                              args: []
+                          value: RttHeader @ 0x20000074
+                          children:
+                            - name:
+                                Named: id
+                              type_name:
+                                Array:
+                                  item_type_name:
+                                    Base: u8
+                                  count: 16
+                              value: "[u8; 16] = [83, 69, 71, 71, 69, 82, 32, 82, 84, 84, ... and 6 more]"
+                              children:
+                                - name:
+                                    Indexed: 0
+                                  type_name:
+                                    Base: u8
+                                  value: "83"
+                                - name:
+                                    Indexed: 1
+                                  type_name:
+                                    Base: u8
+                                  value: "69"
+                                - name:
+                                    Indexed: 2
+                                  type_name:
+                                    Base: u8
+                                  value: "71"
+                                - name:
+                                    Indexed: 3
+                                  type_name:
+                                    Base: u8
+                                  value: "71"
+                                - name:
+                                    Indexed: 4
+                                  type_name:
+                                    Base: u8
+                                  value: "69"
+                                - name:
+                                    Indexed: 5
+                                  type_name:
+                                    Base: u8
+                                  value: "82"
+                                - name:
+                                    Indexed: 6
+                                  type_name:
+                                    Base: u8
+                                  value: "32"
+                                - name:
+                                    Indexed: 7
+                                  type_name:
+                                    Base: u8
+                                  value: "82"
+                                - name:
+                                    Indexed: 8
+                                  type_name:
+                                    Base: u8
+                                  value: "84"
+                                - name:
+                                    Indexed: 9
+                                  type_name:
+                                    Base: u8
+                                  value: "84"
+                                - name:
+                                    Indexed: 10
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 11
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 12
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 13
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 14
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 15
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                            - name:
+                                Named: max_up_channels
+                              type_name:
+                                Base: usize
+                              value: "2"
+                            - name:
+                                Named: max_down_channels
+                              type_name:
+                                Base: usize
+                              value: "0"
+                        - name:
+                            Named: up_channels
+                          type_name:
+                            Array:
+                              item_type_name:
+                                Struct:
+                                  ident: RttChannel
+                                  namespace:
+                                    - rtt_target
+                                    - rtt
+                                  args: []
+                              count: 2
+                          value: "[RttChannel; 2] = [RttChannel @ 0x2000008C, RttChannel @ 0x200000A4]"
+                          children:
+                            - name:
+                                Indexed: 0
+                              type_name:
+                                Struct:
+                                  ident: RttChannel
+                                  namespace:
+                                    - rtt_target
+                                    - rtt
+                                  args: []
+                              value: RttChannel @ 0x2000008C
+                              children:
+                                - name:
+                                    Named: name
+                                  type_name:
+                                    Pointer:
+                                      Struct:
+                                        ident: "*const"
+                                        namespace: []
+                                        args:
+                                          - Type:
+                                              Base: u8
+                                  value: "*const u8 @ 0x0000E764"
+                                  children:
+                                    - name:
+                                        Named: "*name"
+                                      type_name:
+                                        Base: u8
+                                      value: "83"
+                                - name:
+                                    Named: buffer
+                                  type_name:
+                                    Pointer:
+                                      Struct:
+                                        ident: "*mut"
+                                        namespace: []
+                                        args:
+                                          - Type:
+                                              Base: u8
+                                  value: "*mut u8 @ 0x200000BC"
+                                  children:
+                                    - name:
+                                        Named: "*buffer"
+                                      type_name:
+                                        Base: u8
+                                      value: "70"
+                                - name:
+                                    Named: size
+                                  type_name:
+                                    Base: usize
+                                  value: "1024"
+                                - name:
+                                    Named: write
+                                  type_name:
+                                    Struct:
+                                      ident: AtomicUsize
+                                      namespace:
+                                        - core
+                                        - sync
+                                        - atomic
+                                      args: []
+                                  value: AtomicUsize = 363
+                                - name:
+                                    Named: read
+                                  type_name:
+                                    Struct:
+                                      ident: AtomicUsize
+                                      namespace:
+                                        - core
+                                        - sync
+                                        - atomic
+                                      args: []
+                                  value: AtomicUsize = 363
+                                - name:
+                                    Named: flags
+                                  type_name:
+                                    Struct:
+                                      ident: AtomicUsize
+                                      namespace:
+                                        - core
+                                        - sync
+                                        - atomic
+                                      args: []
+                                  value: AtomicUsize = 1
+                            - name:
+                                Indexed: 1
+                              type_name:
+                                Struct:
+                                  ident: RttChannel
+                                  namespace:
+                                    - rtt_target
+                                    - rtt
+                                  args: []
+                              value: RttChannel @ 0x200000A4
+                              children:
+                                - name:
+                                    Named: name
+                                  type_name:
+                                    Pointer:
+                                      Struct:
+                                        ident: "*const"
+                                        namespace: []
+                                        args:
+                                          - Type:
+                                              Base: u8
+                                  value: "*const u8 @ 0x0000E777"
+                                  children:
+                                    - name:
+                                        Named: "*name"
+                                      type_name:
+                                        Base: u8
+                                      value: "66"
+                                - name:
+                                    Named: buffer
+                                  type_name:
+                                    Pointer:
+                                      Struct:
+                                        ident: "*mut"
+                                        namespace: []
+                                        args:
+                                          - Type:
+                                              Base: u8
+                                  value: "*mut u8 @ 0x200004BC"
+                                  children:
+                                    - name:
+                                        Named: "*buffer"
+                                      type_name:
+                                        Base: u8
+                                      value: "0"
+                                - name:
+                                    Named: size
+                                  type_name:
+                                    Base: usize
+                                  value: "1024"
+                                - name:
+                                    Named: write
+                                  type_name:
+                                    Struct:
+                                      ident: AtomicUsize
+                                      namespace:
+                                        - core
+                                        - sync
+                                        - atomic
+                                      args: []
+                                  value: AtomicUsize = 0
+                                - name:
+                                    Named: read
+                                  type_name:
+                                    Struct:
+                                      ident: AtomicUsize
+                                      namespace:
+                                        - core
+                                        - sync
+                                        - atomic
+                                      args: []
+                                  value: AtomicUsize = 0
+                                - name:
+                                    Named: flags
+                                  type_name:
+                                    Struct:
+                                      ident: AtomicUsize
+                                      namespace:
+                                        - core
+                                        - sync
+                                        - atomic
+                                      args: []
+                                  value: AtomicUsize = 1
+                        - name:
+                            Named: down_channels
+                          type_name:
+                            Array:
+                              item_type_name:
+                                Struct:
+                                  ident: RttChannel
+                                  namespace:
+                                    - rtt_target
+                                    - rtt
+                                  args: []
+                              count: 0
+                          value: "[RttChannel; 0] = []"
+            - name:
+                Named: _RTT_CHANNEL_BUFFER
+              type_name:
+                Base: "MaybeUninit<[u8; 1024]>"
+              value: "MaybeUninit<[u8; 1024]> @ 0x200000BC"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\rtt-target-0.5.0\\src\\init.rs"
+                line: 34
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: uninit
+                  type_name:
+                    Base: ()
+                  value: ()
+                - name:
+                    Named: value
+                  type_name:
+                    Struct:
+                      ident: ManuallyDrop
+                      namespace:
+                        - core
+                        - mem
+                        - manually_drop
+                      args:
+                        - Type:
+                            Array:
+                              item_type_name:
+                                Base: u8
+                              count: 1024
+                  value: "ManuallyDrop<[u8; 1024]> @ 0x200000BC"
+                  children:
+                    - name:
+                        Named: value
+                      type_name:
+                        Array:
+                          item_type_name:
+                            Base: u8
+                          count: 1024
+                      value: "[u8; 1024] = [70, 111, 114, 99, 105, 110, 103, 32, 117, 115, ... and 1014 more]"
+                      children:
+                        - name:
+                            Indexed: 0
+                          type_name:
+                            Base: u8
+                          value: "70"
+                        - name:
+                            Indexed: 1
+                          type_name:
+                            Base: u8
+                          value: "111"
+                        - name:
+                            Indexed: 2
+                          type_name:
+                            Base: u8
+                          value: "114"
+                        - name:
+                            Indexed: 3
+                          type_name:
+                            Base: u8
+                          value: "99"
+                        - name:
+                            Indexed: 4
+                          type_name:
+                            Base: u8
+                          value: "105"
+                        - name:
+                            Indexed: 5
+                          type_name:
+                            Base: u8
+                          value: "110"
+                        - name:
+                            Indexed: 6
+                          type_name:
+                            Base: u8
+                          value: "103"
+                        - name:
+                            Indexed: 7
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 8
+                          type_name:
+                            Base: u8
+                          value: "117"
+                        - name:
+                            Indexed: 9
+                          type_name:
+                            Base: u8
+                          value: "115"
+                        - name:
+                            Indexed: 10
+                          type_name:
+                            Base: u8
+                          value: "101"
+                        - name:
+                            Indexed: 11
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 12
+                          type_name:
+                            Base: u8
+                          value: "111"
+                        - name:
+                            Indexed: 13
+                          type_name:
+                            Base: u8
+                          value: "102"
+                        - name:
+                            Indexed: 14
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 15
+                          type_name:
+                            Base: u8
+                          value: "58"
+                        - name:
+                            Indexed: 16
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 17
+                          type_name:
+                            Base: u8
+                          value: "84"
+                        - name:
+                            Indexed: 18
+                          type_name:
+                            Base: u8
+                          value: "119"
+                        - name:
+                            Indexed: 19
+                          type_name:
+                            Base: u8
+                          value: "111"
+                        - name:
+                            Indexed: 20
+                          type_name:
+                            Base: u8
+                          value: "10"
+                        - name:
+                            Indexed: 21
+                          type_name:
+                            Base: u8
+                          value: "70"
+                        - name:
+                            Indexed: 22
+                          type_name:
+                            Base: u8
+                          value: "111"
+                        - name:
+                            Indexed: 23
+                          type_name:
+                            Base: u8
+                          value: "114"
+                        - name:
+                            Indexed: 24
+                          type_name:
+                            Base: u8
+                          value: "99"
+                        - name:
+                            Indexed: 25
+                          type_name:
+                            Base: u8
+                          value: "105"
+                        - name:
+                            Indexed: 26
+                          type_name:
+                            Base: u8
+                          value: "110"
+                        - name:
+                            Indexed: 27
+                          type_name:
+                            Base: u8
+                          value: "103"
+                        - name:
+                            Indexed: 28
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 29
+                          type_name:
+                            Base: u8
+                          value: "117"
+                        - name:
+                            Indexed: 30
+                          type_name:
+                            Base: u8
+                          value: "115"
+                        - name:
+                            Indexed: 31
+                          type_name:
+                            Base: u8
+                          value: "101"
+                        - name:
+                            Indexed: 32
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 33
+                          type_name:
+                            Base: u8
+                          value: "111"
+                        - name:
+                            Indexed: 34
+                          type_name:
+                            Base: u8
+                          value: "102"
+                        - name:
+                            Indexed: 35
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 36
+                          type_name:
+                            Base: u8
+                          value: "58"
+                        - name:
+                            Indexed: 37
+                          type_name:
+                            Base: u8
+                          value: "65"
+                        - name:
+                            Indexed: 38
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 39
+                          type_name:
+                            Base: u8
+                          value: "39"
+                        - name:
+                            Indexed: 40
+                          type_name:
+                            Base: u8
+                          value: "108"
+                        - name:
+                            Indexed: 41
+                          type_name:
+                            Base: u8
+                          value: "111"
+                        - name:
+                            Indexed: 42
+                          type_name:
+                            Base: u8
+                          value: "99"
+                        - name:
+                            Indexed: 43
+                          type_name:
+                            Base: u8
+                          value: "97"
+                        - name:
+                            Indexed: 44
+                          type_name:
+                            Base: u8
+                          value: "108"
+                        - name:
+                            Indexed: 45
+                          type_name:
+                            Base: u8
+                          value: "39"
+                        - name:
+                            Indexed: 46
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name:
+                            Indexed: 47
+                          type_name:
+                            Base: u8
+                          value: "116"
+                        - name:
+                            Indexed: 48
+                          type_name:
+                            Base: u8
+                          value: "111"
+                        - name:
+                            Indexed: 49
+                          type_name:
+                            Base: u8
+                          value: "32"
+                        - name: Artificial
+                          type_name: Unknown
+                          value: "... and 974 more"
+            - name:
+                Named: _RTT_CHANNEL_BUFFER
+              type_name:
+                Base: "MaybeUninit<[u8; 1024]>"
+              value: "MaybeUninit<[u8; 1024]> @ 0x200004BC"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\rtt-target-0.5.0\\src\\init.rs"
+                line: 34
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: uninit
+                  type_name:
+                    Base: ()
+                  value: ()
+                - name:
+                    Named: value
+                  type_name:
+                    Struct:
+                      ident: ManuallyDrop
+                      namespace:
+                        - core
+                        - mem
+                        - manually_drop
+                      args:
+                        - Type:
+                            Array:
+                              item_type_name:
+                                Base: u8
+                              count: 1024
+                  value: "ManuallyDrop<[u8; 1024]> @ 0x200004BC"
+                  children:
+                    - name:
+                        Named: value
+                      type_name:
+                        Array:
+                          item_type_name:
+                            Base: u8
+                          count: 1024
+                      value: "[u8; 1024] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ... and 1014 more]"
+                      children:
+                        - name:
+                            Indexed: 0
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 1
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 2
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 3
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 4
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 5
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 6
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 7
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 8
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 9
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 10
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 11
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 12
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 13
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 14
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 15
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 16
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 17
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 18
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 19
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 20
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 21
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 22
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 23
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 24
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 25
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 26
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 27
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 28
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 29
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 30
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 31
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 32
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 33
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 34
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 35
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 36
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 37
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 38
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 39
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 40
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 41
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 42
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 43
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 44
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 45
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 46
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 47
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 48
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 49
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name: Artificial
+                          type_name: Unknown
+                          value: "... and 974 more"
+    - name:
+        Named: "<rtt_target::rtt::RttWriter as core::fmt::Write>::{vtable}"
+      type_name: Unknown
+      value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+    - name:
+        Namespace: rtt_target
+      type_name: Namespace
+      value: ""
+      children:
+        - name:
+            Namespace: print
+          type_name: Namespace
+          value: ""
+          children:
+            - name:
+                Named: PRINT_TERMINAL
+              type_name:
+                Struct:
+                  ident: Mutex
+                  namespace:
+                    - critical_section
+                    - mutex
+                  args:
+                    - Type:
+                        Struct:
+                          ident: RefCell
+                          namespace:
+                            - core
+                            - cell
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: Option
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: TerminalChannel
+                                          namespace:
+                                            - rtt_target
+                                          args: []
+              value: Mutex<RefCell<Option<TerminalChannel>>> @ 0x200008BC
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\rtt-target-0.5.0\\src\\print.rs"
+                line: 7
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: inner
+                  type_name:
+                    Struct:
+                      ident: UnsafeCell
+                      namespace:
+                        - core
+                        - cell
+                      args:
+                        - Type:
+                            Struct:
+                              ident: RefCell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Option
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TerminalChannel
+                                              namespace:
+                                                - rtt_target
+                                              args: []
+                  value: UnsafeCell<RefCell<Option<TerminalChannel>>> @ 0x200008BC
+                  children:
+                    - name:
+                        Named: value
+                      type_name:
+                        Struct:
+                          ident: RefCell
+                          namespace:
+                            - core
+                            - cell
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: Option
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: TerminalChannel
+                                          namespace:
+                                            - rtt_target
+                                          args: []
+                      value: RefCell<Option<TerminalChannel>> @ 0x200008BC
+                      children:
+                        - name:
+                            Named: borrow
+                          type_name:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Base: isize
+                          value: Cell<isize> = 0
+                        - name:
+                            Named: value
+                          type_name:
+                            Struct:
+                              ident: UnsafeCell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Option
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TerminalChannel
+                                              namespace:
+                                                - rtt_target
+                                              args: []
+                          value: UnsafeCell<Option<TerminalChannel>> @ 0x200008C0
+                          children:
+                            - name:
+                                Named: value
+                              type_name:
+                                Struct:
+                                  ident: Option
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: TerminalChannel
+                                          namespace:
+                                            - rtt_target
+                                          args: []
+                              value: Option<TerminalChannel> @ 0x200008C0
+                              children:
+                                - name:
+                                    Named: Some
+                                  type_name:
+                                    Struct:
+                                      ident: Some
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TerminalChannel
+                                              namespace:
+                                                - rtt_target
+                                              args: []
+                                  value: Some<TerminalChannel> @ 0x200008C0
+                                  children:
+                                    - name:
+                                        Named: __0
+                                      type_name:
+                                        Struct:
+                                          ident: TerminalChannel
+                                          namespace:
+                                            - rtt_target
+                                          args: []
+                                      value: TerminalChannel @ 0x200008C4
+                                      children:
+                                        - name:
+                                            Named: channel
+                                          type_name:
+                                            Struct:
+                                              ident: UpChannel
+                                              namespace:
+                                                - rtt_target
+                                              args: []
+                                          value: UpChannel @ 0x200008C4
+                                          children:
+                                            - name:
+                                                Named: __0
+                                              type_name:
+                                                Pointer:
+                                                  Struct:
+                                                    ident: "*mut"
+                                                    namespace: []
+                                                    args:
+                                                      - Type:
+                                                          Struct:
+                                                            ident: RttChannel
+                                                            namespace:
+                                                              - rtt_target
+                                                              - rtt
+                                                            args: []
+                                              value: "*mut RttChannel @ 0x2000008C"
+                                              children:
+                                                - name:
+                                                    Named: name
+                                                  type_name:
+                                                    Pointer:
+                                                      Struct:
+                                                        ident: "*const"
+                                                        namespace: []
+                                                        args:
+                                                          - Type:
+                                                              Base: u8
+                                                  value: "*const u8 @ 0x0000E764"
+                                                  children:
+                                                    - name:
+                                                        Named: "*name"
+                                                      type_name:
+                                                        Base: u8
+                                                      value: "83"
+                                                - name:
+                                                    Named: buffer
+                                                  type_name:
+                                                    Pointer:
+                                                      Struct:
+                                                        ident: "*mut"
+                                                        namespace: []
+                                                        args:
+                                                          - Type:
+                                                              Base: u8
+                                                  value: "*mut u8 @ 0x200000BC"
+                                                  children:
+                                                    - name:
+                                                        Named: "*buffer"
+                                                      type_name:
+                                                        Base: u8
+                                                      value: "70"
+                                                - name:
+                                                    Named: size
+                                                  type_name:
+                                                    Base: usize
+                                                  value: "1024"
+                                                - name:
+                                                    Named: write
+                                                  type_name:
+                                                    Struct:
+                                                      ident: AtomicUsize
+                                                      namespace:
+                                                        - core
+                                                        - sync
+                                                        - atomic
+                                                      args: []
+                                                  value: AtomicUsize = 363
+                                                - name:
+                                                    Named: read
+                                                  type_name:
+                                                    Struct:
+                                                      ident: AtomicUsize
+                                                      namespace:
+                                                        - core
+                                                        - sync
+                                                        - atomic
+                                                      args: []
+                                                  value: AtomicUsize = 363
+                                                - name:
+                                                    Named: flags
+                                                  type_name:
+                                                    Struct:
+                                                      ident: AtomicUsize
+                                                      namespace:
+                                                        - core
+                                                        - sync
+                                                        - atomic
+                                                      args: []
+                                                  value: AtomicUsize = 1
+                                        - name:
+                                            Named: current
+                                          type_name:
+                                            Base: u8
+                                          value: "0"
+    - name:
+        Named: "<rtt_target::TerminalWriter as core::fmt::Write>::{vtable}"
+      type_name:
+        Struct:
+          ident: "<rtt_target::TerminalWriter as core::fmt::Write>::{vtable_type}"
+          namespace: []
+          args: []
+      value: "<rtt_target::TerminalWriter as core::fmt::Write>::{vtable_type} @ 0x0000F198"
+      children:
+        - name:
+            Named: drop_in_place
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x000077E7"
+        - name:
+            Named: size
+          type_name:
+            Base: usize
+          value: "24"
+        - name:
+            Named: align
+          type_name:
+            Base: usize
+          value: "4"
+        - name:
+            Named: __method3
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x000087CF"
+        - name:
+            Named: __method4
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x00007633"
+        - name:
+            Named: __method5
+          type_name:
+            Pointer:
+              Struct:
+                ident: "*const"
+                namespace: []
+                args:
+                  - Type:
+                      Base: ()
+          value: "*const () @ 0x0000766B"
+    - name:
+        Namespace: cortex_m_rt
+      type_name: Namespace
+      value: ""
+      children:
+        - name:
+            Named: __ONCE__
+          type_name: Unknown
+          value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+            line: 903
+            column: ~
+            address: ~
+        - name:
+            Named: __RESET_VECTOR
+          type_name:
+            Pointer:
+              Struct:
+                ident: "unsafe extern \"C\" fn ->"
+                namespace: []
+                args:
+                  - Type:
+                      Base: "!"
+          value: "*raw unsafe extern \"C\" fn() -> !"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+            line: 1098
+            column: ~
+            address: ~
+        - name:
+            Named: __EXCEPTIONS
+          type_name:
+            Array:
+              item_type_name:
+                Base: Vector
+              count: 14
+          value: "[Vector; 14] = [Vector @ 0x00000008, Vector @ 0x0000000C, Vector @ 0x00000010, Vector @ 0x00000014, Vector @ 0x00000018, Vector @ 0x0000001C, Vector @ 0x00000020, Vector @ 0x00000024, Vector @ 0x00000028, Vector @ 0x0000002C, ... and 4 more]"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+            line: 1190
+            column: ~
+            address: ~
+          children:
+            - name:
+                Indexed: 0
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000008
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x0000884D"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "34893"
+            - name:
+                Indexed: 1
+              type_name:
+                Base: Vector
+              value: Vector @ 0x0000000C
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x0000C359"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "50009"
+            - name:
+                Indexed: 2
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000010
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x0000884D"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "34893"
+            - name:
+                Indexed: 3
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000014
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x0000884D"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "34893"
+            - name:
+                Indexed: 4
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000018
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x0000884D"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "34893"
+            - name:
+                Indexed: 5
+              type_name:
+                Base: Vector
+              value: Vector @ 0x0000001C
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x00000000"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "0"
+            - name:
+                Indexed: 6
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000020
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x00000000"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "0"
+            - name:
+                Indexed: 7
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000024
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x00000000"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "0"
+            - name:
+                Indexed: 8
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000028
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x00000000"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "0"
+            - name:
+                Indexed: 9
+              type_name:
+                Base: Vector
+              value: Vector @ 0x0000002C
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x00003001"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "12289"
+            - name:
+                Indexed: 10
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000030
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x0000884D"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "34893"
+            - name:
+                Indexed: 11
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000034
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x00000000"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "0"
+            - name:
+                Indexed: 12
+              type_name:
+                Base: Vector
+              value: Vector @ 0x00000038
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x0000884D"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "34893"
+            - name:
+                Indexed: 13
+              type_name:
+                Base: Vector
+              value: Vector @ 0x0000003C
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1190
+                column: ~
+                address: ~
+              children:
+                - name:
+                    Named: handler
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "unsafe extern \"C\" fn"
+                        namespace: []
+                        args: []
+                  value: "*raw unsafe extern \"C\" fn() @ 0x00002FCB"
+                - name:
+                    Named: reserved
+                  type_name:
+                    Base: usize
+                  value: "12235"
+        - name:
+            Named: __INTERRUPTS
+          type_name:
+            Array:
+              item_type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              count: 240
+          value: "[*raw unsafe extern \"C\" fn(); 240] = [*raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), *raw unsafe extern \"C\" fn(), ... and 230 more]"
+          source_location:
+            path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+            line: 1250
+            column: ~
+            address: ~
+          children:
+            - name:
+                Indexed: 0
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 1
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 2
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 3
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 4
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 5
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 6
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 7
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 8
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 9
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 10
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 11
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 12
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 13
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 14
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 15
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 16
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 17
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 18
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 19
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 20
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 21
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 22
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 23
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 24
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 25
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 26
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 27
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 28
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 29
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 30
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 31
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 32
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 33
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 34
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 35
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 36
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 37
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 38
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 39
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 40
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 41
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 42
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 43
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 44
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 45
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 46
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 47
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 48
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name:
+                Indexed: 49
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: "unsafe extern \"C\" fn"
+                    namespace: []
+                    args: []
+              value: "*raw unsafe extern \"C\" fn()"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-rt-0.7.5\\src\\lib.rs"
+                line: 1250
+                column: ~
+                address: ~
+            - name: Artificial
+              type_name: Unknown
+              value: "... and 190 more"
+    - name:
+        Named: "<cortex_m_rt::{impl#1}::fmt::Hex as core::fmt::Debug>::{vtable}"
+      type_name: Unknown
+      value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+    - name:
+        Namespace: cortex_m
+      type_name: Namespace
+      value: ""
+      children:
+        - name:
+            Namespace: peripheral
+          type_name: Namespace
+          value: ""
+          children:
+            - name:
+                Named: CORE_PERIPHERALS
+              type_name: Unknown
+              value: "< The value of this variable may have been optimized out of the debug info, by the compiler. >"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-0.7.7\\src\\peripheral\\mod.rs"
+                line: 159
+                column: ~
+                address: ~
+            - name:
+                Named: TAKEN
+              type_name:
+                Base: bool
+              value: "false"
+              source_location:
+                path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-6f17d22bba15001f\\cortex-m-0.7.7\\src\\peripheral\\mod.rs"
+                line: 162
+                column: ~
+                address: ~

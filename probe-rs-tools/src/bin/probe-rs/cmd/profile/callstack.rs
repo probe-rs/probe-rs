@@ -288,8 +288,10 @@ mod test {
 
     #[test]
     fn entry_point_address_range_of_a_thumb_elf_starts_at_the_first_instruction() {
-        let object_bytes =
-            std::fs::read(get_path_for_test_files("RP2040_full_unwind.elf")).unwrap();
+        let object_bytes = std::fs::read(get_path_for_test_files(
+            "rp2040_nightly-2024-04-23/firmware.elf",
+        ))
+        .unwrap();
         let obj = object::File::parse(object_bytes.as_slice()).unwrap();
 
         // `Reset` (entry point `0x100001c1`) is followed by `main` at `0x100001fc`.
