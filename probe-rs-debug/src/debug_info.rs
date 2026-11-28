@@ -1172,10 +1172,6 @@ mod test {
     #[test_case("nRF52833_xxAA_hardfault_from_usagefault"; "hardfault_from_usagefault Armv7-m using nRF52833_xxAA")]
     #[test_case("nRF52833_xxAA_hardfault_from_busfault"; "hardfault_from_busfault Armv7-m using nRF52833_xxAA")]
     #[test_case("nRF52833_xxAA_hardfault_in_systick"; "hardfault_in_systick Armv7-m using nRF52833_xxAA")]
-    #[test_case("stm32u585_nested_exceptions"; "nested exceptions Armv8-m using STM32U585")]
-    #[test_case("stm32u585_hardfault_fp"; "hardfault frame pointer Armv8-m using STM32U585")]
-    #[test_case("stm32u585_exception_no_debuginfo"; "exception handler without unwind info Armv8-m using STM32U585")]
-    #[test_case("stm32u585_psp_exception"; "exception through a PSP->MSP transition Armv8-m using STM32U585")]
     #[test_case("atsamd51p19a"; "Armv7-em from C source code")]
     #[test_case("esp32c3_full_unwind"; "full_unwind RISC-V32E using esp32c3")]
     #[test_case("esp32s3_esp_hal_panic"; "Xtensa unwinding on an esp32s3 in a panic handler")]
@@ -1184,13 +1180,61 @@ mod test {
     #[test_case("async_esp32s3"; "Unwind an async embassy task on an ESP32-S3")]
     #[test_case("async_esp32c6"; "Unwind an async embassy task on an ESP32-C6")]
     fn full_unwind(test_name: &str) {
-        let debug_info =
-            load_test_elf_as_debug_info(format!("debug-unwind-tests/{test_name}.elf").as_str());
+        unwind_snapshot(
+            load_test_elf_as_debug_info(&format!("debug-unwind-tests/{test_name}.elf")),
+            &coredump_path(format!("debug-unwind-tests/{test_name}")),
+            test_name,
+        );
+    }
 
-        let coredump_path = coredump_path(format!("debug-unwind-tests/{test_name}"));
-        let mut adapter = CoreDump::load(&coredump_path).unwrap();
+    /// The DWARF call frame information that a test uses.
+    enum CallFrameInfo {
+        Keep,
+        /// Forces the unwinder down the "no unwind info" path for every frame.
+        Remove,
+    }
 
-        let snapshot_name = test_name.to_string();
+    /// A case of a test firmware: `debug-unwind-tests/<firmware>/firmware.elf` with the coredump
+    /// `<case>.coredump` next to it.
+    #[test_case("stm32u545_1.96.0", "nested_exceptions", CallFrameInfo::Keep; "nested exceptions Armv8-m using STM32U545")]
+    #[test_case("stm32u545_1.96.0", "hardfault_fp", CallFrameInfo::Keep; "hardfault frame pointer Armv8-m using STM32U545")]
+    #[test_case("stm32u545_1.96.0", "exception_no_debuginfo", CallFrameInfo::Remove; "exception handler without unwind info Armv8-m using STM32U545")]
+    #[test_case("stm32u545_1.96.0", "psp_exception", CallFrameInfo::Keep; "exception through a PSP->MSP transition Armv8-m using STM32U545")]
+    fn firmware_unwind(firmware: &str, case: &str, call_frame_info: CallFrameInfo) {
+        let elf_file = format!("debug-unwind-tests/{firmware}/firmware.elf");
+        let debug_info = match call_frame_info {
+            CallFrameInfo::Keep => load_test_elf_as_debug_info(&elf_file),
+            CallFrameInfo::Remove => {
+                DebugInfo::from_raw(&elf_without_debug_frame(&elf_file)).unwrap()
+            }
+        };
+        unwind_snapshot(
+            debug_info,
+            &get_path_for_test_files(&format!("debug-unwind-tests/{firmware}/{case}.coredump")),
+            &format!("{firmware}_{case}"),
+        );
+    }
+
+    /// The data of `elf_file` with the `.debug_frame` section renamed, so that [`DebugInfo`] finds
+    /// no call frame information.
+    fn elf_without_debug_frame(elf_file: &str) -> Vec<u8> {
+        let mut data = std::fs::read(get_path_for_test_files(elf_file)).unwrap();
+        let name = b".debug_frame\0";
+        let mut matches = data
+            .windows(name.len())
+            .enumerate()
+            .filter(|(_, window)| *window == name)
+            .map(|(position, _)| position);
+        let position = matches.next().expect("no .debug_frame section name");
+        assert!(matches.next().is_none(), "more than one .debug_frame name");
+        data[position + 1] = b'x';
+        data
+    }
+
+    /// Unwinds the coredump at `coredump_path` with `debug_info`, and compares the stack frames with
+    /// the snapshot `snapshot_name`.
+    fn unwind_snapshot(debug_info: DebugInfo, coredump_path: &Path, snapshot_name: &str) {
+        let mut adapter = CoreDump::load(coredump_path).unwrap();
 
         let initial_registers = DebugRegisters::from_coredump(&adapter);
         let exception_handler = exception_handler_for_core(adapter.core_type());
