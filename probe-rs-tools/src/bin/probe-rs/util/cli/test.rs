@@ -15,6 +15,7 @@ use crate::rpc::Key;
 use crate::rpc::RttClient;
 use crate::util::style::strip_ansi;
 use probe_rs_rpc::flash::BootInfo;
+use probe_rs_rpc::monitor::MonitorOptions;
 use probe_rs_rpc::semihosting_options::SemihostingOptions;
 use probe_rs_rpc::test::{Test, TestResult};
 use probe_rs_rpc_client::{ClientError, MonitorEvent, SessionInterface};
@@ -136,8 +137,15 @@ impl TestRun {
             .session
             .list_tests(
                 boot_info,
-                self.rtt_client,
-                self.semihosting_options.clone(),
+                // A fault or a reset while the target lists its tests stops the listing.
+                MonitorOptions {
+                    catch_reset: true,
+                    catch_hardfault: true,
+                    catch_svc: true,
+                    catch_hlt: true,
+                    rtt_client: self.rtt_client,
+                    semihosting_options: self.semihosting_options.clone(),
+                },
                 async |msg| self.sender.send(TestLogEvent::Monitor(msg)).unwrap(),
             )
             .await;

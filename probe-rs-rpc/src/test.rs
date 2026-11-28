@@ -2,6 +2,7 @@ use postcard_schema::Schema;
 use serde::{Deserialize, Serialize};
 
 use crate::flash::BootInfo;
+use crate::monitor::MonitorOptions;
 use crate::semihosting_options::SemihostingOptions;
 use crate::{Key, RpcResult, RttClient, Session};
 
@@ -88,9 +89,9 @@ pub enum TestResult {
 pub struct ListTestsRequest {
     pub sessid: Key<Session>,
     pub boot_info: BootInfo,
-    /// RTT client if used.
-    pub rtt_client: Option<Key<RttClient>>,
-    pub semihosting_options: SemihostingOptions,
+    /// The listing enables the vector catches that are `true` here and disables the others, and
+    /// leaves them so. When all are `false`, it leaves the catches as they are.
+    pub options: MonitorOptions,
 }
 
 pub type ListTestsResponse = RpcResult<Tests>;

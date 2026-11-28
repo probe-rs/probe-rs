@@ -138,7 +138,7 @@ async fn embedded_tests<'a>(
 
         // The listing resets the target, also when it fails. A listing that times out leaves the
         // core running.
-        let listing = backend.list_tests().await;
+        let listing = backend.list_tests(core_data.vector_catch).await;
         if listing.is_err() {
             _ = backend
                 .halt(core_data.core_index, Duration::from_millis(100))

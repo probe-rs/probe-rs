@@ -14,6 +14,7 @@ use crate::cmd::dap_server::debug_adapter::dap::dap_types::{
     DisassembledInstruction, EvaluateArguments, EvaluateResponseBody, Scope, Source, Variable,
 };
 use crate::cmd::dap_server::server::configuration::FlashingConfig;
+use crate::rpc::utils::run_loop::VectorCatchConfig;
 use crate::rpc::{
     Key, RttClient, Session,
     functions::{
@@ -44,6 +45,7 @@ use probe_rs_rpc::flash::{
     BootInfo, DownloadOptions as WireDownloadOptions, ProgressEvent as WireProgressEvent,
 };
 use probe_rs_rpc::info::WireSessionTargetMetadata;
+use probe_rs_rpc::monitor::MonitorOptions;
 use probe_rs_rpc::semihosting_options::SemihostingOptions;
 use probe_rs_rpc::stack_trace::{
     RichStackTraces, SourceLocation as WireSourceLocation, WireDebugRegister,
@@ -311,13 +313,24 @@ impl RpcBackend {
             .map_err(rpc_err)
     }
 
-    /// Resets the target and runs it until an embedded-test binary reports its tests.
-    pub(crate) async fn list_tests(&self) -> Result<Vec<Test>, Error> {
+    /// Resets the target and runs it until an embedded-test binary reports its tests. The vector
+    /// catches that are `true` in `vector_catch` are enabled and the others disabled, during the
+    /// listing and after it. When all are `false`, the catches stay as they are.
+    pub(crate) async fn list_tests(
+        &self,
+        vector_catch: VectorCatchConfig,
+    ) -> Result<Vec<Test>, Error> {
         self.session_interface()
             .list_tests(
                 BootInfo::Other,
-                None,
-                SemihostingOptions::default(),
+                MonitorOptions {
+                    catch_reset: vector_catch.catch_reset,
+                    catch_hardfault: vector_catch.catch_hardfault,
+                    catch_svc: vector_catch.catch_svc,
+                    catch_hlt: vector_catch.catch_hlt,
+                    rtt_client: None,
+                    semihosting_options: SemihostingOptions::default(),
+                },
                 async |_| {},
             )
             .await

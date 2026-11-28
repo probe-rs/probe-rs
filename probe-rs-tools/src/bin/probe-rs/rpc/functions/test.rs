@@ -44,11 +44,12 @@ fn list_tests_impl(
 ) -> anyhow::Result<Tests> {
     let shared_session = ctx.shared_session(request.sessid);
     let mut list_handler = ListEventHandler::new(
-        Mappings::new(&ctx.semihosting_options(request.semihosting_options)?)?,
+        Mappings::new(&ctx.semihosting_options(request.options.semihosting_options)?)?,
         |event| _ = sender.send_semihosting_event(event),
     );
 
     let core_id = request
+        .options
         .rtt_client
         .map(|rtt_client| ctx.object_mut_blocking(rtt_client).core_id())
         .unwrap_or(0);
@@ -58,7 +59,7 @@ fn list_tests_impl(
         cancellation_token: ctx.cancellation_token(),
     };
 
-    let mut poller = request.rtt_client.map(|client| {
+    let mut poller = request.options.rtt_client.map(|client| {
         RttPoller::new(&ctx, client, true, |message| {
             sender
                 .send_rtt_event(message)
@@ -79,10 +80,10 @@ fn list_tests_impl(
     match run_loop.run_until(
         &shared_session,
         VectorCatchConfig {
-            catch_hardfault: true,
-            catch_reset: true,
-            catch_svc: true,
-            catch_hlt: true,
+            catch_hardfault: request.options.catch_hardfault,
+            catch_reset: request.options.catch_reset,
+            catch_svc: request.options.catch_svc,
+            catch_hlt: request.options.catch_hlt,
         },
         poller,
         Some(Duration::from_secs(5)),
