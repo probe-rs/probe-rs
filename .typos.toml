@@ -1,9 +1,11 @@
 [files]
 # Keep the DAP schema identical to upstream, so the update workflow opens no PR for typo-only diffs.
 # The unwind test firmware must stay as it is, because its fixtures are built from it.
+# The debugger snapshots hold symbol names from the test binaries.
 extend-exclude = [
     "probe-rs-tools/src/bin/probe-rs/cmd/dap_server/debug_adapter/dap/debugProtocol.*",
     "probe-rs-debug/tests/debug-unwind-tests/firmware/",
+    "probe-rs-debug/src/snapshots/",
 ]
 
 [default]
