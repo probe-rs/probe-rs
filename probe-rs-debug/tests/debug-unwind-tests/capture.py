@@ -28,6 +28,10 @@ TEST_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)+$")
 # The time for probe-rs to attach and flash, in seconds.
 SESSION_TIMEOUT = 120
 
+# The time to dump all RAM of one case, in seconds. An RP2040 dump through a Pico probe takes
+# about 40 s.
+DUMP_TIMEOUT = 120
+
 
 def case_name(test):
     return test.split("::")[-1]
@@ -102,7 +106,8 @@ def capture(args, tests):
         coredump = args.out / f"{case_name(test)}.coredump"
         coredump.unlink(missing_ok=True)
         commands += [f"test run {test}", f"wait {args.timeout}", f"dump {coredump.name}"]
-    output = debug(args, commands, SESSION_TIMEOUT + len(tests) * args.timeout)
+    timeout = SESSION_TIMEOUT + len(tests) * (args.timeout + DUMP_TIMEOUT)
+    output = debug(args, commands, timeout)
     print(output)
 
     missing = [t for t in tests if not (args.out / f"{case_name(t)}.coredump").exists()]

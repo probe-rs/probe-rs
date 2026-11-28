@@ -122,8 +122,9 @@ mod tests {
     use std::path::PathBuf;
 
     fn test_debug_info() -> DebugInfo {
-        let binary = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../probe-rs-debug/tests/debug-unwind-tests/nRF52833_xxAA_full_unwind.elf");
+        let binary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../probe-rs-debug/tests/debug-unwind-tests/nrf52833_nightly-2024-04-23/firmware.elf",
+        );
         DebugInfo::from_file(binary).unwrap()
     }
 

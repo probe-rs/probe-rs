@@ -1016,7 +1016,7 @@ mod test {
     fn every_die_knows_its_parent() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/debug-unwind-tests/nRF52833_xxAA_full_unwind.elf"
+            "/tests/debug-unwind-tests/nrf52833_nightly-2024-04-23/firmware.elf"
         );
         let debug_info = DebugInfo::from_file(path).unwrap();
 

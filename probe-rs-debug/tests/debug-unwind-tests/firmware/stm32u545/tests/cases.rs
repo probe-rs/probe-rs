@@ -222,6 +222,28 @@ fn run_psp_a_on_process_stack() -> ! {
     halt::<6>()
 }
 
+// semihosting_exit and semihosting_exit_extended: the program ends with a semihosting call, which
+// the debugger must handle. A debugger that resumes the core gets the same call again.
+
+/// `SYS_EXIT` with the reason `ADP_Stopped_InternalError`.
+#[inline(never)]
+#[unsafe(no_mangle)]
+fn semihosting_exit_internal_error() -> ! {
+    loop {
+        unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x18u32, in("r1") 0x2_0024u32) };
+    }
+}
+
+/// `SYS_EXIT_EXTENDED` with the reason `ADP_Stopped_ApplicationExit` and the exit code 3.
+#[inline(never)]
+#[unsafe(no_mangle)]
+fn semihosting_exit_extended() -> ! {
+    let parameters: [u32; 2] = [0x2_0026, 3];
+    loop {
+        unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x20u32, in("r1") parameters.as_ptr()) };
+    }
+}
+
 #[cfg(test)]
 #[embedded_test::tests]
 mod tests {
@@ -249,5 +271,15 @@ mod tests {
     fn psp_exception() {
         select_handlers(psp_svcall, unexpected_hardfault);
         run_psp_a_on_process_stack();
+    }
+
+    #[test]
+    fn semihosting_exit() {
+        semihosting_exit_internal_error();
+    }
+
+    #[test]
+    fn semihosting_exit_extended() {
+        super::semihosting_exit_extended();
     }
 }
