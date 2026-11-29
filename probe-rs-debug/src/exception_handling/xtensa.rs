@@ -142,6 +142,8 @@ pub struct XtensaExceptionHandler {
 struct UnwindCache {
     sp: u64,
     unwound: DebugRegisters,
+    /// The number of address registers, from `a0` up, that the unwind restored.
+    restored: u16,
 }
 
 impl XtensaExceptionHandler {
@@ -159,10 +161,11 @@ impl XtensaExceptionHandler {
         }
 
         let mut scratch = callee_frame_registers.clone();
-        self.unwind_registers(memory, &mut scratch)?;
+        let restored = self.unwind_registers(memory, &mut scratch)?;
         *self.cache.borrow_mut() = Some(UnwindCache {
             sp,
             unwound: scratch,
+            restored,
         });
 
         Ok(())
@@ -206,11 +209,13 @@ impl XtensaExceptionHandler {
         Ok(Some(context))
     }
 
+    /// Restores the address registers of the calling frame from the register-spill areas, and
+    /// returns how many it restored, from `a0` up.
     fn unwind_registers(
         &self,
         memory: &mut dyn MemoryInterface,
         unwind_registers: &mut DebugRegisters,
-    ) -> Result<(), DebugError> {
+    ) -> Result<u16, DebugError> {
         // WindowUnderflow12:
         // // On entry here: a0-a11 are call[i].reg[0..11] and initially contain garbage, a12-a15 are call[i+1].reg[0..3],
         // // (in particular, a13 is call[i+1]’s stack pointer) and must be preserved
@@ -233,7 +238,7 @@ impl XtensaExceptionHandler {
 
         let ra = unwind_registers.get_register_value_by_role(&RegisterRole::ReturnAddress)?;
         if ra == 0 {
-            return Ok(());
+            return Ok(0);
         }
 
         // Current register values.
@@ -284,7 +289,7 @@ impl XtensaExceptionHandler {
         if windowsize > 1 {
             // The rest of the registers are in the previous stack frame.
             let Some(caller_sp) = caller_sp.checked_sub(12) else {
-                return Ok(());
+                return Ok(4);
             };
             let frame_sp = memory.read_word_32(caller_sp as u64)?;
 
@@ -299,7 +304,7 @@ impl XtensaExceptionHandler {
             let sp_offset = 16 + 4 * regs_to_read;
 
             let Some(frame_sp) = (frame_sp as u64).checked_sub(sp_offset) else {
-                return Ok(());
+                return Ok(4);
             };
 
             memory.read_32(frame_sp, &mut frame_to_read[..])?;
@@ -310,9 +315,11 @@ impl XtensaExceptionHandler {
                     .unwrap();
                 reg.value = Some(RegisterValue::from(reg_value));
             }
+
+            return Ok(windowsize as u16 * 4);
         }
 
-        Ok(())
+        Ok(4)
     }
 }
 
@@ -445,17 +452,17 @@ impl ExceptionInterface for XtensaExceptionHandler {
             .is_ok()
         {
             let cache = self.cache.borrow();
-            let new = cache
-                .as_ref()
-                .and_then(|c| c.unwound.get_register(debug_register.id))
-                .and_then(|r| r.value);
-            let old = callee_frame_registers
-                .get_register(debug_register.id)
-                .and_then(|r| r.value);
-
-            if new != old {
+            // The address registers `a0` to `a15` have the register ids 0 to 15. A restored
+            // register can hold the same value as in the called frame, for example the return
+            // address of a recursive call.
+            if let Some(cache) = cache.as_ref()
+                && debug_register.id.0 < cache.restored
+            {
                 *register_rule = "Xtensa window spill (dwarf Undefined)".to_string();
-                return Ok(new);
+                return Ok(cache
+                    .unwound
+                    .get_register(debug_register.id)
+                    .and_then(|r| r.value));
             }
         }
 

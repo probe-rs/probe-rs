@@ -640,7 +640,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 2
-      value: ~
+      value:
+        U32: 1107378856
     - core_register:
         id: 3
         roles:
