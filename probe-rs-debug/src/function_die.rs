@@ -118,11 +118,26 @@ impl<'a> FunctionDie<'a> {
             );
             Some((abstract_unit, abstract_die))
         } else {
-            specification_die = debug_info.resolve_die_reference_with_unit_info(
-                gimli::DW_AT_specification,
+            // The out-of-line copy of a function that is also inlined elsewhere names its abstract
+            // instance with `DW_AT_abstract_origin`, and the specification hangs off that instead.
+            specification_die = match debug_info.resolve_die_reference_with_unit_info(
+                gimli::DW_AT_abstract_origin,
                 &function_die,
                 unit_info,
-            );
+            ) {
+                Some((origin_unit, origin_die)) => debug_info
+                    .resolve_die_reference_with_unit_info(
+                        gimli::DW_AT_specification,
+                        &origin_die,
+                        origin_unit,
+                    )
+                    .or(Some((origin_unit, origin_die))),
+                None => debug_info.resolve_die_reference_with_unit_info(
+                    gimli::DW_AT_specification,
+                    &function_die,
+                    unit_info,
+                ),
+            };
             None
         };
 

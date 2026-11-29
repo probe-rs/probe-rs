@@ -4427,7 +4427,7 @@ expression: stack_frames
             column: ~
             address: ~
   canonical_frame_address: 1070389120
-- function_name: "<unknown function @ 0x420189a4>"
+- function_name: "SoftwareInterrupt<1>::raise"
   source_location:
     path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.0.0-beta.1\\src\\interrupt\\software.rs"
     line: 115
