@@ -5,7 +5,7 @@
 //! specification v0.13 and v1.0.
 
 use crate::architecture::riscv::dtm::DtmAccess;
-use crate::memory::valid_32bit_address;
+use crate::memory::{MemoryNotAlignedError, valid_32bit_address};
 use crate::probe::{CommandResult, queue::Handle};
 use crate::{
     Error as ProbeRsError, architecture::riscv::*, config::Target, memory_mapped_bitfield_register,
@@ -3096,6 +3096,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
     }
 
     fn read_word<V: RiscvValue32>(&mut self, address: u64) -> Result<V, crate::Error> {
+        check_alignment::<V>(address)?;
         if !self.state.xlen_64 {
             valid_32bit_address(address)?;
         }
@@ -3119,6 +3120,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
         address: u64,
         data: &mut [V],
     ) -> Result<(), crate::Error> {
+        check_alignment::<V>(address)?;
         if !self.state.xlen_64 {
             valid_32bit_address(address)?;
         }
@@ -3151,6 +3153,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
     }
 
     fn write_word<V: RiscvValue32>(&mut self, address: u64, data: V) -> Result<(), crate::Error> {
+        check_alignment::<V>(address)?;
         if !self.state.xlen_64 {
             valid_32bit_address(address)?;
         }
@@ -3178,6 +3181,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
         address: u64,
         data: &[V],
     ) -> Result<(), crate::Error> {
+        check_alignment::<V>(address)?;
         if !self.state.xlen_64 {
             valid_32bit_address(address)?;
         }
@@ -3802,12 +3806,24 @@ impl RiscvValue for u128 {
     }
 }
 
+/// Fails if `address` is not a multiple of the size of `V`, as [`MemoryInterface`] requires. The
+/// debug module would otherwise access the aligned word below `address` without an error.
+fn check_alignment<V>(address: u64) -> Result<(), crate::Error> {
+    let alignment = std::mem::size_of::<V>();
+    if address.is_multiple_of(alignment as u64) {
+        Ok(())
+    } else {
+        Err(MemoryNotAlignedError { address, alignment }.into())
+    }
+}
+
 impl MemoryInterface for RiscvCommunicationInterface<'_> {
     fn supports_native_64bit_access(&mut self) -> bool {
         self.state.xlen_64
     }
 
     fn read_word_64(&mut self, address: u64) -> Result<u64, crate::error::Error> {
+        check_alignment::<u64>(address)?;
         let mut ret = self.read_word::<u32>(address)? as u64;
         ret |= (self.read_word::<u32>(address + 4)? as u64) << 32;
 
@@ -3830,6 +3846,7 @@ impl MemoryInterface for RiscvCommunicationInterface<'_> {
     }
 
     fn read_64(&mut self, address: u64, data: &mut [u64]) -> Result<(), crate::error::Error> {
+        check_alignment::<u64>(address)?;
         tracing::debug!("read_64 from {:#08x}", address);
 
         for (i, d) in data.iter_mut().enumerate() {
@@ -3855,6 +3872,7 @@ impl MemoryInterface for RiscvCommunicationInterface<'_> {
     }
 
     fn write_word_64(&mut self, address: u64, data: u64) -> Result<(), crate::error::Error> {
+        check_alignment::<u64>(address)?;
         self.write_word(address, data as u32)?;
         self.write_word(address + 4, (data >> 32) as u32)
     }
@@ -3872,6 +3890,7 @@ impl MemoryInterface for RiscvCommunicationInterface<'_> {
     }
 
     fn write_64(&mut self, address: u64, data: &[u64]) -> Result<(), crate::error::Error> {
+        check_alignment::<u64>(address)?;
         tracing::debug!("write_64 to {:#08x}", address);
 
         for (i, d) in data.iter().enumerate() {

@@ -363,9 +363,14 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         let command = if pc < 4 {
             None
         } else {
-            // Read the actual instructions, starting at the instruction before the ebreak (PC-4)
-            let mut actual_instructions = [0u32; 3];
-            self.read_32(pc - 4, &mut actual_instructions)?;
+            // Read the actual instructions, starting at the instruction before the ebreak (PC-4).
+            // The spec does not require the sequence to be word-aligned, and with compressed
+            // instructions it can start at any halfword.
+            let mut bytes = [0u8; 12];
+            self.read(pc - 4, &mut bytes)?;
+            let actual_instructions: [u32; 3] = std::array::from_fn(|i| {
+                u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
+            });
 
             tracing::debug!(
                 "Semihosting check pc={pc:#x} instructions={0:#08x} {1:#08x} {2:#08x}",
@@ -614,7 +619,12 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
             if let InstructionSet::Riscv { c: true, .. } = self.instruction_set()? {
                 // We may have been halted by either an EBREAK or a C.EBREAK instruction.
                 // We need to read back the instruction to determine how many bytes to skip.
-                let instruction = self.read_word_32(debug_pc.try_into().unwrap())?;
+                // Its first halfword says whether it is compressed, and with compressed
+                // instructions it is only 2-byte aligned. Read the word that holds it, because
+                // not every core supports 16-bit memory access.
+                let address: u64 = debug_pc.try_into().unwrap();
+                let word = self.read_word_32(address & !3)?;
+                let instruction = word >> ((address & 2) * 8);
                 if instruction & 0x3 != 0x3 {
                     // Compressed instruction.
                     debug_pc.increment_address(2)?;
