@@ -6,16 +6,12 @@ use super::{
 };
 use crate::{SourceLocation, VerifiedBreakpoint, stack_frame::StackFrameInfo, unit_info::RangeExt};
 use gimli::{DebugInfoOffset, RunTimeEndian};
-use object::read::{Object, ObjectSection};
-use probe_rs::{Endian, MemoryInterface};
-use std::{
-    borrow,
-    cmp::Ordering,
-    num::NonZeroU64,
-    path::Path,
-    str::from_utf8,
-    sync::{Arc, Mutex},
+use object::read::{
+    Object, ObjectSection, ObjectSymbol, ObjectSymbolTable, SymbolMap, SymbolMapEntry,
 };
+use object::{SymbolKind, SymbolScope};
+use probe_rs::{Endian, MemoryInterface};
+use std::{borrow, cmp::Ordering, num::NonZeroU64, path::Path, str::from_utf8, sync::Arc};
 use typed_path::{TypedPath, TypedPathBuf};
 
 mod stack_frame;
@@ -41,14 +37,126 @@ pub struct DebugInfo {
     pub(crate) unit_infos: Vec<UnitInfo>,
     pub(crate) endianness: gimli::RunTimeEndian,
 
-    /// Cached symbol-table fallback for frames without DWARF.
-    ///
-    /// Wrapped in a [`Mutex`] because `addr2line::Loader` is `Send` but not
-    /// `Sync`, while [`DebugInfo`] must be both so an RPC server can share it.
-    pub(crate) addr2line: Option<Mutex<Box<addr2line::Loader>>>,
+    /// The ELF symbol table, the fallback for frames without DWARF.
+    symbols: SymbolMap<SymbolEntry>,
 
     /// True for an ARM ELF file, where the symbol value of a Thumb function has bit 0 set.
     thumb_symbols: bool,
+}
+
+/// An ELF symbol, which names a function for a frame without DWARF.
+#[derive(Debug, Clone)]
+struct SymbolEntry {
+    address: u64,
+    size: u64,
+    name: String,
+}
+
+impl SymbolMapEntry for SymbolEntry {
+    fn address(&self) -> u64 {
+        self.address
+    }
+
+    fn size(&self) -> u64 {
+        self.size
+    }
+}
+
+/// The symbols of `object` that can name a function.
+///
+/// This picks symbols like [`Object::symbol_map`] does, but leaves out assembler labels
+/// (`.Lpcrel_hi2`, `.HandleException`) and ELF mapping symbols (`$x`, `$d`). Such a symbol must
+/// not hide a function at the same address, nor cut the size of an unsized function before it.
+fn symbol_map(object: &object::File<'_>) -> SymbolMap<SymbolEntry> {
+    let mut candidates: Vec<Candidate<'_>> = object
+        .symbol_table()
+        .or_else(|| object.dynamic_symbol_table())
+        .map(|table| {
+            table
+                .symbols()
+                .filter_map(|symbol| candidate(&symbol))
+                .collect()
+        })
+        .unwrap_or_default();
+    // The end of a section bounds the size of an unsized symbol in it.
+    candidates.extend(object.sections().map(|section| Candidate {
+        address: section.address().saturating_add(section.size()),
+        priority: u32::MAX,
+        later_first: 0,
+        size: 0,
+        name: "",
+    }));
+    candidates.sort_unstable();
+    candidates.dedup_by_key(|candidate| candidate.address);
+
+    SymbolMap::new(sized_symbols(candidates))
+}
+
+/// A symbol that may name a function, or the end of a section. The fields are in sort order.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Candidate<'data> {
+    address: u64,
+    /// Lower is better: a known kind, then a known size, then a wider visibility.
+    priority: u32,
+    /// Lower for a later entry in the table, because an earlier one is likely less specific.
+    later_first: usize,
+    size: u64,
+    /// Empty for the end of a section.
+    name: &'data str,
+}
+
+/// `symbol` as a [`Candidate`], unless it cannot name a function.
+fn candidate<'data>(symbol: &impl ObjectSymbol<'data>) -> Option<Candidate<'data>> {
+    let name = symbol.name().ok().filter(|name| !marks_a_place(name))?;
+    if !symbol.is_definition() {
+        return None;
+    }
+    let kind = match symbol.kind() {
+        SymbolKind::Text | SymbolKind::Data => 0,
+        SymbolKind::Unknown => 1,
+        _ => return None,
+    };
+    let scope = match symbol.scope() {
+        SymbolScope::Dynamic => 0,
+        SymbolScope::Linkage => 1,
+        SymbolScope::Compilation => 2,
+        SymbolScope::Unknown => 3,
+    };
+    Some(Candidate {
+        address: symbol.address(),
+        priority: (kind * 2 + u32::from(symbol.size() == 0)) * 4 + scope,
+        later_first: usize::MAX - symbol.index().0,
+        size: symbol.size(),
+        name,
+    })
+}
+
+/// Whether `name` is not a name, or only marks a place in the code: an assembler label or an ELF
+/// mapping symbol.
+fn marks_a_place(name: &str) -> bool {
+    name.is_empty() || name.starts_with(['.', '$'])
+}
+
+/// The symbols among `candidates`, sorted by address. An unsized symbol ends where the next
+/// candidate starts.
+fn sized_symbols(candidates: Vec<Candidate<'_>>) -> Vec<SymbolEntry> {
+    let mut symbols = Vec::with_capacity(candidates.len());
+    let mut next_address = u64::MAX;
+    for candidate in candidates.into_iter().rev() {
+        if !candidate.name.is_empty() {
+            symbols.push(SymbolEntry {
+                address: candidate.address,
+                size: if candidate.size == 0 {
+                    next_address.saturating_sub(candidate.address)
+                } else {
+                    candidate.size
+                },
+                name: candidate.name.to_string(),
+            });
+        }
+        next_address = candidate.address;
+    }
+    symbols
 }
 
 impl DebugInfo {
@@ -57,10 +165,7 @@ impl DebugInfo {
         let data = std::fs::read(path.as_ref())?;
 
         let mut this = DebugInfo::from_raw(&data)?;
-        this.addr2line = addr2line::Loader::new(path)
-            .ok()
-            .map(Box::new)
-            .map(Mutex::new);
+        this.symbols = symbol_map(&object::File::parse(&*data)?);
         Ok(this)
     }
 
@@ -117,7 +222,7 @@ impl DebugInfo {
             frame_section,
             unit_infos,
             endianness,
-            addr2line: None,
+            symbols: SymbolMap::new(Vec::new()),
             thumb_symbols: object.architecture() == object::Architecture::Arm,
         })
     }
@@ -159,7 +264,7 @@ impl DebugInfo {
                 fde_index: FdeIndex::default(),
                 unit_infos: Vec::new(),
                 endianness,
-                addr2line: None,
+                symbols: SymbolMap::new(Vec::new()),
                 thumb_symbols: false,
             })
         };
@@ -374,8 +479,6 @@ impl DebugInfo {
 
     /// The name of the symbol that covers `address`, if a symbol table is available.
     pub(crate) fn find_symbol(&self, address: u64) -> Option<String> {
-        // `Loader` is not `Sync`; serialize lookups against the shared cache.
-        let addr2line = self.addr2line.as_ref()?.lock().ok()?;
         // A Thumb function covers `value..value + size`, with bit 0 set in `value`. Setting bit 0
         // of `address` keeps it in the same instruction, also for an ARM-state function.
         let address = if self.thumb_symbols {
@@ -383,7 +486,9 @@ impl DebugInfo {
         } else {
             address
         };
-        addr2line.find_symbol(address).map(str::to_string)
+        self.symbols
+            .containing(address)
+            .map(|symbol| symbol.name.clone())
     }
 
     /// Find the program counter where a breakpoint should be set,
@@ -649,6 +754,44 @@ mod test {
         assert_eq!(
             debug_info.find_symbol(0x1000_2e98).as_deref(),
             Some("SysTick")
+        );
+    }
+
+    #[test]
+    fn find_symbol_skips_assembler_labels() {
+        let debug_info =
+            load_test_elf_as_debug_info("debug-unwind-tests/esp32c6_1.98.0/firmware.elf");
+
+        // The return address into the startup code, past `.L0 ` and several `.Lpcrel_hi` labels
+        // that follow `_abs_start`. `.L0 ` shares its address.
+        assert_eq!(
+            debug_info.find_symbol(0x4201_00f8).as_deref(),
+            Some("_abs_start")
+        );
+    }
+
+    #[test]
+    fn find_symbol_names_the_exception_stub_past_its_labels() {
+        let debug_info =
+            load_test_elf_as_debug_info("debug-unwind-tests/esp32s3_1.98.0/firmware.elf");
+
+        // Past `.HandleException`, where the stub calls the Rust handler.
+        assert_eq!(
+            debug_info.find_symbol(0x4037_ae70).as_deref(),
+            Some("__naked_user_exception")
+        );
+    }
+
+    #[test]
+    fn find_symbol_prefers_the_last_of_equal_aliases() {
+        let debug_info =
+            load_test_elf_as_debug_info("debug-unwind-tests/esp32s3_1.98.0/firmware.elf");
+
+        // `__naked_kernel_exception`, `__default_naked_exception` and `__naked_user_exception`
+        // are all at this address, in this order.
+        assert_eq!(
+            debug_info.find_symbol(0x4037_ae04).as_deref(),
+            Some("__naked_user_exception")
         );
     }
 

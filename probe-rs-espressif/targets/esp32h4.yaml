@@ -28,6 +28,7 @@ variants:
     - cpu0
     - cpu1
     access:
+      read: false
       execute: false
       boot: true
   - !Generic

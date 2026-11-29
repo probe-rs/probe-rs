@@ -243,6 +243,8 @@ mod test {
         config::{GenericRegion, MemoryAccess, MemoryRegion, NvmRegion, RamRegion},
     };
 
+    use std::sync::Once;
+
     use super::{default_ranges, merge_adjacent_ranges, variable_dump_ranges};
 
     fn ram(
@@ -330,6 +332,29 @@ mod test {
         assert_eq!(
             variable_dump_ranges(&memory_map, "app", &dump_ranges, variable_ranges),
             vec![0x0000_1000..0x0000_1204, 0x0000_8000..0x0000_8004]
+        );
+    }
+
+    #[test]
+    fn espressif_flash_is_dumped_only_through_its_bus_window() {
+        static ESPRESSIF_TARGETS: Once = Once::new();
+        ESPRESSIF_TARGETS.call_once(probe_rs_espressif::register_plugin);
+        let target = probe_rs::config::Registry::from_builtin_families()
+            .get_target_by_name("esp32s3")
+            .unwrap();
+        let dump_ranges = default_ranges(&target.memory_map, "cpu0", CoreType::Xtensa);
+
+        let variable_ranges = vec![
+            // The flash's own address space, which only the flash loader reads. A dangling pointer
+            // of an empty slice points here.
+            0x0000_0004..0x0000_0068,
+            // The same flash, as the CPU reads it through the data bus.
+            0x3c00_0020..0x3c00_0040,
+        ];
+
+        assert_eq!(
+            variable_dump_ranges(&target.memory_map, "cpu0", &dump_ranges, variable_ranges),
+            vec![0x3c00_0020..0x3c00_0040]
         );
     }
 

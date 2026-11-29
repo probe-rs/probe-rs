@@ -8569,7 +8569,7 @@ expression: stack_frames
             column: ~
             address: ~
   canonical_frame_address: 1070392320
-- function_name: ".Lpcrel_hi2"
+- function_name: _abs_start
   source_location: ~
   registers:
     - core_register:

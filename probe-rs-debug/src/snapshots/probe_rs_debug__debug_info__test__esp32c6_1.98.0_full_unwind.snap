@@ -79,7 +79,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 6
       value:
-        U32: 1341652992
+        U32: 267911168
     - core_register:
         id: 4103
         roles:
@@ -457,7 +457,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 6
       value:
-        U32: 1341652992
+        U32: 267911168
     - core_register:
         id: 4103
         roles:
@@ -8939,7 +8939,7 @@ expression: stack_frames
             column: ~
             address: ~
   canonical_frame_address: 1082582544
-- function_name: ".Lpcrel_hi2"
+- function_name: _abs_start
   source_location: ~
   registers:
     - core_register:

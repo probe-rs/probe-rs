@@ -79,7 +79,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 6
       value:
-        U32: 536870912
+        U32: 0
     - core_register:
         id: 4103
         roles:
@@ -172,7 +172,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 536870912
+        U32: 0
     - core_register:
         id: 4112
         roles:
@@ -457,7 +457,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 6
       value:
-        U32: 536870912
+        U32: 0
     - core_register:
         id: 4103
         roles:
@@ -550,7 +550,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 536870912
+        U32: 0
     - core_register:
         id: 4112
         roles:
@@ -1008,7 +1008,7 @@ expression: stack_frames
                                               - core
                                               - any
                                             args: []
-                              value: "*raw dyn Any @ 0x0006FB2D"
+                              value: "*raw dyn Any @ 0x0006E85A"
                             - name:
                                 Named: vtable
                               type_name:
@@ -1977,7 +1977,7 @@ expression: stack_frames
                                               - core
                                               - any
                                             args: []
-                              value: "*raw dyn Any @ 0x0006F55D"
+                              value: "*raw dyn Any @ 0x0006E28A"
                             - name:
                                 Named: vtable
                               type_name:
@@ -2409,7 +2409,7 @@ expression: stack_frames
                             Named: ticks
                           type_name:
                             Base: u64
-                          value: "457517"
+                          value: "452698"
                     - name:
                         Named: yielded_once
                       type_name:
@@ -5610,7 +5610,7 @@ expression: stack_frames
                                     Named: ticks
                                   type_name:
                                     Base: u64
-                                  value: "457517"
+                                  value: "452698"
                             - name:
                                 Named: yielded_once
                               type_name:
@@ -7928,7 +7928,7 @@ expression: stack_frames
                                             Named: ticks
                                           type_name:
                                             Base: u64
-                                          value: "457517"
+                                          value: "452698"
                                     - name:
                                         Named: yielded_once
                                       type_name:
@@ -9806,7 +9806,7 @@ expression: stack_frames
                               args:
                                 - Type:
                                     Base: u64
-                          value: Cell<u64> = 457517
+                          value: Cell<u64> = 452698
                         - name:
                             Named: payload
                           type_name:
@@ -10460,7 +10460,7 @@ expression: stack_frames
                           args:
                             - Type:
                                 Base: u64
-                      value: Cell<u64> = 457517
+                      value: Cell<u64> = 452698
                     - name:
                         Named: payload
                       type_name:
@@ -10889,7 +10889,7 @@ expression: stack_frames
                                                                     Named: ticks
                                                                   type_name:
                                                                     Base: u64
-                                                                  value: "457517"
+                                                                  value: "452698"
                                                             - name:
                                                                 Named: yielded_once
                                                               type_name:
@@ -12159,7 +12159,7 @@ expression: stack_frames
                                                         Named: ticks
                                                       type_name:
                                                         Base: u64
-                                                      value: "457517"
+                                                      value: "452698"
                                                 - name:
                                                     Named: yielded_once
                                                   type_name:

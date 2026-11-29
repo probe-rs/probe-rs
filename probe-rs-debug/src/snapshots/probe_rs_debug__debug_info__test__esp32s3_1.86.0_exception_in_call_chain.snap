@@ -3832,7 +3832,7 @@ expression: stack_frames
                 Base: u32
               value: "< The coredump does not include the memory for address 0x600200e8 of size 0x4 >"
   canonical_frame_address: ~
-- function_name: ".HandleException"
+- function_name: __naked_user_exception
   source_location: ~
   registers:
     - core_register:
@@ -4019,7 +4019,7 @@ expression: stack_frames
   is_inlined: false
   local_variables: ~
   canonical_frame_address: ~
-- function_name: "<unknown function @ 0x40040000>"
+- function_name: "Exception <Cause: Illegal instruction>"
   source_location: ~
   registers:
     - core_register:
@@ -4031,7 +4031,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 0
       value:
-        U32: 1107393531
+        U32: 2181135341
     - core_register:
         id: 1
         roles:
@@ -4053,7 +4053,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 2
       value:
-        U32: 34
+        U32: 1611409472
     - core_register:
         id: 3
         roles:
@@ -4064,7 +4064,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 3
       value:
-        U32: 2
+        U32: 26
     - core_register:
         id: 4
         roles:
@@ -4075,7 +4075,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 4
       value:
-        U32: 2181144337
+        U32: 1107404296
     - core_register:
         id: 5
         roles:
@@ -4086,7 +4086,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 5
       value:
-        U32: 1070446704
+        U32: 1
     - core_register:
         id: 6
         roles:
@@ -4096,7 +4096,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 6
       value:
-        U32: 2
+        U32: 75499043
     - core_register:
         id: 7
         roles:
@@ -4107,7 +4107,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 7
       value:
-        U32: 1
+        U32: 32
     - core_register:
         id: 8
         roles:
@@ -4116,7 +4116,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -4125,7 +4125,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -4134,7 +4134,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -4143,7 +4143,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -4152,7 +4152,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -4161,7 +4161,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -4170,7 +4170,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -4179,7 +4179,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -4189,7 +4189,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 1074003968
+        U32: 1107393531
     - core_register:
         id: 65281
         roles:
@@ -4199,9 +4199,9 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
-    U32: 1074003968
+    U32: 1107393531
   frame_base: ~
   is_inlined: false
   local_variables: ~
@@ -4213,6 +4213,202 @@ expression: stack_frames
     column:
       Column: 9
     address: 1107393528
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: a0
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 2181135341
+    - core_register:
+        id: 1
+        roles:
+          - Core: sp
+          - Core: a1
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 1070446944
+    - core_register:
+        id: 2
+        roles:
+          - Core: a2
+          - Argument: a2
+          - Return: a2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1611409472
+    - core_register:
+        id: 3
+        roles:
+          - Core: a3
+          - Argument: a3
+          - Return: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 26
+    - core_register:
+        id: 4
+        roles:
+          - Core: a4
+          - Argument: a4
+          - Return: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 1107404296
+    - core_register:
+        id: 5
+        roles:
+          - Core: a5
+          - Argument: a5
+          - Return: a5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 1
+    - core_register:
+        id: 6
+        roles:
+          - Core: a6
+          - Argument: a6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 75499043
+    - core_register:
+        id: 7
+        roles:
+          - Core: fp
+          - Core: a7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 32
+    - core_register:
+        id: 8
+        roles:
+          - Core: a8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 2181144337
+    - core_register:
+        id: 9
+        roles:
+          - Core: a9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value:
+        U32: 1070446704
+    - core_register:
+        id: 10
+        roles:
+          - Core: a10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 2
+    - core_register:
+        id: 11
+        roles:
+          - Core: a11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 1
+    - core_register:
+        id: 12
+        roles:
+          - Core: a12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 16
+    - core_register:
+        id: 13
+        roles:
+          - Core: a13
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 1107404296
+    - core_register:
+        id: 14
+        roles:
+          - Core: a14
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 0
+    - core_register:
+        id: 15
+        roles:
+          - Core: a15
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 1611409408
+    - core_register:
+        id: 65280
+        roles:
+          - Core: pc
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 1107393531
+    - core_register:
+        id: 65281
+        roles:
+          - Core: ps
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 396080
+  pc:
+    U32: 1107393531
+  frame_base: 1070446944
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: ~
+- function_name: exception_level_a
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+    line: 206
+    column:
+      Column: 5
+    address: 1107393514
   registers:
     - core_register:
         id: 0
@@ -4267,7 +4463,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 4
       value:
-        U32: 2181144337
+        U32: 1610739812
     - core_register:
         id: 5
         roles:
@@ -4278,7 +4474,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 5
       value:
-        U32: 1070446704
+        U32: 1
     - core_register:
         id: 6
         roles:
@@ -4288,7 +4484,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 6
       value:
-        U32: 2
+        U32: 1356348065
     - core_register:
         id: 7
         roles:
@@ -4299,7 +4495,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 7
       value:
-        U32: 1
+        U32: 1610743908
     - core_register:
         id: 8
         roles:
@@ -4308,7 +4504,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -4317,7 +4513,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -4326,7 +4522,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -4335,7 +4531,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -4344,7 +4540,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -4353,7 +4549,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -4362,7 +4558,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -4371,7 +4567,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -4381,7 +4577,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 1107393528
+        U32: 1107393514
     - core_register:
         id: 65281
         roles:
@@ -4391,9 +4587,9 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
-    U32: 1107393528
+    U32: 1107393514
   frame_base: 1070446976
   is_inlined: false
   local_variables:
@@ -4504,7 +4700,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -4513,7 +4709,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -4522,7 +4718,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -4531,7 +4727,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -4540,7 +4736,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -4549,7 +4745,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -4558,7 +4754,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -4567,7 +4763,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -4587,7 +4783,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1107385670
   frame_base: 1070447008
@@ -4700,7 +4896,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -4709,7 +4905,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -4718,7 +4914,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -4727,7 +4923,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -4736,7 +4932,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -4745,7 +4941,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -4754,7 +4950,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -4763,7 +4959,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -4783,7 +4979,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1107370394
   frame_base: 1070447040
@@ -6278,7 +6474,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -6287,7 +6483,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -6296,7 +6492,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -6305,7 +6501,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -6314,7 +6510,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -6323,7 +6519,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -6332,7 +6528,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -6341,7 +6537,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -6361,7 +6557,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1107389953
   frame_base: 1070447088
@@ -6499,7 +6695,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -6508,7 +6704,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -6517,7 +6713,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -6526,7 +6722,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -6535,7 +6731,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -6544,7 +6740,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -6553,7 +6749,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -6562,7 +6758,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -6582,7 +6778,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1107389242
   frame_base: 1070447136
@@ -8801,7 +8997,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -8810,7 +9006,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -8819,7 +9015,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -8828,7 +9024,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -8837,7 +9033,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -8846,7 +9042,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -8855,7 +9051,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -8864,7 +9060,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -8884,7 +9080,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1107385598
   frame_base: 1070449440
@@ -9720,7 +9916,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -9729,7 +9925,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -9738,7 +9934,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -9747,7 +9943,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -9756,7 +9952,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -9765,7 +9961,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -9774,7 +9970,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -9783,7 +9979,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -9803,7 +9999,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1107398258
   frame_base: 1070450336
@@ -9916,7 +10112,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -9925,7 +10121,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -9934,7 +10130,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -9943,7 +10139,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -9952,7 +10148,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -9961,7 +10157,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -9970,7 +10166,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -9979,7 +10175,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -9999,7 +10195,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1107384402
   frame_base: 1070450368
@@ -10112,7 +10308,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -10121,7 +10317,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -10130,7 +10326,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -10139,7 +10335,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -10148,7 +10344,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -10157,7 +10353,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -10166,7 +10362,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -10175,7 +10371,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -10195,7 +10391,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1107412427
   frame_base: 1070450400
@@ -10308,7 +10504,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 8
       value:
-        U32: 131110
+        U32: 2181144337
     - core_register:
         id: 9
         roles:
@@ -10317,7 +10513,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 9
       value:
-        U32: 134
+        U32: 1070446704
     - core_register:
         id: 10
         roles:
@@ -10326,7 +10522,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 10
       value:
-        U32: 1356348065
+        U32: 2
     - core_register:
         id: 11
         roles:
@@ -10335,7 +10531,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 11
       value:
-        U32: 1610743908
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -10344,7 +10540,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 12
       value:
-        U32: 262147
+        U32: 16
     - core_register:
         id: 13
         roles:
@@ -10353,7 +10549,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 1070446688
+        U32: 1107404296
     - core_register:
         id: 14
         roles:
@@ -10362,7 +10558,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 14
       value:
-        U32: 396080
+        U32: 0
     - core_register:
         id: 15
         roles:
@@ -10371,7 +10567,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 15
       value:
-        U32: 262147
+        U32: 1611409408
     - core_register:
         id: 65280
         roles:
@@ -10391,7 +10587,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 393219
+        U32: 396080
   pc:
     U32: 1077380618
   frame_base: 1070450432

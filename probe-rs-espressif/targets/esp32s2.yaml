@@ -28,6 +28,7 @@ variants:
     cores:
     - main
     access:
+      read: false
       execute: false
       boot: true
   - !Nvm
