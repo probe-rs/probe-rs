@@ -1730,7 +1730,7 @@ impl FlashLoader {
     /// - there's no algo for the region.
     /// - there's multiple default algos for the region.
     /// - there's multiple fitting algos but no default.
-    pub(crate) fn get_flash_algorithm_for_region<'a>(
+    pub fn get_flash_algorithm_for_region<'a>(
         region: &NvmRegion,
         target: &'a Target,
         core_name: &String,
