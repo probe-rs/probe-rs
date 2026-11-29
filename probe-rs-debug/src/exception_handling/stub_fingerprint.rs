@@ -24,7 +24,12 @@ pub(crate) fn riscv_fingerprint(debug_info: &DebugInfo, pc: u64) -> Option<u64> 
     let code = debug_info
         .code(start..pc + 4)
         .or_else(|| debug_info.code(start..pc + 2))?;
-    let code_through_pc = &code[..riscv_instructions_end(code, pc - start)?];
+    riscv_code_fingerprint(code, pc - start)
+}
+
+/// The fingerprint of `code` up to and including the instruction at `offset`.
+fn riscv_code_fingerprint(code: &[u8], offset: u64) -> Option<u64> {
+    let code_through_pc = &code[..riscv_instructions_end(code, offset)?];
     Some(fnv1a(&riscv_canonical(code_through_pc)))
 }
 
@@ -111,8 +116,40 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 #[cfg(test)]
-mod test {
-    use super::riscv_canonical;
+pub(crate) mod test {
+    use super::{riscv_canonical, riscv_code_fingerprint};
+
+    /// The code of each released trap stub, from its symbol through the call that its frame
+    /// returns from, with the fingerprint at that call.
+    pub(crate) fn released_stubs() -> impl Iterator<Item = (u64, Vec<u8>)> {
+        include_str!("../../tests/riscv-trap-stubs.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.is_empty())
+            .map(|line| {
+                let (fingerprint, code) = line.split_once(' ').unwrap();
+                let fingerprint =
+                    u64::from_str_radix(fingerprint.trim_start_matches("0x"), 16).unwrap();
+                let code = (0..code.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&code[i..i + 2], 16).unwrap())
+                    .collect();
+                (fingerprint, code)
+            })
+    }
+
+    #[test]
+    fn the_fingerprint_of_each_released_stub_is_its_recorded_one() {
+        for (fingerprint, code) in released_stubs() {
+            // The unwinder reports a calling frame at the return address - 2, which is inside the
+            // call, whether the call is 2 or 4 bytes long.
+            let at_call = code.len() as u64 - 2;
+            assert_eq!(
+                riscv_code_fingerprint(&code, at_call),
+                Some(fingerprint),
+                "{fingerprint:#018x}"
+            );
+        }
+    }
 
     fn words(instructions: &[u32]) -> Vec<u8> {
         instructions.iter().flat_map(|w| w.to_le_bytes()).collect()
