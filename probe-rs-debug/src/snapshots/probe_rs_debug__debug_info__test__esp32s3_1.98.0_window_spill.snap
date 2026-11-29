@@ -1,0 +1,623 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: stack_frames
+---
+- function_name: halt<7>
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+    line: 26
+    column:
+      Column: 13
+    address: 1107375224
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: a0
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 2181117062
+    - core_register:
+        id: 1
+        roles:
+          - Core: sp
+          - Core: a1
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 1070442384
+    - core_register:
+        id: 2
+        roles:
+          - Core: a2
+          - Argument: a2
+          - Return: a2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 0
+    - core_register:
+        id: 3
+        roles:
+          - Core: a3
+          - Argument: a3
+          - Return: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1070118340
+    - core_register:
+        id: 4
+        roles:
+          - Core: a4
+          - Argument: a4
+          - Return: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 4294966271
+    - core_register:
+        id: 5
+        roles:
+          - Core: a5
+          - Argument: a5
+          - Return: a5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 158
+    - core_register:
+        id: 6
+        roles:
+          - Core: a6
+          - Argument: a6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: fp
+          - Core: a7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 1
+    - core_register:
+        id: 8
+        roles:
+          - Core: a8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 2181117048
+    - core_register:
+        id: 9
+        roles:
+          - Core: a9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value:
+        U32: 1070442336
+    - core_register:
+        id: 10
+        roles:
+          - Core: a10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 7
+    - core_register:
+        id: 11
+        roles:
+          - Core: a11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 1006653316
+    - core_register:
+        id: 12
+        roles:
+          - Core: a12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 1536
+    - core_register:
+        id: 13
+        roles:
+          - Core: a13
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 10354688
+    - core_register:
+        id: 14
+        roles:
+          - Core: a14
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 1070527444
+    - core_register:
+        id: 15
+        roles:
+          - Core: a15
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 0
+    - core_register:
+        id: 65280
+        roles:
+          - Core: pc
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 1107375224
+    - core_register:
+        id: 65281
+        roles:
+          - Core: ps
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 395296
+  pc:
+    U32: 1107375224
+  frame_base: 1070442384
+  is_inlined: true
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 1070442464
+- function_name: window_spill
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+    line: 232
+    column:
+      Column: 9
+    address: 1107375209
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: a0
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 2181117062
+    - core_register:
+        id: 1
+        roles:
+          - Core: sp
+          - Core: a1
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 1070442384
+    - core_register:
+        id: 2
+        roles:
+          - Core: a2
+          - Argument: a2
+          - Return: a2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 0
+    - core_register:
+        id: 3
+        roles:
+          - Core: a3
+          - Argument: a3
+          - Return: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1070118340
+    - core_register:
+        id: 4
+        roles:
+          - Core: a4
+          - Argument: a4
+          - Return: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 4294966271
+    - core_register:
+        id: 5
+        roles:
+          - Core: a5
+          - Argument: a5
+          - Return: a5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 158
+    - core_register:
+        id: 6
+        roles:
+          - Core: a6
+          - Argument: a6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 0
+    - core_register:
+        id: 7
+        roles:
+          - Core: fp
+          - Core: a7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 1
+    - core_register:
+        id: 8
+        roles:
+          - Core: a8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 2181117048
+    - core_register:
+        id: 9
+        roles:
+          - Core: a9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value:
+        U32: 1070442336
+    - core_register:
+        id: 10
+        roles:
+          - Core: a10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 7
+    - core_register:
+        id: 11
+        roles:
+          - Core: a11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 1006653316
+    - core_register:
+        id: 12
+        roles:
+          - Core: a12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 1536
+    - core_register:
+        id: 13
+        roles:
+          - Core: a13
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 10354688
+    - core_register:
+        id: 14
+        roles:
+          - Core: a14
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 1070527444
+    - core_register:
+        id: 15
+        roles:
+          - Core: a15
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 0
+    - core_register:
+        id: 65280
+        roles:
+          - Core: pc
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 1107375224
+    - core_register:
+        id: 65281
+        roles:
+          - Core: ps
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 395296
+  pc:
+    U32: 1107375209
+  frame_base: 1070442384
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { depth = 0, local = 0 }"
+      children:
+        - name:
+            Named: depth
+          type_name:
+            Base: u32
+          value: "0"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 229
+            column: ~
+            address: ~
+        - name:
+            Named: local
+          type_name:
+            Base: u32
+          value: "0"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 230
+            column: ~
+            address: ~
+  canonical_frame_address: 1070442464
+- function_name: window_spill
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+    line: 234
+    column:
+      Column: 18
+    address: 1107375230
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: a0
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: sp
+          - Core: a1
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 1070442464
+    - core_register:
+        id: 2
+        roles:
+          - Core: a2
+          - Argument: a2
+          - Return: a2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1
+    - core_register:
+        id: 3
+        roles:
+          - Core: a3
+          - Argument: a3
+          - Return: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1077383176
+    - core_register:
+        id: 4
+        roles:
+          - Core: a4
+          - Argument: a4
+          - Return: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 1
+    - core_register:
+        id: 5
+        roles:
+          - Core: a5
+          - Argument: a5
+          - Return: a5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 109
+    - core_register:
+        id: 6
+        roles:
+          - Core: a6
+          - Argument: a6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 6
+    - core_register:
+        id: 7
+        roles:
+          - Core: fp
+          - Core: a7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value: ~
+    - core_register:
+        id: 8
+        roles:
+          - Core: a8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value: ~
+    - core_register:
+        id: 9
+        roles:
+          - Core: a9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: a10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value: ~
+    - core_register:
+        id: 11
+        roles:
+          - Core: a11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value: ~
+    - core_register:
+        id: 12
+        roles:
+          - Core: a12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value: ~
+    - core_register:
+        id: 13
+        roles:
+          - Core: a13
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value: ~
+    - core_register:
+        id: 14
+        roles:
+          - Core: a14
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value: ~
+    - core_register:
+        id: 15
+        roles:
+          - Core: a15
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value: ~
+    - core_register:
+        id: 65280
+        roles:
+          - Core: pc
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 1107375235
+    - core_register:
+        id: 65281
+        roles:
+          - Core: ps
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 1107375235
+  frame_base: 1070442464
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { depth = 1, local = 3 }"
+      children:
+        - name:
+            Named: depth
+          type_name:
+            Base: u32
+          value: "1"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 229
+            column: ~
+            address: ~
+        - name:
+            Named: local
+          type_name:
+            Base: u32
+          value: "3"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 230
+            column: ~
+            address: ~
+  canonical_frame_address: 1070442544

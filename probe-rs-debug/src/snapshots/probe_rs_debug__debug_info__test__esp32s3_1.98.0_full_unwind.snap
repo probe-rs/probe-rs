@@ -1,0 +1,1289 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: stack_frames
+---
+- function_name: halt<1>
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+    line: 26
+    column:
+      Column: 13
+    address: 1107375079
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: a0
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 2181116933
+    - core_register:
+        id: 1
+        roles:
+          - Core: sp
+          - Core: a1
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 1070443344
+    - core_register:
+        id: 2
+        roles:
+          - Core: a2
+          - Argument: a2
+          - Return: a2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1070443740
+    - core_register:
+        id: 3
+        roles:
+          - Core: a3
+          - Argument: a3
+          - Return: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 3
+    - core_register:
+        id: 4
+        roles:
+          - Core: a4
+          - Argument: a4
+          - Return: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 2
+    - core_register:
+        id: 5
+        roles:
+          - Core: a5
+          - Argument: a5
+          - Return: a5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 109
+    - core_register:
+        id: 6
+        roles:
+          - Core: a6
+          - Argument: a6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 6
+    - core_register:
+        id: 7
+        roles:
+          - Core: fp
+          - Core: a7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 1
+    - core_register:
+        id: 8
+        roles:
+          - Core: a8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 2181116903
+    - core_register:
+        id: 9
+        roles:
+          - Core: a9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value:
+        U32: 1070443296
+    - core_register:
+        id: 10
+        roles:
+          - Core: a10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 1
+    - core_register:
+        id: 11
+        roles:
+          - Core: a11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 1006653316
+    - core_register:
+        id: 12
+        roles:
+          - Core: a12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 2147483648
+    - core_register:
+        id: 13
+        roles:
+          - Core: a13
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 158
+    - core_register:
+        id: 14
+        roles:
+          - Core: a14
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 0
+    - core_register:
+        id: 15
+        roles:
+          - Core: a15
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 1
+    - core_register:
+        id: 65280
+        roles:
+          - Core: pc
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 1107375079
+    - core_register:
+        id: 65281
+        roles:
+          - Core: ps
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 394784
+  pc:
+    U32: 1107375079
+  frame_base: 1070443344
+  is_inlined: true
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 1070443472
+- function_name: walk_sensors
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+    line: 170
+    column:
+      Column: 9
+    address: 1107375064
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: a0
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 2181116933
+    - core_register:
+        id: 1
+        roles:
+          - Core: sp
+          - Core: a1
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 1070443344
+    - core_register:
+        id: 2
+        roles:
+          - Core: a2
+          - Argument: a2
+          - Return: a2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 1070443740
+    - core_register:
+        id: 3
+        roles:
+          - Core: a3
+          - Argument: a3
+          - Return: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 3
+    - core_register:
+        id: 4
+        roles:
+          - Core: a4
+          - Argument: a4
+          - Return: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 2
+    - core_register:
+        id: 5
+        roles:
+          - Core: a5
+          - Argument: a5
+          - Return: a5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 109
+    - core_register:
+        id: 6
+        roles:
+          - Core: a6
+          - Argument: a6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 6
+    - core_register:
+        id: 7
+        roles:
+          - Core: fp
+          - Core: a7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 1
+    - core_register:
+        id: 8
+        roles:
+          - Core: a8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 2181116903
+    - core_register:
+        id: 9
+        roles:
+          - Core: a9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value:
+        U32: 1070443296
+    - core_register:
+        id: 10
+        roles:
+          - Core: a10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 1
+    - core_register:
+        id: 11
+        roles:
+          - Core: a11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 1006653316
+    - core_register:
+        id: 12
+        roles:
+          - Core: a12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 2147483648
+    - core_register:
+        id: 13
+        roles:
+          - Core: a13
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 158
+    - core_register:
+        id: 14
+        roles:
+          - Core: a14
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 0
+    - core_register:
+        id: 15
+        roles:
+          - Core: a15
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 1
+    - core_register:
+        id: 65280
+        roles:
+          - Core: pc
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 1107375079
+    - core_register:
+        id: 65281
+        roles:
+          - Core: ps
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 394784
+  pc:
+    U32: 1107375064
+  frame_base: 1070443344
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { sensors = &[Sensor] @ 0x3FCDAB90, index = 2, sensor = &Sensor @ 0x3FCDAD14, label = &str @ 0x3FCDABA0, value = 1 }"
+      children:
+        - name:
+            Named: sensors
+          type_name:
+            Struct:
+              ident: "&"
+              namespace: []
+              args:
+                - Type:
+                    Struct:
+                      ident: "[]"
+                      namespace: []
+                      args:
+                        - Type:
+                            Struct:
+                              ident: Sensor
+                              namespace:
+                                - cases
+                                - common
+                              args: []
+          value: "&[Sensor] @ 0x3FCDAB90"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 162
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: data_ptr
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: Sensor
+                    namespace: []
+                    args: []
+              value: "*raw Sensor @ 0x3FCDACDC"
+              children:
+                - name:
+                    Named: "*data_ptr"
+                  type_name:
+                    Struct:
+                      ident: Sensor
+                      namespace:
+                        - cases
+                        - common
+                      args: []
+                  value: Sensor @ 0x3FCDACDC
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x3FCDACEC"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x3C004FF4"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "11"
+                    - name:
+                        Named: reading
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: i32
+                      value: Option<i32> @ 0x3FCDACDC
+                      children:
+                        - name:
+                            Named: Some
+                          type_name:
+                            Struct:
+                              ident: Some
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: i32
+                          value: Some<i32> @ 0x3FCDACDC
+                          children:
+                            - name:
+                                Named: __0
+                              type_name:
+                                Base: i32
+                              value: "-12"
+                    - name:
+                        Named: history
+                      type_name:
+                        Array:
+                          item_type_name:
+                            Base: u8
+                          count: 4
+                      value: "[u8; 4] = [1, 2, 3, 4]"
+                      children:
+                        - name:
+                            Indexed: 0
+                          type_name:
+                            Base: u8
+                          value: "1"
+                        - name:
+                            Indexed: 1
+                          type_name:
+                            Base: u8
+                          value: "2"
+                        - name:
+                            Indexed: 2
+                          type_name:
+                            Base: u8
+                          value: "3"
+                        - name:
+                            Indexed: 3
+                          type_name:
+                            Base: u8
+                          value: "4"
+                    - name:
+                        Named: shape
+                      type_name:
+                        Struct:
+                          ident: Shape
+                          namespace:
+                            - cases
+                            - common
+                          args: []
+                      value: Shape @ 0x3FCDACE4
+                      children:
+                        - name:
+                            Named: Circle
+                          type_name:
+                            Struct:
+                              ident: Circle
+                              namespace:
+                                - cases
+                                - common
+                              args: []
+                          value: Circle @ 0x3FCDACE4
+                          children:
+                            - name:
+                                Named: radius
+                              type_name:
+                                Base: f32
+                              value: "1.5"
+            - name:
+                Named: length
+              type_name:
+                Base: usize
+              value: "3"
+        - name:
+            Named: index
+          type_name:
+            Base: usize
+          value: "2"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 162
+            column: ~
+            address: ~
+        - name:
+            Named: sensor
+          type_name:
+            Pointer:
+              Struct:
+                ident: "&"
+                namespace: []
+                args:
+                  - Type:
+                      Struct:
+                        ident: Sensor
+                        namespace:
+                          - cases
+                          - common
+                        args: []
+          value: "&Sensor @ 0x3FCDAD14"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 163
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: name
+              type_name:
+                Struct:
+                  ident: "&"
+                  namespace: []
+                  args:
+                    - Type:
+                        Base: str
+              value: "&str @ 0x3FCDAD24"
+              children:
+                - name:
+                    Named: data_ptr
+                  type_name:
+                    Pointer:
+                      Base: u8
+                  value: "*raw u8 @ 0x3C004FFF"
+                  children:
+                    - name:
+                        Named: "*data_ptr"
+                      type_name:
+                        Base: u8
+                      value: "98"
+                - name:
+                    Named: length
+                  type_name:
+                    Base: usize
+                  value: "6"
+            - name:
+                Named: reading
+              type_name:
+                Struct:
+                  ident: Option
+                  namespace:
+                    - core
+                    - option
+                  args:
+                    - Type:
+                        Base: i32
+              value: Option<i32> @ 0x3FCDAD14
+              children:
+                - name:
+                    Named: Some
+                  type_name:
+                    Struct:
+                      ident: Some
+                      namespace:
+                        - core
+                        - option
+                      args:
+                        - Type:
+                            Base: i32
+                  value: Some<i32> @ 0x3FCDAD14
+                  children:
+                    - name:
+                        Named: __0
+                      type_name:
+                        Base: i32
+                      value: "1"
+            - name:
+                Named: history
+              type_name:
+                Array:
+                  item_type_name:
+                    Base: u8
+                  count: 4
+              value: "[u8; 4] = [9, 8, 7, 6]"
+              children:
+                - name:
+                    Indexed: 0
+                  type_name:
+                    Base: u8
+                  value: "9"
+                - name:
+                    Indexed: 1
+                  type_name:
+                    Base: u8
+                  value: "8"
+                - name:
+                    Indexed: 2
+                  type_name:
+                    Base: u8
+                  value: "7"
+                - name:
+                    Indexed: 3
+                  type_name:
+                    Base: u8
+                  value: "6"
+            - name:
+                Named: shape
+              type_name:
+                Struct:
+                  ident: Shape
+                  namespace:
+                    - cases
+                    - common
+                  args: []
+              value: Shape @ 0x3FCDAD1C
+              children:
+                - name:
+                    Named: Point
+                  type_name:
+                    Struct:
+                      ident: Point
+                      namespace:
+                        - cases
+                        - common
+                      args: []
+                  value: Point
+        - name:
+            Named: label
+          type_name:
+            Struct:
+              ident: "&"
+              namespace: []
+              args:
+                - Type:
+                    Base: str
+          value: "&str @ 0x3FCDABA0"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 164
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: data_ptr
+              type_name:
+                Pointer:
+                  Base: u8
+              value: "*raw u8 @ 0x3C004FFF"
+              children:
+                - name:
+                    Named: "*data_ptr"
+                  type_name:
+                    Base: u8
+                  value: "98"
+            - name:
+                Named: length
+              type_name:
+                Base: usize
+              value: "6"
+        - name:
+            Named: value
+          type_name:
+            Base: i32
+          value: "1"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 165
+            column: ~
+            address: ~
+  canonical_frame_address: 1070443472
+- function_name: walk_sensors
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+    line: 168
+    column:
+      Column: 9
+    address: 1107375097
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: a0
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value: ~
+    - core_register:
+        id: 1
+        roles:
+          - Core: sp
+          - Core: a1
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 1070443472
+    - core_register:
+        id: 2
+        roles:
+          - Core: a2
+          - Argument: a2
+          - Return: a2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value: ~
+    - core_register:
+        id: 3
+        roles:
+          - Core: a3
+          - Argument: a3
+          - Return: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value: ~
+    - core_register:
+        id: 4
+        roles:
+          - Core: a4
+          - Argument: a4
+          - Return: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 1
+    - core_register:
+        id: 5
+        roles:
+          - Core: a5
+          - Argument: a5
+          - Return: a5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 16
+    - core_register:
+        id: 6
+        roles:
+          - Core: a6
+          - Argument: a6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 4294967264
+    - core_register:
+        id: 7
+        roles:
+          - Core: fp
+          - Core: a7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 0
+    - core_register:
+        id: 8
+        roles:
+          - Core: a8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value: ~
+    - core_register:
+        id: 9
+        roles:
+          - Core: a9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value: ~
+    - core_register:
+        id: 10
+        roles:
+          - Core: a10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value: ~
+    - core_register:
+        id: 11
+        roles:
+          - Core: a11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value: ~
+    - core_register:
+        id: 12
+        roles:
+          - Core: a12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value: ~
+    - core_register:
+        id: 13
+        roles:
+          - Core: a13
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value: ~
+    - core_register:
+        id: 14
+        roles:
+          - Core: a14
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value: ~
+    - core_register:
+        id: 15
+        roles:
+          - Core: a15
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value: ~
+    - core_register:
+        id: 65280
+        roles:
+          - Core: pc
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 1107375106
+    - core_register:
+        id: 65281
+        roles:
+          - Core: ps
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value: ~
+  pc:
+    U32: 1107375106
+  frame_base: 1070443472
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown> { sensors = &[Sensor] @ 0x3FCDAC10, index = 1, sensor = &Sensor @ 0x3FCDACF8, label = &str @ 0x3FCDAC20, value = -2147483648 }"
+      children:
+        - name:
+            Named: sensors
+          type_name:
+            Struct:
+              ident: "&"
+              namespace: []
+              args:
+                - Type:
+                    Struct:
+                      ident: "[]"
+                      namespace: []
+                      args:
+                        - Type:
+                            Struct:
+                              ident: Sensor
+                              namespace:
+                                - cases
+                                - common
+                              args: []
+          value: "&[Sensor] @ 0x3FCDAC10"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 162
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: data_ptr
+              type_name:
+                Pointer:
+                  Struct:
+                    ident: Sensor
+                    namespace: []
+                    args: []
+              value: "*raw Sensor @ 0x3FCDACDC"
+              children:
+                - name:
+                    Named: "*data_ptr"
+                  type_name:
+                    Struct:
+                      ident: Sensor
+                      namespace:
+                        - cases
+                        - common
+                      args: []
+                  value: Sensor @ 0x3FCDACDC
+                  children:
+                    - name:
+                        Named: name
+                      type_name:
+                        Struct:
+                          ident: "&"
+                          namespace: []
+                          args:
+                            - Type:
+                                Base: str
+                      value: "&str @ 0x3FCDACEC"
+                      children:
+                        - name:
+                            Named: data_ptr
+                          type_name:
+                            Pointer:
+                              Base: u8
+                          value: "*raw u8 @ 0x3C004FF4"
+                          children:
+                            - name:
+                                Named: "*data_ptr"
+                              type_name:
+                                Base: u8
+                              value: "116"
+                        - name:
+                            Named: length
+                          type_name:
+                            Base: usize
+                          value: "11"
+                    - name:
+                        Named: reading
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Base: i32
+                      value: Option<i32> @ 0x3FCDACDC
+                      children:
+                        - name:
+                            Named: Some
+                          type_name:
+                            Struct:
+                              ident: Some
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Base: i32
+                          value: Some<i32> @ 0x3FCDACDC
+                          children:
+                            - name:
+                                Named: __0
+                              type_name:
+                                Base: i32
+                              value: "-12"
+                    - name:
+                        Named: history
+                      type_name:
+                        Array:
+                          item_type_name:
+                            Base: u8
+                          count: 4
+                      value: "[u8; 4] = [1, 2, 3, 4]"
+                      children:
+                        - name:
+                            Indexed: 0
+                          type_name:
+                            Base: u8
+                          value: "1"
+                        - name:
+                            Indexed: 1
+                          type_name:
+                            Base: u8
+                          value: "2"
+                        - name:
+                            Indexed: 2
+                          type_name:
+                            Base: u8
+                          value: "3"
+                        - name:
+                            Indexed: 3
+                          type_name:
+                            Base: u8
+                          value: "4"
+                    - name:
+                        Named: shape
+                      type_name:
+                        Struct:
+                          ident: Shape
+                          namespace:
+                            - cases
+                            - common
+                          args: []
+                      value: Shape @ 0x3FCDACE4
+                      children:
+                        - name:
+                            Named: Circle
+                          type_name:
+                            Struct:
+                              ident: Circle
+                              namespace:
+                                - cases
+                                - common
+                              args: []
+                          value: Circle @ 0x3FCDACE4
+                          children:
+                            - name:
+                                Named: radius
+                              type_name:
+                                Base: f32
+                              value: "1.5"
+            - name:
+                Named: length
+              type_name:
+                Base: usize
+              value: "3"
+        - name:
+            Named: index
+          type_name:
+            Base: usize
+          value: "1"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 162
+            column: ~
+            address: ~
+        - name:
+            Named: sensor
+          type_name:
+            Pointer:
+              Struct:
+                ident: "&"
+                namespace: []
+                args:
+                  - Type:
+                      Struct:
+                        ident: Sensor
+                        namespace:
+                          - cases
+                          - common
+                        args: []
+          value: "&Sensor @ 0x3FCDACF8"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 163
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: name
+              type_name:
+                Struct:
+                  ident: "&"
+                  namespace: []
+                  args:
+                    - Type:
+                        Base: str
+              value: "&str @ 0x3FCDAD08"
+              children:
+                - name:
+                    Named: data_ptr
+                  type_name:
+                    Pointer:
+                      Base: u8
+                  value: "*raw u8 @ 0x3FC8B7FC"
+                  children:
+                    - name:
+                        Named: "*data_ptr"
+                      type_name:
+                        Base: u8
+                      value: "100"
+                - name:
+                    Named: length
+                  type_name:
+                    Base: usize
+                  value: "4"
+            - name:
+                Named: reading
+              type_name:
+                Struct:
+                  ident: Option
+                  namespace:
+                    - core
+                    - option
+                  args:
+                    - Type:
+                        Base: i32
+              value: Option<i32> @ 0x3FCDACF8
+              children:
+                - name:
+                    Named: None
+                  type_name:
+                    Struct:
+                      ident: None
+                      namespace:
+                        - core
+                        - option
+                      args:
+                        - Type:
+                            Base: i32
+                  value: None<i32>
+            - name:
+                Named: history
+              type_name:
+                Array:
+                  item_type_name:
+                    Base: u8
+                  count: 4
+              value: "[u8; 4] = [0, 0, 0, 0]"
+              children:
+                - name:
+                    Indexed: 0
+                  type_name:
+                    Base: u8
+                  value: "0"
+                - name:
+                    Indexed: 1
+                  type_name:
+                    Base: u8
+                  value: "0"
+                - name:
+                    Indexed: 2
+                  type_name:
+                    Base: u8
+                  value: "0"
+                - name:
+                    Indexed: 3
+                  type_name:
+                    Base: u8
+                  value: "0"
+            - name:
+                Named: shape
+              type_name:
+                Struct:
+                  ident: Shape
+                  namespace:
+                    - cases
+                    - common
+                  args: []
+              value: Shape @ 0x3FCDAD00
+              children:
+                - name:
+                    Named: Rectangle
+                  type_name:
+                    Struct:
+                      ident: Rectangle
+                      namespace:
+                        - cases
+                        - common
+                      args: []
+                  value: Rectangle @ 0x3FCDAD00
+                  children:
+                    - name:
+                        Named: width
+                      type_name:
+                        Base: u16
+                      value: "20"
+                    - name:
+                        Named: height
+                      type_name:
+                        Base: u16
+                      value: "210"
+        - name:
+            Named: label
+          type_name:
+            Struct:
+              ident: "&"
+              namespace: []
+              args:
+                - Type:
+                    Base: str
+          value: "&str @ 0x3FCDAC20"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 164
+            column: ~
+            address: ~
+          children:
+            - name:
+                Named: data_ptr
+              type_name:
+                Pointer:
+                  Base: u8
+              value: "*raw u8 @ 0x3FC8B7FC"
+              children:
+                - name:
+                    Named: "*data_ptr"
+                  type_name:
+                    Base: u8
+                  value: "100"
+            - name:
+                Named: length
+              type_name:
+                Base: usize
+              value: "4"
+        - name:
+            Named: value
+          type_name:
+            Base: i32
+          value: "-2147483648"
+          source_location:
+            path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+            line: 165
+            column: ~
+            address: ~
+  canonical_frame_address: 1070443600

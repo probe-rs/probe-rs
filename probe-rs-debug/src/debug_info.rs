@@ -1166,12 +1166,8 @@ mod test {
     const MAX_VARIABLE_DEPTH: usize = 14;
 
     #[test_case("atsamd51p19a"; "Armv7-em from C source code")]
-    #[test_case("esp32c3_full_unwind"; "full_unwind RISC-V32E using esp32c3")]
-    #[test_case("esp32s3_esp_hal_panic"; "Xtensa unwinding on an esp32s3 in a panic handler")]
     #[test_case("esp32c6_coredump_elf"; "Unwind using a RISC-V coredump in ELF format")]
     #[test_case("esp32s3_coredump_elf"; "Unwind using an Xtensa coredump in ELF format")]
-    #[test_case("async_esp32s3"; "Unwind an async embassy task on an ESP32-S3")]
-    #[test_case("async_esp32c6"; "Unwind an async embassy task on an ESP32-C6")]
     fn full_unwind(test_name: &str) {
         unwind_snapshot(
             load_test_elf_as_debug_info(&format!("debug-unwind-tests/{test_name}.elf")),
@@ -1211,6 +1207,50 @@ mod test {
     #[test_case("stm32u545_1.96.0", "psp_exception", CallFrameInfo::Keep; "exception through a PSP->MSP transition Armv8-m using STM32U545")]
     #[test_case("stm32u545_1.96.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit Armv8-m using STM32U545")]
     #[test_case("stm32u545_1.96.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended Armv8-m using STM32U545")]
+    #[test_case("esp32c3_1.98.0", "full_unwind", CallFrameInfo::Keep; "full_unwind RISC-V using ESP32-C3 and rustc 1.98.0")]
+    #[test_case("esp32c3_1.98.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain RISC-V using ESP32-C3 and rustc 1.98.0")]
+    #[test_case("esp32c3_1.98.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain RISC-V using ESP32-C3 and rustc 1.98.0")]
+    #[test_case("esp32c3_1.98.0", "interrupt_in_call_chain", CallFrameInfo::Keep; "interrupt_in_call_chain RISC-V using ESP32-C3 and rustc 1.98.0")]
+    #[test_case("esp32c3_1.98.0", "async_task", CallFrameInfo::Keep; "async_task RISC-V using ESP32-C3 and rustc 1.98.0")]
+    #[test_case("esp32c3_1.98.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit RISC-V using ESP32-C3 and rustc 1.98.0")]
+    #[test_case("esp32c3_1.98.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended RISC-V using ESP32-C3 and rustc 1.98.0")]
+    #[test_case("esp32c3_1.86.0", "full_unwind", CallFrameInfo::Keep; "full_unwind RISC-V using ESP32-C3 and rustc 1.86.0")]
+    #[test_case("esp32c3_1.86.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain RISC-V using ESP32-C3 and rustc 1.86.0")]
+    #[test_case("esp32c3_1.86.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain RISC-V using ESP32-C3 and rustc 1.86.0")]
+    #[test_case("esp32c3_1.86.0", "interrupt_in_call_chain", CallFrameInfo::Keep; "interrupt_in_call_chain RISC-V using ESP32-C3 and rustc 1.86.0")]
+    #[test_case("esp32c3_1.86.0", "async_task", CallFrameInfo::Keep; "async_task RISC-V using ESP32-C3 and rustc 1.86.0")]
+    #[test_case("esp32c3_1.86.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit RISC-V using ESP32-C3 and rustc 1.86.0")]
+    #[test_case("esp32c3_1.86.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended RISC-V using ESP32-C3 and rustc 1.86.0")]
+    #[test_case("esp32c6_1.98.0", "full_unwind", CallFrameInfo::Keep; "full_unwind RISC-V using ESP32-C6 and rustc 1.98.0")]
+    #[test_case("esp32c6_1.98.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain RISC-V using ESP32-C6 and rustc 1.98.0")]
+    #[test_case("esp32c6_1.98.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain RISC-V using ESP32-C6 and rustc 1.98.0")]
+    #[test_case("esp32c6_1.98.0", "interrupt_in_call_chain", CallFrameInfo::Keep; "interrupt_in_call_chain RISC-V using ESP32-C6 and rustc 1.98.0")]
+    #[test_case("esp32c6_1.98.0", "async_task", CallFrameInfo::Keep; "async_task RISC-V using ESP32-C6 and rustc 1.98.0")]
+    #[test_case("esp32c6_1.98.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit RISC-V using ESP32-C6 and rustc 1.98.0")]
+    #[test_case("esp32c6_1.98.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended RISC-V using ESP32-C6 and rustc 1.98.0")]
+    #[test_case("esp32c6_1.86.0", "full_unwind", CallFrameInfo::Keep; "full_unwind RISC-V using ESP32-C6 and rustc 1.86.0")]
+    #[test_case("esp32c6_1.86.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain RISC-V using ESP32-C6 and rustc 1.86.0")]
+    #[test_case("esp32c6_1.86.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain RISC-V using ESP32-C6 and rustc 1.86.0")]
+    #[test_case("esp32c6_1.86.0", "interrupt_in_call_chain", CallFrameInfo::Keep; "interrupt_in_call_chain RISC-V using ESP32-C6 and rustc 1.86.0")]
+    #[test_case("esp32c6_1.86.0", "async_task", CallFrameInfo::Keep; "async_task RISC-V using ESP32-C6 and rustc 1.86.0")]
+    #[test_case("esp32c6_1.86.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit RISC-V using ESP32-C6 and rustc 1.86.0")]
+    #[test_case("esp32c6_1.86.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended RISC-V using ESP32-C6 and rustc 1.86.0")]
+    #[test_case("esp32s3_1.98.0", "full_unwind", CallFrameInfo::Keep; "full_unwind Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.98.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.98.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.98.0", "interrupt_in_call_chain", CallFrameInfo::Keep; "interrupt_in_call_chain Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.98.0", "async_task", CallFrameInfo::Keep; "async_task Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.98.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.98.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.98.0", "window_spill", CallFrameInfo::Keep; "window_spill Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.86.0", "full_unwind", CallFrameInfo::Keep; "full_unwind Xtensa using ESP32-S3 and rustc 1.86.0")]
+    #[test_case("esp32s3_1.86.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain Xtensa using ESP32-S3 and rustc 1.86.0")]
+    #[test_case("esp32s3_1.86.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain Xtensa using ESP32-S3 and rustc 1.86.0")]
+    #[test_case("esp32s3_1.86.0", "interrupt_in_call_chain", CallFrameInfo::Keep; "interrupt_in_call_chain Xtensa using ESP32-S3 and rustc 1.86.0")]
+    #[test_case("esp32s3_1.86.0", "async_task", CallFrameInfo::Keep; "async_task Xtensa using ESP32-S3 and rustc 1.86.0")]
+    #[test_case("esp32s3_1.86.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit Xtensa using ESP32-S3 and rustc 1.86.0")]
+    #[test_case("esp32s3_1.86.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended Xtensa using ESP32-S3 and rustc 1.86.0")]
+    #[test_case("esp32s3_1.86.0", "window_spill", CallFrameInfo::Keep; "window_spill Xtensa using ESP32-S3 and rustc 1.86.0")]
     fn firmware_unwind(firmware: &str, case: &str, call_frame_info: CallFrameInfo) {
         let elf_file = format!("debug-unwind-tests/{firmware}/firmware.elf");
         let debug_info = match call_frame_info {
@@ -1349,8 +1389,11 @@ mod test {
 
     #[test]
     fn a_device_register_does_not_expand_without_a_request() {
-        let debug_info = load_test_elf_as_debug_info("debug-unwind-tests/async_esp32s3.elf");
-        let coredump_path = coredump_path("debug-unwind-tests/async_esp32s3".to_string());
+        let debug_info =
+            load_test_elf_as_debug_info("debug-unwind-tests/esp32s3_1.98.0/firmware.elf");
+        let coredump_path = get_path_for_test_files(
+            "debug-unwind-tests/esp32s3_1.98.0/interrupt_in_call_chain.coredump",
+        );
         let mut adapter = CoreDump::load(&coredump_path).unwrap();
 
         let initial_registers = DebugRegisters::from_coredump(&adapter);
@@ -1395,10 +1438,10 @@ mod test {
     #[test_case("rp2040_nightly-2024-04-23/firmware.elf", "rp2040_nightly-2024-04-23/full_unwind.coredump", "rp2040_nightly-2024-04-23_full_unwind"; "Armv6-m using RP2040")]
     #[test_case("nrf52833_nightly-2024-04-23/firmware.elf", "nrf52833_nightly-2024-04-23/full_unwind.coredump", "nrf52833_nightly-2024-04-23_full_unwind"; "Armv7-m using nRF52833")]
     #[test_case("atsamd51p19a.elf", "atsamd51p19a.coredump", "atsamd51p19a"; "Armv7-em from C source code")]
-    // TODO:  #[test_case("esp32c3"; "RISC-V32E using esp32c3")]
+    #[test_case("esp32c3_1.98.0/firmware.elf", "esp32c3_1.98.0/full_unwind.coredump", "esp32c3_1.98.0_full_unwind"; "RISC-V using ESP32-C3")]
+    #[test_case("esp32c6_1.98.0/firmware.elf", "esp32c6_1.98.0/full_unwind.coredump", "esp32c6_1.98.0_full_unwind"; "RISC-V using ESP32-C6")]
+    #[test_case("esp32s3_1.98.0/firmware.elf", "esp32s3_1.98.0/full_unwind.coredump", "esp32s3_1.98.0_full_unwind"; "Xtensa using ESP32-S3")]
     fn static_variables(elf_file: &str, coredump_file: &str, name: &str) {
-        // TODO: Add RISC-V tests.
-
         let debug_info = load_test_elf_as_debug_info(&format!("debug-unwind-tests/{elf_file}"));
 
         let coredump_path = get_path_for_test_files(&format!("debug-unwind-tests/{coredump_file}"));

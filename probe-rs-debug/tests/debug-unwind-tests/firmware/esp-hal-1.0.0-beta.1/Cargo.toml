@@ -1,0 +1,45 @@
+# The unwind test firmware for the ESP32-C3, ESP32-C6 and ESP32-S3 on esp-hal 1.0.0-beta.1. Build it for
+# one chip with that chip's feature and target, see `../README.md`.
+# Standalone crate: kept out of the probe-rs workspace so it builds on its own.
+[workspace]
+resolver = "3"
+
+[package]
+name = "esp-hal-beta-1-unwind-tests"
+edition = "2021"
+version = "0.1.0"
+publish = false
+rust-version = "1.86"
+
+[lib]
+test = false
+harness = false
+
+[[test]]
+name = "cases"
+harness = false
+
+[dependencies]
+embassy-executor = { version = "0.7", default-features = false }
+embassy-time = "0.4"
+embedded-test = { version = "0.6.2", features = ["embassy", "external-executor"] }
+esp-bootloader-esp-idf = "=0.1.0"
+esp-hal = { version = "=1.0.0-beta.1", features = ["unstable"] }
+esp-hal-embassy = "=0.8.1"
+
+[features]
+esp32c3 = ["esp-hal/esp32c3", "esp-hal-embassy/esp32c3"]
+esp32c6 = ["esp-hal/esp32c6", "esp-hal-embassy/esp32c6"]
+esp32s3 = ["esp-hal/esp32s3", "esp-hal-embassy/esp32s3", "embedded-test/xtensa-semihosting"]
+
+# The cases are built without optimization, so their locals stay visible. The HAL is optimized,
+# as in a usual application.
+[profile.dev]
+opt-level = "s"
+
+[profile.dev.package.esp-hal-beta-1-unwind-tests]
+opt-level = 0
+
+[lints.rust]
+# `#[embedded_test::tests]` emits `cfg(rust_analyzer)`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(rust_analyzer)"] }

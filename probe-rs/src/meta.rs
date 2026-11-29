@@ -306,7 +306,7 @@ mod tests {
     fn espressif_metadata_is_read_as_text() {
         let image = std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../probe-rs-debug/tests/debug-unwind-tests/async_esp32c6.elf"),
+                .join("../probe-rs-debug/tests/debug-unwind-tests/esp32c6_1.98.0/firmware.elf"),
         )
         .unwrap();
 

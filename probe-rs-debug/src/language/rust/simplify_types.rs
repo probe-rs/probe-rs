@@ -1268,7 +1268,7 @@ mod tests {
     #[test]
     fn dwarf_namespaces_identify_the_crate() {
         let elf = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/debug-unwind-tests/esp32s3_esp_hal_panic.elf");
+            .join("tests/debug-unwind-tests/esp32s3_1.86.0/firmware.elf");
         let debug_info = DebugInfo::from_file(&elf).unwrap();
 
         let mut saw_core_cell = false;

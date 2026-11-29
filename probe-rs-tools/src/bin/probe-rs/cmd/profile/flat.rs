@@ -265,7 +265,7 @@ mod test {
     fn is_arm_elf_reads_the_machine_from_the_header() {
         assert!(is_arm_elf(&test_elf("rp2040_nightly-2024-04-23/firmware.elf")).unwrap());
         // A 32-bit RISC-V ELF file.
-        assert!(!is_arm_elf(&test_elf("esp32c3_full_unwind.elf")).unwrap());
+        assert!(!is_arm_elf(&test_elf("esp32c3_1.98.0/firmware.elf")).unwrap());
         // Not an ELF file.
         let cargo_toml = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         assert!(!is_arm_elf(&cargo_toml).unwrap());

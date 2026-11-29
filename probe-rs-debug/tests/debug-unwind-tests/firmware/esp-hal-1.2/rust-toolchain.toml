@@ -1,0 +1,4 @@
+# The ESP32-S3 needs the Xtensa compiler: build it with `cargo +esp-1.98.0`.
+[toolchain]
+channel = "1.98.0"
+targets = ["riscv32imc-unknown-none-elf", "riscv32imac-unknown-none-elf"]
