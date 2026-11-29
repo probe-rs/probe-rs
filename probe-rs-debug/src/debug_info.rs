@@ -9,9 +9,11 @@ use gimli::{DebugInfoOffset, RunTimeEndian};
 use object::read::{
     Object, ObjectSection, ObjectSymbol, ObjectSymbolTable, SymbolMap, SymbolMapEntry,
 };
-use object::{SymbolKind, SymbolScope};
+use object::{SectionKind, SymbolKind, SymbolScope};
 use probe_rs::{Endian, MemoryInterface};
-use std::{borrow, cmp::Ordering, num::NonZeroU64, path::Path, str::from_utf8, sync::Arc};
+use std::{
+    borrow, cmp::Ordering, num::NonZeroU64, ops::Range, path::Path, str::from_utf8, sync::Arc,
+};
 use typed_path::{TypedPath, TypedPathBuf};
 
 mod stack_frame;
@@ -39,6 +41,9 @@ pub struct DebugInfo {
 
     /// The ELF symbol table, the fallback for frames without DWARF.
     symbols: SymbolMap<SymbolEntry>,
+    /// The ELF code sections. The exception handlers read assembly stubs from here, because a
+    /// coredump does not usually contain the program.
+    code: Vec<CodeSection>,
 
     /// True for an ARM ELF file, where the symbol value of a Thumb function has bit 0 set.
     thumb_symbols: bool,
@@ -60,6 +65,26 @@ impl SymbolMapEntry for SymbolEntry {
     fn size(&self) -> u64 {
         self.size
     }
+}
+
+/// A section of the ELF file that holds machine code.
+struct CodeSection {
+    address: u64,
+    data: Vec<u8>,
+}
+
+/// The code sections of `object`.
+fn code_sections(object: &object::File<'_>) -> Vec<CodeSection> {
+    object
+        .sections()
+        .filter(|section| section.kind() == SectionKind::Text)
+        .filter_map(|section| {
+            Some(CodeSection {
+                address: section.address(),
+                data: section.data().ok()?.to_vec(),
+            })
+        })
+        .collect()
 }
 
 /// The symbols of `object` that can name a function.
@@ -165,7 +190,9 @@ impl DebugInfo {
         let data = std::fs::read(path.as_ref())?;
 
         let mut this = DebugInfo::from_raw(&data)?;
-        this.symbols = symbol_map(&object::File::parse(&*data)?);
+        let object = object::File::parse(&*data)?;
+        this.symbols = symbol_map(&object);
+        this.code = code_sections(&object);
         Ok(this)
     }
 
@@ -223,6 +250,7 @@ impl DebugInfo {
             unit_infos,
             endianness,
             symbols: SymbolMap::new(Vec::new()),
+            code: Vec::new(),
             thumb_symbols: object.architecture() == object::Architecture::Arm,
         })
     }
@@ -265,6 +293,7 @@ impl DebugInfo {
                 unit_infos: Vec::new(),
                 endianness,
                 symbols: SymbolMap::new(Vec::new()),
+                code: Vec::new(),
                 thumb_symbols: false,
             })
         };
@@ -489,6 +518,22 @@ impl DebugInfo {
         self.symbols
             .containing(address)
             .map(|symbol| symbol.name.clone())
+    }
+
+    /// The start address of the symbol that covers `address`, if a symbol table is available.
+    pub(crate) fn symbol_start(&self, address: u64) -> Option<u64> {
+        self.symbols
+            .containing(address)
+            .map(|symbol| symbol.address)
+    }
+
+    /// The program bytes at `range`, if a code section of the ELF file holds all of them.
+    pub(crate) fn code(&self, range: Range<u64>) -> Option<&[u8]> {
+        self.code.iter().find_map(|section| {
+            let start = usize::try_from(range.start.checked_sub(section.address)?).ok()?;
+            let end = usize::try_from(range.end.checked_sub(section.address)?).ok()?;
+            section.data.get(start..end)
+        })
     }
 
     /// Find the program counter where a breakpoint should be set,

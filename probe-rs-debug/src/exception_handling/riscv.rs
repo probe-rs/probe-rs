@@ -2,7 +2,7 @@ use std::ops::ControlFlow;
 
 use crate::{
     DebugError, DebugInfo, DebugRegisters, StackFrame,
-    exception_handling::{ExceptionInfo, ExceptionInterface},
+    exception_handling::{ExceptionInfo, ExceptionInterface, stub_fingerprint::riscv_fingerprint},
     get_object_reference, unwind_pc_without_debuginfo,
 };
 
@@ -14,29 +14,128 @@ use probe_rs::{
 const MEPC_DWARF_ID: u16 = DWARF_CSR_BASE + 0x341;
 const MCAUSE_DWARF_ID: u16 = DWARF_CSR_BASE + 0x342;
 
-/// The registers that the `riscv-rt` trap stub pushes, in the order they appear on the stack,
-/// identified by DWARF number. The DWARF number of a RISC-V general purpose register is its
-/// `x` number.
-const TRAP_FRAME_REGISTERS: &[u16] = &[
-    1, // ra
-    5, 6, 7, 28, 29, 30, 31, // t0-t6
-    10, 11, 12, 13, 14, 15, 16, 17, // a0-a7
+/// The trap frame that an assembly stub pushes between a trap and the Rust handler. The stubs
+/// carry no unwind information, so the interrupted frame has to be recovered from `mepc` and the
+/// trap frame instead. The layout is known for the stubs in [`KNOWN_STUBS`] only.
+struct TrapStub {
+    /// The bytes between the stack pointer of the stub's frame and the trap frame.
+    frame_offset: u64,
+    /// The registers in the trap frame, in the order they appear on the stack, identified by
+    /// DWARF number. The DWARF number of a RISC-V general purpose register is its `x` number.
+    registers: &'static [u16],
+    /// The size of the trap frame in words, which can be more than the registers it holds.
+    frame_words: u64,
+    /// The words of the trap frame that hold the state of the trap, if the stub saves it. A stub
+    /// that runs its handler with interrupts enabled must, because a nested trap overwrites the
+    /// CSRs.
+    saved_state: Option<SavedState>,
+}
+
+/// Where a trap frame holds the state of its trap, as word indices.
+struct SavedState {
+    mepc: usize,
+    mcause: usize,
+    /// The interrupted stack pointer, which is the end of the frame.
+    sp: usize,
+}
+
+impl TrapStub {
+    /// Whether `frame`, read at `frame_address`, agrees with itself.
+    ///
+    /// A stack pointer that an earlier unwind got wrong leads here with memory that holds
+    /// something else.
+    /// Reading it anyway would turn that into a confident, wrong frame. A frame that saves no
+    /// state has nothing to check.
+    fn holds_its_frame(&self, frame: &[u32], frame_address: u64, debug_info: &DebugInfo) -> bool {
+        let Some(saved) = &self.saved_state else {
+            return true;
+        };
+        let frame_end = frame_address + self.frame_words * 4;
+        u64::from(frame[saved.sp]) == frame_end
+            && debug_info
+                .find_symbol(u64::from(frame[saved.mepc]))
+                .is_some()
+    }
+}
+
+/// The RV32I stubs of `riscv-rt`, which esp-riscv-rt uses since 0.12.
+const RISCV_RT: TrapStub = TrapStub {
+    frame_offset: 0,
+    registers: &[
+        1, // ra
+        5, 6, 7, 28, 29, 30, 31, // t0-t6
+        10, 11, 12, 13, 14, 15, 16, 17, // a0-a7
+    ],
+    frame_words: 16,
+    saved_state: None,
+};
+
+/// `_start_trap_direct` of esp-riscv-rt 0.11 and older. It also saves the callee-saved registers,
+/// and it overwrites `s0` before it calls the handler, so they have to come from the frame too.
+/// It calls the handler after it pushed 16 more bytes for the interrupt priority.
+const ESP_RISCV_RT_DIRECT: TrapStub = TrapStub {
+    frame_offset: 16,
+    registers: &[
+        1, // ra
+        5, 6, 7, 28, 29, 30, 31, // t0-t6
+        10, 11, 12, 13, 14, 15, 16, 17, // a0-a7
+        8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, // s0-s11
+        3,  // gp
+        4,  // tp
+    ],
+    frame_words: 40,
+    saved_state: Some(SavedState {
+        mepc: 31,
+        mcause: 33,
+        sp: 30,
+    }),
+};
+
+/// A released trap stub, recognised by its code.
+struct KnownStub {
+    /// Where the code comes from.
+    origin: &'static str,
+    /// The [`riscv_fingerprint`] at the call that the stub's frame returns from.
+    fingerprint: u64,
+    layout: &'static TrapStub,
+}
+
+/// The released trap stubs. To add one, take the fingerprint at the frame's program counter in a
+/// firmware that uses it.
+const KNOWN_STUBS: &[KnownStub] = &[
+    KnownStub {
+        origin: "esp-riscv-rt 0.11.0 `_start_trap_direct`, calling the handler",
+        fingerprint: 0x66ea_dcd2_5bd7_f267,
+        layout: &ESP_RISCV_RT_DIRECT,
+    },
+    KnownStub {
+        origin: "esp-riscv-rt 0.11.0 `_start_trap_direct`, calling `_handle_priority`",
+        fingerprint: 0xee52_5bfe_b006_63ad,
+        layout: &ESP_RISCV_RT_DIRECT,
+    },
+    KnownStub {
+        origin: "esp-riscv-rt 0.11.0 `_start_trap_direct`, calling `_restore_priority`",
+        fingerprint: 0x1c19_2ab5_71ee_9a11,
+        layout: &ESP_RISCV_RT_DIRECT,
+    },
+    KnownStub {
+        origin: "riscv-rt 0.16.0 `_default_start_trap` after `_pre_default_start_trap_ret`, calling `_start_trap_rust`",
+        fingerprint: 0xf9e4_cfe7_b0f2_b472,
+        layout: &RISCV_RT,
+    },
+    KnownStub {
+        origin: "riscv-rt 0.16.0 `_continue_interrupt_trap`, calling the interrupt handler",
+        fingerprint: 0x6ac9_a5a6_4718_1a03,
+        layout: &RISCV_RT,
+    },
 ];
 
-/// Whether `symbol` names one of the assembly stubs that sit between a trap and the Rust
-/// handler. They carry no unwind information, so the interrupted frame has to be recovered from
-/// `mepc` and the trap frame instead.
-fn is_trap_entry(symbol: &str) -> bool {
-    matches!(
-        symbol,
-        "_default_start_trap"
-            | "_pre_default_start_trap"
-            | "_pre_default_start_trap_ret"
-            | "_continue_interrupt_trap"
-    )
-    // Vectored mode emits one stub per interrupt source, named `_start_<source>_trap`. The Rust
-    // entry point `_start_trap_rust` does not match, and must not: it is a real frame.
-    || (symbol.starts_with("_start_") && symbol.ends_with("_trap"))
+/// The layout of the trap stub that the frame at `pc` is in, if it is a known one.
+fn known_stub(debug_info: &DebugInfo, pc: u64) -> Option<&'static KnownStub> {
+    let fingerprint = riscv_fingerprint(debug_info, pc)?;
+    KNOWN_STUBS
+        .iter()
+        .find(|stub| stub.fingerprint == fingerprint)
 }
 
 /// Decodes `mcause` into a human readable description.
@@ -148,6 +247,38 @@ impl RiscvExceptionHandler {
     }
 }
 
+impl RiscvExceptionHandler {
+    /// The interrupted program counter and `mcause` of the trap whose frame is `trap_frame`, or
+    /// `None` if they are unknown.
+    fn trap_pc_and_cause(
+        &self,
+        stub: &TrapStub,
+        trap_frame: &[u32],
+        stackframe_registers: &DebugRegisters,
+    ) -> Result<Option<(RegisterValue, u32)>, DebugError> {
+        let (trap_pc, raw_exception) = match &stub.saved_state {
+            Some(saved) => (
+                RegisterValue::U32(trap_frame[saved.mepc]),
+                trap_frame[saved.mcause],
+            ),
+            None => {
+                let Some(mepc) = stackframe_registers
+                    .get_register_by_dwarf_id(MEPC_DWARF_ID)
+                    .and_then(|mepc| mepc.value)
+                else {
+                    tracing::debug!("UNWIND: Reached a trap stub, but mepc was not captured.");
+                    return Ok(None);
+                };
+                (mepc, self.raw_exception(stackframe_registers)?)
+            }
+        };
+        if trap_pc.is_zero() {
+            return Ok(None);
+        }
+        Ok(Some((trap_pc, raw_exception)))
+    }
+}
+
 impl ExceptionInterface for RiscvExceptionHandler {
     fn exception_details(
         &self,
@@ -160,12 +291,11 @@ impl ExceptionInterface for RiscvExceptionHandler {
         // is the trap stub itself.
         let frame_pc =
             stackframe_registers.get_register_value_by_role(&RegisterRole::ProgramCounter)?;
-        if !debug_info
-            .find_symbol(frame_pc)
-            .is_some_and(|symbol| is_trap_entry(&symbol))
-        {
+        let Some(known) = known_stub(debug_info, frame_pc) else {
             return Ok(None);
-        }
+        };
+        tracing::debug!("UNWIND: Reached a trap stub: {}.", known.origin);
+        let stub = known.layout;
 
         let address_size = stackframe_registers.get_address_size_bytes();
         if address_size != 4 {
@@ -175,24 +305,26 @@ impl ExceptionInterface for RiscvExceptionHandler {
             return Ok(None);
         }
 
-        let Some(trap_pc) = stackframe_registers
-            .get_register_by_dwarf_id(MEPC_DWARF_ID)
-            .and_then(|mepc| mepc.value)
-        else {
-            tracing::debug!("UNWIND: Reached a trap stub, but mepc was not captured.");
-            return Ok(None);
-        };
-        if trap_pc.is_zero() {
-            return Ok(None);
-        }
-
         let mut registers = stackframe_registers.clone();
         let stack_pointer = registers.get_register_value_by_role(&RegisterRole::StackPointer)?;
 
-        let mut trap_frame = vec![0u32; TRAP_FRAME_REGISTERS.len()];
-        memory.read_32(stack_pointer, &mut trap_frame)?;
+        let frame_address = stack_pointer + stub.frame_offset;
+        let mut trap_frame = vec![0u32; stub.frame_words as usize];
+        memory.read_32(frame_address, &mut trap_frame)?;
+        if !stub.holds_its_frame(&trap_frame, frame_address, debug_info) {
+            tracing::debug!(
+                "UNWIND: Reached a trap stub, but {frame_address:#010x} does not hold its trap frame."
+            );
+            return Ok(None);
+        }
 
-        for (&dwarf_id, &value) in TRAP_FRAME_REGISTERS.iter().zip(trap_frame.iter()) {
+        let Some((trap_pc, raw_exception)) =
+            self.trap_pc_and_cause(stub, &trap_frame, stackframe_registers)?
+        else {
+            return Ok(None);
+        };
+
+        for (&dwarf_id, &value) in stub.registers.iter().zip(trap_frame.iter()) {
             let Some(register_id) = registers
                 .get_register_by_dwarf_id(dwarf_id)
                 .map(|register| register.core_register.id)
@@ -207,8 +339,7 @@ impl ExceptionInterface for RiscvExceptionHandler {
 
         // The stub reserves the trap frame before it calls into Rust, and we only ever reach this
         // frame through that call, so the interrupted stack pointer is above the frame.
-        let interrupted_stack_pointer =
-            stack_pointer + (TRAP_FRAME_REGISTERS.len() * address_size) as u64;
+        let interrupted_stack_pointer = frame_address + stub.frame_words * address_size as u64;
         registers
             .get_register_mut_by_role(&RegisterRole::StackPointer)?
             .value = Some(registers.address_to_register_value(interrupted_stack_pointer));
@@ -216,8 +347,6 @@ impl ExceptionInterface for RiscvExceptionHandler {
         registers
             .get_register_mut_by_role(&RegisterRole::ProgramCounter)?
             .value = Some(trap_pc);
-
-        let raw_exception = self.raw_exception(stackframe_registers)?;
 
         Ok(Some(ExceptionInfo {
             raw_exception,
@@ -276,33 +405,121 @@ impl ExceptionInterface for RiscvExceptionHandler {
 
 #[cfg(test)]
 mod test {
-    use super::{exception_description, is_trap_entry};
+    use std::path::PathBuf;
+
+    use probe_rs::{
+        RegisterRole, RegisterValue, architecture::riscv::registers::RISCV_CORE_REGISTERS,
+        test::MockMemory,
+    };
+
+    use super::{RiscvExceptionHandler, exception_description, known_stub};
+    use crate::{
+        DebugInfo, DebugRegisters,
+        exception_handling::{ExceptionInfo, ExceptionInterface},
+    };
+
+    /// Where `_start_trap_direct` calls the handler, in the ESP32-C6 firmware built with esp-hal
+    /// 1.0.0-beta.1.
+    const DIRECT_STUB_PC: u32 = 0x4080_035a;
+    const DIRECT_STUB_SP: u32 = 0x4087_0000;
+
+    /// The direct stub's frame at [`DIRECT_STUB_SP`], with `frame` in its words, or `None` if the
+    /// handler refuses it.
+    fn direct_trap_frame(frame: &[u32; 40]) -> Option<ExceptionInfo> {
+        let elf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/debug-unwind-tests/esp32c6_1.86.0/firmware.elf");
+        let debug_info = DebugInfo::from_file(elf).unwrap();
+
+        let mut registers = DebugRegisters::from_core_registers(&RISCV_CORE_REGISTERS, |_| None);
+        for (role, value) in [
+            (RegisterRole::ProgramCounter, DIRECT_STUB_PC),
+            (RegisterRole::StackPointer, DIRECT_STUB_SP),
+        ] {
+            registers.get_register_mut_by_role(&role).unwrap().value =
+                Some(RegisterValue::U32(value));
+        }
+
+        let mut memory = MockMemory::new();
+        // The stub pushed 16 bytes for the interrupt priority below its trap frame.
+        memory.add_word_range(DIRECT_STUB_SP as u64 + 16, frame);
+
+        RiscvExceptionHandler
+            .exception_details(&mut memory, &registers, &debug_info)
+            .unwrap()
+    }
 
     #[test]
-    fn trap_stubs_are_recognised() {
-        for symbol in [
-            "_default_start_trap",
-            "_pre_default_start_trap",
-            "_pre_default_start_trap_ret",
-            "_continue_interrupt_trap",
-            "_start_DefaultHandler_trap",
-            "_start_Trap1_trap",
+    fn a_direct_trap_frame_that_does_not_end_at_its_saved_stack_pointer_is_refused() {
+        let mut frame = [0u32; 40];
+        // The interrupted program counter is in `exception_level_b`.
+        frame[31] = 0x4200_be24;
+        frame[30] = DIRECT_STUB_SP + 16 + 40 * 4 + 16;
+
+        assert!(direct_trap_frame(&frame).is_none());
+    }
+
+    #[test]
+    fn a_direct_trap_frame_whose_saved_pc_is_not_code_is_refused() {
+        let mut frame = [0u32; 40];
+        frame[31] = 0x10;
+        frame[30] = DIRECT_STUB_SP + 16 + 40 * 4;
+
+        assert!(direct_trap_frame(&frame).is_none());
+    }
+
+    /// The trap stub that the frame at `pc` in a fixture's firmware is in.
+    fn fixture_stub(firmware: &str, pc: u64) -> Option<&'static str> {
+        let elf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("tests/debug-unwind-tests/{firmware}/firmware.elf"));
+        known_stub(&DebugInfo::from_file(elf).unwrap(), pc).map(|stub| stub.origin)
+    }
+
+    #[test]
+    fn the_trap_stubs_of_the_fixtures_are_recognised_wherever_they_are_linked() {
+        // The C3 and C6 link the same stubs at different addresses.
+        for (firmware, pc, origin) in [
+            ("esp32c3_1.86.0", 0x4038_035a, "esp-riscv-rt 0.11.0"),
+            ("esp32c6_1.86.0", 0x4080_035a, "esp-riscv-rt 0.11.0"),
+            ("esp32c6_1.86.0", 0x4080_0352, "esp-riscv-rt 0.11.0"),
+            ("esp32c6_1.86.0", 0x4080_0360, "esp-riscv-rt 0.11.0"),
+            (
+                "esp32c3_1.98.0",
+                0x4038_0596,
+                "riscv-rt 0.16.0 `_default_start_trap`",
+            ),
+            (
+                "esp32c6_1.98.0",
+                0x4080_0596,
+                "riscv-rt 0.16.0 `_default_start_trap`",
+            ),
+            (
+                "esp32c3_1.98.0",
+                0x4038_062e,
+                "riscv-rt 0.16.0 `_continue_interrupt_trap`",
+            ),
+            (
+                "esp32c6_1.98.0",
+                0x4080_062e,
+                "riscv-rt 0.16.0 `_continue_interrupt_trap`",
+            ),
         ] {
-            assert!(is_trap_entry(symbol), "{symbol} should be a trap stub");
+            let found = fixture_stub(firmware, pc);
+            assert!(
+                found.is_some_and(|found| found.starts_with(origin)),
+                "{firmware} {pc:#x}: {found:?}"
+            );
         }
     }
 
     #[test]
-    fn the_rust_trap_entry_is_a_real_frame() {
-        // These have unwind information and must be unwound normally. Treating one as a stub would
-        // insert a bogus frame into every trap backtrace.
-        for symbol in [
-            "_start_trap_rust",
-            "_start_trap_rust_hal",
-            "start_trap_rust_hal",
-            "ExceptionHandler",
+    fn a_frame_elsewhere_in_a_stub_or_in_rust_code_is_not_a_known_stub() {
+        for (pc, place) in [
+            // Before the stub has stored its frame.
+            (0x4080_0300, "inside `_start_trap_direct`"),
+            // Inside the Rust handler that the stub calls.
+            (0x4080_0490, "`_start_trap_rust_hal`"),
         ] {
-            assert!(!is_trap_entry(symbol), "{symbol} should not be a trap stub");
+            assert_eq!(fixture_stub("esp32c6_1.86.0", pc), None, "{place}");
         }
     }
 
