@@ -478,22 +478,28 @@ fn erase_main_app(interface: &mut dyn DapAccess) -> Result<SaciResult, ArmError>
     }
 }
 
-/// Whether the CCFG passes a FLASH_VERIFY_CCFG_SECTOR check with `parameters`.
-fn verify_ccfg(interface: &mut dyn DapAccess, parameters: u32) -> Result<bool, ArmError> {
+/// The result of a FLASH_VERIFY_CCFG_SECTOR check with `parameters`.
+fn verify_ccfg(interface: &mut dyn DapAccess, parameters: u32) -> Result<SaciResult, ArmError> {
     let header = make_header(cmd::FLASH_VERIFY_CCFG_SECTOR, parameters);
     send_words(interface, &[header, 0, 0, 0, 0], Duration::from_millis(200))?;
     let response = read_response(interface, Duration::from_secs(5))?;
-    Ok(SaciResult::from(((response >> 16) & 0xFF) as u8) == SaciResult::Success)
+    Ok(SaciResult::from(((response >> 16) & 0xFF) as u8))
 }
 
 /// Whether the CCFG sector is blank.
 fn ccfg_is_blank(interface: &mut dyn DapAccess) -> Result<bool, ArmError> {
-    verify_ccfg(interface, BLANK_CHECK)
+    Ok(verify_ccfg(interface, BLANK_CHECK)? == SaciResult::Success)
 }
 
 /// Whether the CCFG is valid: its embedded CRCs match, apart from the user record's.
+///
+/// NOT_ALLOWED means that the FCFG, the SCFG or a valid CCFG forbids flash verify, so the check
+/// can't tell. That counts as valid: with an invalid CCFG, the ROM ignores the retain option.
 fn ccfg_is_valid(interface: &mut dyn DapAccess) -> Result<bool, ArmError> {
-    verify_ccfg(interface, SKIP_USER_RECORD)
+    Ok(matches!(
+        verify_ccfg(interface, SKIP_USER_RECORD)?,
+        SaciResult::Success | SaciResult::NotAllowed
+    ))
 }
 
 // ---- Utility functions ------------------------------------------------------
