@@ -307,7 +307,12 @@ impl Session {
             {
                 for core in &cores {
                     if core.is_arm_core() {
-                        core.arm_reset_catch_set(&mut **interface)?;
+                        match core.arm_reset_catch_set(&mut **interface) {
+                            // A core without an AP, for example one that is not powered or
+                            // booted yet, cannot catch the reset. Attach reports it disabled.
+                            Err(Error::Arm(ArmError::ApDoesNotExist(_))) => {}
+                            result => result?,
+                        }
                     }
                 }
 
@@ -357,9 +362,12 @@ impl Session {
                     if !session.cores[core_id].is_arm_core() {
                         continue;
                     }
-                    let mut core = session
-                        .core(core_id)
-                        .inspect_err(|e| tracing::error!("Unable to get core {core_id}: {e}"))?;
+                    let mut core = match session.core(core_id) {
+                        Err(Error::CoreDisabled(_)) => continue,
+                        result => result.inspect_err(|e| {
+                            tracing::error!("Unable to get core {core_id}: {e}")
+                        })?,
+                    };
 
                     core.wait_for_core_halted(Duration::from_millis(100))
                         .inspect_err(|e| {
