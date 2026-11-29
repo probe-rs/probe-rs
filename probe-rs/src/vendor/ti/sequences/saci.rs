@@ -8,7 +8,7 @@ use bitfield::bitfield;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::architecture::arm::DapAccess;
+use crate::architecture::arm::{ArmDebugInterface, DapAccess};
 use crate::architecture::arm::{ArmError, FullyQualifiedApAddress};
 
 // ---- Access port selection --------------------------------------------------
@@ -422,7 +422,8 @@ pub fn erase_command(
     let words = [make_header(command, parameters), cmd::FLASH_KEY];
     send_words(interface, &words, Duration::from_millis(200))?;
 
-    let response = read_response(interface, Duration::from_secs(30))?;
+    // An erase answers within about 25 ms.
+    let response = read_response(interface, Duration::from_secs(5))?;
     // The retained sector masks follow.
     for _ in 0..response >> 24 {
         let mask = read_response(interface, Duration::from_millis(100))?;
@@ -433,28 +434,47 @@ pub fn erase_command(
 
 /// Erases the chip as the SACI download path does, keeping the sectors that the CCFG retains
 /// when possible.
-pub fn erase_chip(interface: &mut dyn DapAccess) -> Result<SaciResult, ArmError> {
+pub fn erase_chip(interface: &mut dyn ArmDebugInterface) -> Result<SaciResult, ArmError> {
     // Retaining sectors needs a valid CCFG. With an invalid one, the ROM doesn't refuse the
     // option: it erases the sectors too.
     if ccfg_is_valid(interface)? {
         tracing::info!(
             "CC23xx/CC27xx: erasing the chip, keeping the sectors that the CCFG retains"
         );
-        erase_command(interface, cmd::FLASH_ERASE_CHIP, RETAIN_SECTORS)
-    } else if ccfg_is_blank(interface)? {
-        // Erasing the application never erases the HSM firmware. Parts without an HSM don't
-        // have the command.
-        tracing::info!("CC23xx/CC27xx: no CCFG, erasing the application sectors");
-        match erase_command(interface, cmd::FLASH_ERASE_MAIN_APP, 0)? {
-            SaciResult::InvalidCmdId => {
-                tracing::info!("CC23xx/CC27xx: no FLASH_ERASE_MAIN_APP, erasing the chip");
-                erase_command(interface, cmd::FLASH_ERASE_CHIP, 0)
+        match erase_command(interface, cmd::FLASH_ERASE_CHIP, RETAIN_SECTORS) {
+            // The CC23x0 ROM never answers when CCFG chipEraseRetain.mainSectors32_255 has a bit
+            // clear that the flash does not have (31:28 on CC23x0R5, 31:12 on CC23x0R2). It finds
+            // this before it erases anything.
+            Err(ArmError::Timeout) => {
+                tracing::warn!(
+                    "CC23xx/CC27xx: no answer to the chip erase with retain (on CC23x0, CCFG \
+                     chipEraseRetain.mainSectors32_255 has reserved bits clear), erasing the \
+                     application sectors"
+                );
+                reset_device(interface);
+                interface.reinitialize()?;
+                erase_main_app(interface)
             }
-            result => Ok(result),
+            result => result,
         }
+    } else if ccfg_is_blank(interface)? {
+        tracing::info!("CC23xx/CC27xx: no CCFG, erasing the application sectors");
+        erase_main_app(interface)
     } else {
         tracing::warn!("CC23xx/CC27xx: invalid CCFG, erasing the retained sectors too");
         erase_command(interface, cmd::FLASH_ERASE_CHIP, 0)
+    }
+}
+
+/// Erases the application sectors, which never erases the HSM firmware. Parts without an HSM don't
+/// have the command: erases the chip there.
+fn erase_main_app(interface: &mut dyn DapAccess) -> Result<SaciResult, ArmError> {
+    match erase_command(interface, cmd::FLASH_ERASE_MAIN_APP, 0)? {
+        SaciResult::InvalidCmdId => {
+            tracing::info!("CC23xx/CC27xx: no FLASH_ERASE_MAIN_APP, erasing the chip");
+            erase_command(interface, cmd::FLASH_ERASE_CHIP, 0)
+        }
+        result => Ok(result),
     }
 }
 
