@@ -413,28 +413,42 @@ const SKIP_USER_RECORD: u32 = 1 << 1;
 /// FLASH_VERIFY_CCFG_SECTOR: check that the sector is blank.
 const BLANK_CHECK: u32 = 1 << 15;
 
+/// The answer to a SACI erase command.
+#[derive(Debug)]
+pub struct Erased {
+    /// The result code.
+    pub result: SaciResult,
+    /// The chipEraseRetain masks of the sectors that the erase kept.
+    pub retained: Vec<u32>,
+}
+
 /// Sends a SACI erase command and returns its result.
 pub fn erase_command(
     interface: &mut dyn DapAccess,
     command: u32,
     parameters: u32,
-) -> Result<SaciResult, ArmError> {
+) -> Result<Erased, ArmError> {
     let words = [make_header(command, parameters), cmd::FLASH_KEY];
     send_words(interface, &words, Duration::from_millis(200))?;
 
     // An erase answers within about 25 ms.
     let response = read_response(interface, Duration::from_secs(5))?;
     // The retained sector masks follow.
+    let mut retained = Vec::new();
     for _ in 0..response >> 24 {
         let mask = read_response(interface, Duration::from_millis(100))?;
         tracing::debug!("CC23xx/CC27xx: retained sectors {mask:#010x}");
+        retained.push(mask);
     }
-    Ok(SaciResult::from(((response >> 16) & 0xFF) as u8))
+    Ok(Erased {
+        result: SaciResult::from(((response >> 16) & 0xFF) as u8),
+        retained,
+    })
 }
 
 /// Erases the chip as the SACI download path does, keeping the sectors that the CCFG retains
 /// when possible.
-pub fn erase_chip(interface: &mut dyn ArmDebugInterface) -> Result<SaciResult, ArmError> {
+pub fn erase_chip(interface: &mut dyn ArmDebugInterface) -> Result<Erased, ArmError> {
     // Retaining sectors needs a valid CCFG. With an invalid one, the ROM doesn't refuse the
     // option: it erases the sectors too.
     if ccfg_is_valid(interface)? {
@@ -468,13 +482,16 @@ pub fn erase_chip(interface: &mut dyn ArmDebugInterface) -> Result<SaciResult, A
 
 /// Erases the application sectors, which never erases the HSM firmware. Parts without an HSM don't
 /// have the command: erases the chip there.
-fn erase_main_app(interface: &mut dyn DapAccess) -> Result<SaciResult, ArmError> {
+fn erase_main_app(interface: &mut dyn DapAccess) -> Result<Erased, ArmError> {
     match erase_command(interface, cmd::FLASH_ERASE_MAIN_APP, 0)? {
-        SaciResult::InvalidCmdId => {
+        Erased {
+            result: SaciResult::InvalidCmdId,
+            ..
+        } => {
             tracing::info!("CC23xx/CC27xx: no FLASH_ERASE_MAIN_APP, erasing the chip");
             erase_command(interface, cmd::FLASH_ERASE_CHIP, 0)
         }
-        result => Ok(result),
+        erased => Ok(erased),
     }
 }
 
