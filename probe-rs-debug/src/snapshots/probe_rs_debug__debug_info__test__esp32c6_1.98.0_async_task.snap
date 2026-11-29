@@ -152,7 +152,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 481460
+        U32: 483712
     - core_register:
         id: 4110
         roles:
@@ -530,7 +530,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 13
       value:
-        U32: 481460
+        U32: 483712
     - core_register:
         id: 4110
         roles:
@@ -1185,7 +1185,7 @@ expression: stack_frames
                         Named: ticks
                       type_name:
                         Base: u64
-                      value: "481421"
+                      value: "483674"
                 - name:
                     Named: yielded_once
                   type_name:
@@ -1624,7 +1624,7 @@ expression: stack_frames
                             Named: ticks
                           type_name:
                             Base: u64
-                          value: "481421"
+                          value: "483674"
                     - name:
                         Named: yielded_once
                       type_name:
@@ -2074,7 +2074,7 @@ expression: stack_frames
                                 Named: ticks
                               type_name:
                                 Base: u64
-                              value: "481421"
+                              value: "483674"
                         - name:
                             Named: yielded_once
                           type_name:
@@ -5143,7 +5143,7 @@ expression: stack_frames
                                     Named: ticks
                                   type_name:
                                     Base: u64
-                                  value: "481421"
+                                  value: "483674"
                             - name:
                                 Named: yielded_once
                               type_name:
@@ -5626,7 +5626,7 @@ expression: stack_frames
                                         Named: ticks
                                       type_name:
                                         Base: u64
-                                      value: "481421"
+                                      value: "483674"
                                 - name:
                                     Named: yielded_once
                                   type_name:
@@ -7429,7 +7429,7 @@ expression: stack_frames
                                             Named: ticks
                                           type_name:
                                             Base: u64
-                                          value: "481421"
+                                          value: "483674"
                                     - name:
                                         Named: yielded_once
                                       type_name:
@@ -9245,7 +9245,7 @@ expression: stack_frames
                                                 Named: ticks
                                               type_name:
                                                 Base: u64
-                                              value: "481421"
+                                              value: "483674"
                                         - name:
                                             Named: yielded_once
                                           type_name:
@@ -11263,13 +11263,13 @@ expression: stack_frames
                               item_type_name:
                                 Base: usize
                               count: 6
-                          value: "[usize; 6] = [481421, 0, 0, 1082137648, 0, 0]"
+                          value: "[usize; 6] = [483674, 0, 0, 1082137648, 0, 0]"
                           children:
                             - name:
                                 Indexed: 0
                               type_name:
                                 Base: usize
-                              value: "481421"
+                              value: "483674"
                             - name:
                                 Indexed: 1
                               type_name:
@@ -11766,13 +11766,13 @@ expression: stack_frames
                           item_type_name:
                             Base: usize
                           count: 6
-                      value: "[usize; 6] = [481421, 0, 0, 1082137648, 0, 0]"
+                      value: "[usize; 6] = [483674, 0, 0, 1082137648, 0, 0]"
                       children:
                         - name:
                             Indexed: 0
                           type_name:
                             Base: usize
-                          value: "481421"
+                          value: "483674"
                         - name:
                             Indexed: 1
                           type_name:
@@ -12135,7 +12135,7 @@ expression: stack_frames
                                                                     Named: ticks
                                                                   type_name:
                                                                     Base: u64
-                                                                  value: "481421"
+                                                                  value: "483674"
                                                             - name:
                                                                 Named: yielded_once
                                                               type_name:
@@ -13636,7 +13636,7 @@ expression: stack_frames
                                                         Named: ticks
                                                       type_name:
                                                         Base: u64
-                                                      value: "481421"
+                                                      value: "483674"
                                                 - name:
                                                     Named: yielded_once
                                                   type_name:
@@ -20734,7 +20734,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "120"
+                          value: "0"
                     - name:
                         Indexed: 21
                       type_name:
@@ -20750,7 +20750,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "217"
+                          value: "0"
                     - name:
                         Indexed: 22
                       type_name:
@@ -20766,7 +20766,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "134"
+                          value: "0"
                     - name:
                         Indexed: 23
                       type_name:
@@ -20782,7 +20782,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "64"
+                          value: "0"
                     - name:
                         Indexed: 24
                       type_name:
@@ -20798,7 +20798,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "1"
+                          value: "0"
                     - name:
                         Indexed: 25
                       type_name:
@@ -21054,7 +21054,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "1"
+                          value: "0"
                     - name:
                         Indexed: 41
                       type_name:
@@ -21182,7 +21182,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "38"
+                          value: "0"
                     - name:
                         Indexed: 49
                       type_name:
@@ -21600,7 +21600,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "120"
+                          value: "0"
                     - name:
                         Indexed: 21
                       type_name:
@@ -21616,7 +21616,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "217"
+                          value: "0"
                     - name:
                         Indexed: 22
                       type_name:
@@ -21632,7 +21632,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "134"
+                          value: "0"
                     - name:
                         Indexed: 23
                       type_name:
@@ -21648,7 +21648,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "64"
+                          value: "0"
                     - name:
                         Indexed: 24
                       type_name:
@@ -21664,7 +21664,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "1"
+                          value: "0"
                     - name:
                         Indexed: 25
                       type_name:
@@ -21920,7 +21920,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "1"
+                          value: "0"
                     - name:
                         Indexed: 41
                       type_name:
@@ -22048,7 +22048,7 @@ expression: stack_frames
                             Named: value
                           type_name:
                             Base: u8
-                          value: "38"
+                          value: "0"
                     - name:
                         Indexed: 49
                       type_name:

@@ -902,14 +902,8 @@ expression: stack_frames
                   children:
                     - name:
                         Named: "*__0"
-                      type_name:
-                        Enum:
-                          ident: c_void
-                          namespace:
-                            - core
-                            - ffi
-                          args: []
-                      value: "c_void::__variant1"
+                      type_name: Unknown
+                      value: "<unknown value>"
             - name:
                 Indexed: 1
               type_name:
@@ -946,14 +940,8 @@ expression: stack_frames
                   children:
                     - name:
                         Named: "*__0"
-                      type_name:
-                        Enum:
-                          ident: c_void
-                          namespace:
-                            - core
-                            - ffi
-                          args: []
-                      value: "c_void::__variant1"
+                      type_name: Unknown
+                      value: "<unknown value>"
         - name:
             Named: number
           type_name:

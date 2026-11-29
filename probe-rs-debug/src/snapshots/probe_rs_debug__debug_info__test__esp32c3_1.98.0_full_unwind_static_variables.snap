@@ -940,7 +940,7 @@ Child Variables:
                         args:
                           - Type:
                               Base: "!"
-                  value: "*raw fn() -> ! @ 0x00000000"
+                  value: "*raw fn() -> !"
                 - name:
                     Named: __1
                   type_name:
@@ -957,12 +957,12 @@ Child Variables:
                       type_name:
                         Pointer:
                           Base: u8
-                      value: "*raw u8 @ 0x00000000"
+                      value: "*raw u8"
                     - name:
                         Named: length
                       type_name:
                         Base: usize
-                      value: "0"
+                      value: "< The coredump does not include the memory for address 0x14 of size 0x4 >"
             - name:
                 Named: __FULL_UNWIND_SYM
               type_name:
@@ -1001,7 +1001,7 @@ Child Variables:
                         args:
                           - Type:
                               Base: "!"
-                  value: "*raw fn() -> ! @ 0x00000000"
+                  value: "*raw fn() -> !"
                 - name:
                     Named: __1
                   type_name:
@@ -1018,12 +1018,12 @@ Child Variables:
                       type_name:
                         Pointer:
                           Base: u8
-                      value: "*raw u8 @ 0x00000000"
+                      value: "*raw u8"
                     - name:
                         Named: length
                       type_name:
                         Base: usize
-                      value: "0"
+                      value: "< The coredump does not include the memory for address 0x20 of size 0x4 >"
             - name:
                 Named: __INTERRUPT_IN_CALL_CHAIN_SYM
               type_name:
@@ -1062,7 +1062,7 @@ Child Variables:
                         args:
                           - Type:
                               Base: "!"
-                  value: "*raw fn() -> ! @ 0x00000000"
+                  value: "*raw fn() -> !"
                 - name:
                     Named: __1
                   type_name:
@@ -1079,12 +1079,12 @@ Child Variables:
                       type_name:
                         Pointer:
                           Base: u8
-                      value: "*raw u8 @ 0x00000000"
+                      value: "*raw u8"
                     - name:
                         Named: length
                       type_name:
                         Base: usize
-                      value: "0"
+                      value: "< The coredump does not include the memory for address 0x2c of size 0x4 >"
             - name:
                 Named: __PANIC_IN_CALL_CHAIN_SYM
               type_name:
@@ -1123,7 +1123,7 @@ Child Variables:
                         args:
                           - Type:
                               Base: "!"
-                  value: "*raw fn() -> ! @ 0x00000000"
+                  value: "*raw fn() -> !"
                 - name:
                     Named: __1
                   type_name:
@@ -1140,12 +1140,12 @@ Child Variables:
                       type_name:
                         Pointer:
                           Base: u8
-                      value: "*raw u8 @ 0x00000000"
+                      value: "*raw u8"
                     - name:
                         Named: length
                       type_name:
                         Base: usize
-                      value: "0"
+                      value: "< The coredump does not include the memory for address 0x38 of size 0x4 >"
             - name:
                 Named: __SEMIHOSTING_EXIT_SYM
               type_name:
@@ -1184,7 +1184,7 @@ Child Variables:
                         args:
                           - Type:
                               Base: "!"
-                  value: "*raw fn() -> ! @ 0x00000000"
+                  value: "*raw fn() -> !"
                 - name:
                     Named: __1
                   type_name:
@@ -1201,12 +1201,12 @@ Child Variables:
                       type_name:
                         Pointer:
                           Base: u8
-                      value: "*raw u8 @ 0x00000000"
+                      value: "*raw u8"
                     - name:
                         Named: length
                       type_name:
                         Base: usize
-                      value: "0"
+                      value: "< The coredump does not include the memory for address 0x44 of size 0x4 >"
             - name:
                 Named: __SEMIHOSTING_EXIT_EXTENDED_SYM
               type_name:
@@ -1245,7 +1245,7 @@ Child Variables:
                         args:
                           - Type:
                               Base: "!"
-                  value: "*raw fn() -> ! @ 0x00000000"
+                  value: "*raw fn() -> !"
                 - name:
                     Named: __1
                   type_name:
@@ -1262,12 +1262,12 @@ Child Variables:
                       type_name:
                         Pointer:
                           Base: u8
-                      value: "*raw u8 @ 0x00000000"
+                      value: "*raw u8"
                     - name:
                         Named: length
                       type_name:
                         Base: usize
-                      value: "0"
+                      value: "< The coredump does not include the memory for address 0x50 of size 0x4 >"
         - name:
             Namespace: waiting_task
           type_name: Namespace
@@ -8693,7 +8693,7 @@ Child Variables:
                 Named: EMBEDDED_TEST_VERSION
               type_name:
                 Base: usize
-              value: "0"
+              value: "< The coredump does not include the memory for address 0x54 of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\embedded-test-0.7.3\\src\\export.rs"
                 line: 101
@@ -11925,7 +11925,7 @@ Child Variables:
                   namespace:
                     - portable_atomic
                   args: []
-              value: AtomicU32 = 6560666
+              value: AtomicU32 = 6570598
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\clock\\mod.rs"
                 line: 500
@@ -13246,7 +13246,7 @@ Child Variables:
               item_type_name:
                 Base: u8
               count: 7
-          value: "[u8; 7] = [0, 0, 0, 0, 0, 0, 0]"
+          value: "[u8; 7] = [< The coredump does not include the memory for address 0x4 of size 0x4 >, < The coredump does not include the memory for address 0x8 of size 0x4 >, < The coredump does not include the memory for address 0x8 of size 0x4 >, < The coredump does not include the memory for address 0x8 of size 0x4 >, < The coredump does not include the memory for address 0x8 of size 0x4 >, < The coredump does not include the memory for address 0xc of size 0x4 >, < The coredump does not include the memory for address 0xc of size 0x4 >]"
           source_location:
             path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
             line: 349
@@ -13257,7 +13257,7 @@ Child Variables:
                 Indexed: 0
               type_name:
                 Base: u8
-              value: "0"
+              value: "< The coredump does not include the memory for address 0x4 of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
                 line: 349
@@ -13267,7 +13267,7 @@ Child Variables:
                 Indexed: 1
               type_name:
                 Base: u8
-              value: "0"
+              value: "< The coredump does not include the memory for address 0x8 of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
                 line: 349
@@ -13277,7 +13277,7 @@ Child Variables:
                 Indexed: 2
               type_name:
                 Base: u8
-              value: "0"
+              value: "< The coredump does not include the memory for address 0x8 of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
                 line: 349
@@ -13287,7 +13287,7 @@ Child Variables:
                 Indexed: 3
               type_name:
                 Base: u8
-              value: "0"
+              value: "< The coredump does not include the memory for address 0x8 of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
                 line: 349
@@ -13297,7 +13297,7 @@ Child Variables:
                 Indexed: 4
               type_name:
                 Base: u8
-              value: "0"
+              value: "< The coredump does not include the memory for address 0x8 of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
                 line: 349
@@ -13307,7 +13307,7 @@ Child Variables:
                 Indexed: 5
               type_name:
                 Base: u8
-              value: "0"
+              value: "< The coredump does not include the memory for address 0xc of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
                 line: 349
@@ -13317,7 +13317,7 @@ Child Variables:
                 Indexed: 6
               type_name:
                 Base: u8
-              value: "0"
+              value: "< The coredump does not include the memory for address 0xc of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
                 line: 349
@@ -13330,7 +13330,7 @@ Child Variables:
               item_type_name:
                 Base: u8
               count: 1
-          value: "[u8; 1] = [0]"
+          value: "[u8; 1] = [< The coredump does not include the memory for address 0xc of size 0x4 >]"
           source_location:
             path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
             line: 349
@@ -13341,7 +13341,7 @@ Child Variables:
                 Indexed: 0
               type_name:
                 Base: u8
-              value: "0"
+              value: "< The coredump does not include the memory for address 0xc of size 0x4 >"
               source_location:
                 path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\esp-hal-1.2.3\\src\\macros.rs"
                 line: 349
@@ -21638,7 +21638,13 @@ Child Variables:
                                                           args:
                                                             - Type:
                                                                 Base: bool
-                                                      value: Cell<bool> = false
+                                                      value: Cell<bool> @ 0x0000000C
+                                                      children:
+                                                        - name:
+                                                            Named: value
+                                                          type_name:
+                                                            Base: bool
+                                                          value: "< The coredump does not include the memory for address 0xc of size 0x4 >"
                                         - name:
                                             Named: data
                                           type_name:
@@ -21718,10 +21724,10 @@ Child Variables:
                                                   value: Option<Waker> @ 0x00000010
                                                   children:
                                                     - name:
-                                                        Named: None
+                                                        Named: Some
                                                       type_name:
                                                         Struct:
-                                                          ident: None
+                                                          ident: Some
                                                           namespace:
                                                             - core
                                                             - option
@@ -21734,7 +21740,60 @@ Child Variables:
                                                                     - task
                                                                     - wake
                                                                   args: []
-                                                      value: None<Waker>
+                                                      value: Some<Waker> @ 0x00000010
+                                                      children:
+                                                        - name:
+                                                            Named: __0
+                                                          type_name:
+                                                            Struct:
+                                                              ident: Waker
+                                                              namespace:
+                                                                - core
+                                                                - task
+                                                                - wake
+                                                              args: []
+                                                          value: Waker @ 0x00000010
+                                                          children:
+                                                            - name:
+                                                                Named: waker
+                                                              type_name:
+                                                                Struct:
+                                                                  ident: RawWaker
+                                                                  namespace:
+                                                                    - core
+                                                                    - task
+                                                                    - wake
+                                                                  args: []
+                                                              value: RawWaker @ 0x00000010
+                                                              children:
+                                                                - name:
+                                                                    Named: data
+                                                                  type_name:
+                                                                    Pointer:
+                                                                      Struct:
+                                                                        ident: "*const"
+                                                                        namespace: []
+                                                                        args:
+                                                                          - Type:
+                                                                              Base: ()
+                                                                  value: "*const ()"
+                                                                - name:
+                                                                    Named: vtable
+                                                                  type_name:
+                                                                    Pointer:
+                                                                      Struct:
+                                                                        ident: "&"
+                                                                        namespace: []
+                                                                        args:
+                                                                          - Type:
+                                                                              Struct:
+                                                                                ident: RawWakerVTable
+                                                                                namespace:
+                                                                                  - core
+                                                                                  - task
+                                                                                  - wake
+                                                                                args: []
+                                                                  value: "&RawWakerVTable"
         - name:
             Namespace: rmt
           type_name: Namespace
@@ -21891,7 +21950,13 @@ Child Variables:
                                               args:
                                                 - Type:
                                                     Base: bool
-                                          value: Cell<bool> = false
+                                          value: Cell<bool> @ 0x00000004
+                                          children:
+                                            - name:
+                                                Named: value
+                                              type_name:
+                                                Base: bool
+                                              value: "< The coredump does not include the memory for address 0x4 of size 0x4 >"
                             - name:
                                 Named: data
                               type_name:
@@ -21971,10 +22036,10 @@ Child Variables:
                                       value: Option<Waker> @ 0x00000008
                                       children:
                                         - name:
-                                            Named: None
+                                            Named: Some
                                           type_name:
                                             Struct:
-                                              ident: None
+                                              ident: Some
                                               namespace:
                                                 - core
                                                 - option
@@ -21987,7 +22052,60 @@ Child Variables:
                                                         - task
                                                         - wake
                                                       args: []
-                                          value: None<Waker>
+                                          value: Some<Waker> @ 0x00000008
+                                          children:
+                                            - name:
+                                                Named: __0
+                                              type_name:
+                                                Struct:
+                                                  ident: Waker
+                                                  namespace:
+                                                    - core
+                                                    - task
+                                                    - wake
+                                                  args: []
+                                              value: Waker @ 0x00000008
+                                              children:
+                                                - name:
+                                                    Named: waker
+                                                  type_name:
+                                                    Struct:
+                                                      ident: RawWaker
+                                                      namespace:
+                                                        - core
+                                                        - task
+                                                        - wake
+                                                      args: []
+                                                  value: RawWaker @ 0x00000008
+                                                  children:
+                                                    - name:
+                                                        Named: data
+                                                      type_name:
+                                                        Pointer:
+                                                          Struct:
+                                                            ident: "*const"
+                                                            namespace: []
+                                                            args:
+                                                              - Type:
+                                                                  Base: ()
+                                                      value: "*const ()"
+                                                    - name:
+                                                        Named: vtable
+                                                      type_name:
+                                                        Pointer:
+                                                          Struct:
+                                                            ident: "&"
+                                                            namespace: []
+                                                            args:
+                                                              - Type:
+                                                                  Struct:
+                                                                    ident: RawWakerVTable
+                                                                    namespace:
+                                                                      - core
+                                                                      - task
+                                                                      - wake
+                                                                    args: []
+                                                      value: "&RawWakerVTable"
                 - name:
                     Indexed: 1
                   type_name:
@@ -22120,7 +22238,13 @@ Child Variables:
                                               args:
                                                 - Type:
                                                     Base: bool
-                                          value: Cell<bool> = false
+                                          value: Cell<bool> @ 0x00000010
+                                          children:
+                                            - name:
+                                                Named: value
+                                              type_name:
+                                                Base: bool
+                                              value: "< The coredump does not include the memory for address 0x10 of size 0x4 >"
                             - name:
                                 Named: data
                               type_name:
@@ -22200,10 +22324,10 @@ Child Variables:
                                       value: Option<Waker> @ 0x00000014
                                       children:
                                         - name:
-                                            Named: None
+                                            Named: Some
                                           type_name:
                                             Struct:
-                                              ident: None
+                                              ident: Some
                                               namespace:
                                                 - core
                                                 - option
@@ -22216,7 +22340,60 @@ Child Variables:
                                                         - task
                                                         - wake
                                                       args: []
-                                          value: None<Waker>
+                                          value: Some<Waker> @ 0x00000014
+                                          children:
+                                            - name:
+                                                Named: __0
+                                              type_name:
+                                                Struct:
+                                                  ident: Waker
+                                                  namespace:
+                                                    - core
+                                                    - task
+                                                    - wake
+                                                  args: []
+                                              value: Waker @ 0x00000014
+                                              children:
+                                                - name:
+                                                    Named: waker
+                                                  type_name:
+                                                    Struct:
+                                                      ident: RawWaker
+                                                      namespace:
+                                                        - core
+                                                        - task
+                                                        - wake
+                                                      args: []
+                                                  value: RawWaker @ 0x00000014
+                                                  children:
+                                                    - name:
+                                                        Named: data
+                                                      type_name:
+                                                        Pointer:
+                                                          Struct:
+                                                            ident: "*const"
+                                                            namespace: []
+                                                            args:
+                                                              - Type:
+                                                                  Base: ()
+                                                      value: "*const ()"
+                                                    - name:
+                                                        Named: vtable
+                                                      type_name:
+                                                        Pointer:
+                                                          Struct:
+                                                            ident: "&"
+                                                            namespace: []
+                                                            args:
+                                                              - Type:
+                                                                  Struct:
+                                                                    ident: RawWakerVTable
+                                                                    namespace:
+                                                                      - core
+                                                                      - task
+                                                                      - wake
+                                                                    args: []
+                                                      value: "&RawWakerVTable"
                 - name:
                     Indexed: 2
                   type_name:
@@ -22349,7 +22526,13 @@ Child Variables:
                                               args:
                                                 - Type:
                                                     Base: bool
-                                          value: Cell<bool> = false
+                                          value: Cell<bool> @ 0x0000001C
+                                          children:
+                                            - name:
+                                                Named: value
+                                              type_name:
+                                                Base: bool
+                                              value: "< The coredump does not include the memory for address 0x1c of size 0x4 >"
                             - name:
                                 Named: data
                               type_name:
@@ -22429,10 +22612,10 @@ Child Variables:
                                       value: Option<Waker> @ 0x00000020
                                       children:
                                         - name:
-                                            Named: None
+                                            Named: Some
                                           type_name:
                                             Struct:
-                                              ident: None
+                                              ident: Some
                                               namespace:
                                                 - core
                                                 - option
@@ -22445,7 +22628,60 @@ Child Variables:
                                                         - task
                                                         - wake
                                                       args: []
-                                          value: None<Waker>
+                                          value: Some<Waker> @ 0x00000020
+                                          children:
+                                            - name:
+                                                Named: __0
+                                              type_name:
+                                                Struct:
+                                                  ident: Waker
+                                                  namespace:
+                                                    - core
+                                                    - task
+                                                    - wake
+                                                  args: []
+                                              value: Waker @ 0x00000020
+                                              children:
+                                                - name:
+                                                    Named: waker
+                                                  type_name:
+                                                    Struct:
+                                                      ident: RawWaker
+                                                      namespace:
+                                                        - core
+                                                        - task
+                                                        - wake
+                                                      args: []
+                                                  value: RawWaker @ 0x00000020
+                                                  children:
+                                                    - name:
+                                                        Named: data
+                                                      type_name:
+                                                        Pointer:
+                                                          Struct:
+                                                            ident: "*const"
+                                                            namespace: []
+                                                            args:
+                                                              - Type:
+                                                                  Base: ()
+                                                      value: "*const ()"
+                                                    - name:
+                                                        Named: vtable
+                                                      type_name:
+                                                        Pointer:
+                                                          Struct:
+                                                            ident: "&"
+                                                            namespace: []
+                                                            args:
+                                                              - Type:
+                                                                  Struct:
+                                                                    ident: RawWakerVTable
+                                                                    namespace:
+                                                                      - core
+                                                                      - task
+                                                                      - wake
+                                                                    args: []
+                                                      value: "&RawWakerVTable"
                 - name:
                     Indexed: 3
                   type_name:
@@ -22578,7 +22814,13 @@ Child Variables:
                                               args:
                                                 - Type:
                                                     Base: bool
-                                          value: Cell<bool> = false
+                                          value: Cell<bool> @ 0x00000028
+                                          children:
+                                            - name:
+                                                Named: value
+                                              type_name:
+                                                Base: bool
+                                              value: "< The coredump does not include the memory for address 0x28 of size 0x4 >"
                             - name:
                                 Named: data
                               type_name:
@@ -22658,10 +22900,10 @@ Child Variables:
                                       value: Option<Waker> @ 0x0000002C
                                       children:
                                         - name:
-                                            Named: None
+                                            Named: Some
                                           type_name:
                                             Struct:
-                                              ident: None
+                                              ident: Some
                                               namespace:
                                                 - core
                                                 - option
@@ -22674,7 +22916,60 @@ Child Variables:
                                                         - task
                                                         - wake
                                                       args: []
-                                          value: None<Waker>
+                                          value: Some<Waker> @ 0x0000002C
+                                          children:
+                                            - name:
+                                                Named: __0
+                                              type_name:
+                                                Struct:
+                                                  ident: Waker
+                                                  namespace:
+                                                    - core
+                                                    - task
+                                                    - wake
+                                                  args: []
+                                              value: Waker @ 0x0000002C
+                                              children:
+                                                - name:
+                                                    Named: waker
+                                                  type_name:
+                                                    Struct:
+                                                      ident: RawWaker
+                                                      namespace:
+                                                        - core
+                                                        - task
+                                                        - wake
+                                                      args: []
+                                                  value: RawWaker @ 0x0000002C
+                                                  children:
+                                                    - name:
+                                                        Named: data
+                                                      type_name:
+                                                        Pointer:
+                                                          Struct:
+                                                            ident: "*const"
+                                                            namespace: []
+                                                            args:
+                                                              - Type:
+                                                                  Base: ()
+                                                      value: "*const ()"
+                                                    - name:
+                                                        Named: vtable
+                                                      type_name:
+                                                        Pointer:
+                                                          Struct:
+                                                            ident: "&"
+                                                            namespace: []
+                                                            args:
+                                                              - Type:
+                                                                  Struct:
+                                                                    ident: RawWakerVTable
+                                                                    namespace:
+                                                                      - core
+                                                                      - task
+                                                                      - wake
+                                                                    args: []
+                                                      value: "&RawWakerVTable"
             - name:
                 Named: RMT_LOCK
               type_name: Unknown

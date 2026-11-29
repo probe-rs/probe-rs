@@ -18,6 +18,7 @@ variants:
     cores:
     - lp
     access:
+      read: false
       boot: true
   - !Ram
     range:
