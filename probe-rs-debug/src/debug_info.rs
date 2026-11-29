@@ -64,10 +64,9 @@ impl SymbolMapEntry for SymbolEntry {
 
 /// The symbols of `object` that can name a function.
 ///
-/// This picks symbols like [`Object::symbol_map`] does, but leaves out the symbols that only
-/// mark a place in the code: assembler local labels (`.Lpcrel_hi2` in RISC-V startup code) and
-/// ELF mapping symbols (`$x`, `$d`). Such a symbol must not hide a function at the same address,
-/// nor cut the size of an unsized function before it.
+/// This picks symbols like [`Object::symbol_map`] does, but leaves out assembler labels
+/// (`.Lpcrel_hi2`, `.HandleException`) and ELF mapping symbols (`$x`, `$d`). Such a symbol must
+/// not hide a function at the same address, nor cut the size of an unsized function before it.
 fn symbol_map(object: &object::File<'_>) -> SymbolMap<SymbolEntry> {
     let mut candidates: Vec<Candidate<'_>> = object
         .symbol_table()
@@ -135,7 +134,7 @@ fn candidate<'data>(symbol: &impl ObjectSymbol<'data>) -> Option<Candidate<'data
 /// Whether `name` is not a name, or only marks a place in the code: an assembler label or an ELF
 /// mapping symbol.
 fn marks_a_place(name: &str) -> bool {
-    name.is_empty() || name.starts_with(".L") || name.starts_with('$')
+    name.is_empty() || name.starts_with(['.', '$'])
 }
 
 /// The symbols among `candidates`, sorted by address. An unsized symbol ends where the next
@@ -768,6 +767,18 @@ mod test {
         assert_eq!(
             debug_info.find_symbol(0x4201_00f8).as_deref(),
             Some("_abs_start")
+        );
+    }
+
+    #[test]
+    fn find_symbol_names_the_exception_stub_past_its_labels() {
+        let debug_info =
+            load_test_elf_as_debug_info("debug-unwind-tests/esp32s3_1.98.0/firmware.elf");
+
+        // Past `.HandleException`, where the stub calls the Rust handler.
+        assert_eq!(
+            debug_info.find_symbol(0x4037_ae70).as_deref(),
+            Some("__naked_user_exception")
         );
     }
 

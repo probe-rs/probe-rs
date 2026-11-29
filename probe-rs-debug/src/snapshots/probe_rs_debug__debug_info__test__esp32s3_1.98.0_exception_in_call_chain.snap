@@ -3043,7 +3043,7 @@ expression: stack_frames
             column: ~
             address: ~
   canonical_frame_address: 1070443744
-- function_name: ".HandleException"
+- function_name: __naked_user_exception
   source_location: ~
   registers:
     - core_register:
@@ -3217,7 +3217,7 @@ expression: stack_frames
   is_inlined: false
   local_variables: ~
   canonical_frame_address: ~
-- function_name: "<unknown function @ 0x40040020>"
+- function_name: "Exception <Cause: Illegal instruction>"
   source_location: ~
   registers:
     - core_register:
@@ -3229,7 +3229,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 0
       value:
-        U32: 1107374131
+        U32: 2181115937
     - core_register:
         id: 1
         roles:
@@ -3251,7 +3251,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 2
       value:
-        U32: 3
+        U32: 0
     - core_register:
         id: 3
         roles:
@@ -3262,7 +3262,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: 3
       value:
-        U32: 1057095936
+        U32: 1107413012
     - core_register:
         id: 4
         roles:
@@ -3272,7 +3272,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 4
-      value: ~
+      value:
+        U32: 1070443920
     - core_register:
         id: 5
         roles:
@@ -3282,7 +3283,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 5
-      value: ~
+      value:
+        U32: 4294967295
     - core_register:
         id: 6
         roles:
@@ -3291,7 +3293,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 6
-      value: ~
+      value:
+        U32: 1107430492
     - core_register:
         id: 7
         roles:
@@ -3301,7 +3304,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 7
-      value: ~
+      value:
+        U32: 16
     - core_register:
         id: 8
         roles:
@@ -3309,7 +3313,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 8
-      value: ~
+      value:
+        U32: 2181141604
     - core_register:
         id: 9
         roles:
@@ -3317,7 +3322,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070443856
     - core_register:
         id: 10
         roles:
@@ -3325,7 +3331,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 10
-      value: ~
+      value:
+        U32: 1077383176
     - core_register:
         id: 11
         roles:
@@ -3333,7 +3340,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 11
-      value: ~
+      value:
+        U32: 1
     - core_register:
         id: 12
         roles:
@@ -3341,7 +3349,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 12
-      value: ~
+      value:
+        U32: 1107430492
     - core_register:
         id: 13
         roles:
@@ -3349,7 +3358,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 13
-      value: ~
+      value:
+        U32: 16
     - core_register:
         id: 14
         roles:
@@ -3357,7 +3367,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 14
-      value: ~
+      value:
+        U32: 4294967264
     - core_register:
         id: 15
         roles:
@@ -3365,7 +3376,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 15
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 65280
         roles:
@@ -3375,7 +3387,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 1074004000
+        U32: 1107374131
     - core_register:
         id: 65281
         roles:
@@ -3384,9 +3396,10 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: ~
-      value: ~
+      value:
+        U32: 394288
   pc:
-    U32: 1074004000
+    U32: 1107374131
   frame_base: ~
   is_inlined: false
   local_variables: ~
@@ -3398,6 +3411,202 @@ expression: stack_frames
     column:
       Column: 9
     address: 1107374128
+  registers:
+    - core_register:
+        id: 0
+        roles:
+          - Core: a0
+          - ReturnAddress
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 0
+      value:
+        U32: 2181115937
+    - core_register:
+        id: 1
+        roles:
+          - Core: sp
+          - Core: a1
+          - StackPointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 1
+      value:
+        U32: 1070444000
+    - core_register:
+        id: 2
+        roles:
+          - Core: a2
+          - Argument: a2
+          - Return: a2
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 2
+      value:
+        U32: 0
+    - core_register:
+        id: 3
+        roles:
+          - Core: a3
+          - Argument: a3
+          - Return: a3
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 3
+      value:
+        U32: 1107413012
+    - core_register:
+        id: 4
+        roles:
+          - Core: a4
+          - Argument: a4
+          - Return: a4
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4
+      value:
+        U32: 1070443920
+    - core_register:
+        id: 5
+        roles:
+          - Core: a5
+          - Argument: a5
+          - Return: a5
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 5
+      value:
+        U32: 4294967295
+    - core_register:
+        id: 6
+        roles:
+          - Core: a6
+          - Argument: a6
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 6
+      value:
+        U32: 1107430492
+    - core_register:
+        id: 7
+        roles:
+          - Core: fp
+          - Core: a7
+          - FramePointer
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 7
+      value:
+        U32: 16
+    - core_register:
+        id: 8
+        roles:
+          - Core: a8
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 8
+      value:
+        U32: 2181141604
+    - core_register:
+        id: 9
+        roles:
+          - Core: a9
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 9
+      value:
+        U32: 1070443856
+    - core_register:
+        id: 10
+        roles:
+          - Core: a10
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 10
+      value:
+        U32: 1077383176
+    - core_register:
+        id: 11
+        roles:
+          - Core: a11
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 11
+      value:
+        U32: 1
+    - core_register:
+        id: 12
+        roles:
+          - Core: a12
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 12
+      value:
+        U32: 1107430492
+    - core_register:
+        id: 13
+        roles:
+          - Core: a13
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 13
+      value:
+        U32: 16
+    - core_register:
+        id: 14
+        roles:
+          - Core: a14
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 14
+      value:
+        U32: 4294967264
+    - core_register:
+        id: 15
+        roles:
+          - Core: a15
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 15
+      value:
+        U32: 0
+    - core_register:
+        id: 65280
+        roles:
+          - Core: pc
+          - ProgramCounter
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 1107374131
+    - core_register:
+        id: 65281
+        roles:
+          - Core: ps
+          - ProcessorStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 394288
+  pc:
+    U32: 1107374131
+  frame_base: 1070444000
+  is_inlined: false
+  local_variables:
+    Child Variables:
+      name: LocalScopeRoot
+      type_name: Unknown
+      value: "<unknown>"
+  canonical_frame_address: 1070444032
+- function_name: exception_level_a
+  source_location:
+    path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-common\\common.rs"
+    line: 206
+    column:
+      Column: 5
+    address: 1107374104
   registers:
     - core_register:
         id: 0
@@ -3451,7 +3660,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 4
-      value: ~
+      value:
+        U32: 3
     - core_register:
         id: 5
         roles:
@@ -3461,7 +3671,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 5
-      value: ~
+      value:
+        U32: 3
     - core_register:
         id: 6
         roles:
@@ -3470,7 +3681,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 6
-      value: ~
+      value:
+        U32: 4294967295
     - core_register:
         id: 7
         roles:
@@ -3480,7 +3692,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 7
-      value: ~
+      value:
+        U32: 1070443968
     - core_register:
         id: 8
         roles:
@@ -3554,7 +3767,7 @@ expression: stack_frames
           UnsignedInteger: 32
       dwarf_id: ~
       value:
-        U32: 1107374128
+        U32: 1107374110
     - core_register:
         id: 65281
         roles:
@@ -3565,7 +3778,7 @@ expression: stack_frames
       dwarf_id: ~
       value: ~
   pc:
-    U32: 1107374128
+    U32: 1107374110
   frame_base: 1070444032
   is_inlined: false
   local_variables:
@@ -3573,7 +3786,7 @@ expression: stack_frames
       name: LocalScopeRoot
       type_name: Unknown
       value: "<unknown>"
-  canonical_frame_address: 1070444032
+  canonical_frame_address: 1070444064
 - function_name: exception_in_call_chain
   source_location:
     path: "C:\\_Hobby\\probe-rs\\probe-rs-debug\\tests\\debug-unwind-tests\\firmware\\esp-hal-1.2\\tests\\cases.rs"
