@@ -528,9 +528,9 @@ mod test {
         }
     }
 
-    /// Past the entry of `__naked_user_exception` in `async_esp32s3.elf`, where the stub has
+    /// Past the entry of `__naked_user_exception` in the ESP32-S3 firmware, where the stub has
     /// called the Rust handler.
-    const STUB_PC: u32 = 0x4037_ae20;
+    const STUB_PC: u32 = 0x4037_ae3c;
     const CONTEXT_FRAME: u32 = 0x3fca_0000;
     const INTERRUPTED_PC: u32 = 0x4200_1234;
     /// `XT_STK_FRMSZ` at the time of writing. The recovery must not depend on the value.
@@ -564,7 +564,7 @@ mod test {
 
     fn debug_info() -> DebugInfo {
         let elf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/debug-unwind-tests/async_esp32s3.elf");
+            .join("tests/debug-unwind-tests/esp32s3_1.98.0/firmware.elf");
         DebugInfo::from_file(elf).unwrap()
     }
 

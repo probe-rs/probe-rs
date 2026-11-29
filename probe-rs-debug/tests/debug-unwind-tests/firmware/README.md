@@ -1,8 +1,8 @@
 # Unwind test firmware
 
-Each folder here is one firmware for one device and one compiler version. Its embedded-test cases
-each halt the core in a state that the unwinder must handle. The captured fixtures are in
-`../<folder>_<toolchain>/`: `firmware.elf`, and one `<case>.coredump` for each case.
+Each firmware here is for one device and one compiler version. Its embedded-test cases each halt
+the core in a state that the unwinder must handle. The captured fixtures are in
+`../<device>_<toolchain>/`: `firmware.elf`, and one `<case>.coredump` for each case.
 `firmware_unwind` in `probe-rs-debug/src/debug_info.rs` checks them against snapshots.
 
 | Folder | Device | Toolchain | Build | `--chip` |
@@ -10,10 +10,21 @@ each halt the core in a state that the unwinder must handle. The captured fixtur
 | `stm32u545` | STM32U545 (Cortex-M33) | 1.96.0 | `cargo test --release --no-run` | `stm32u545retx` |
 | `nrf52833` | nRF52833 (Cortex-M4F, micro:bit v2) | nightly-2024-04-23 | `cargo test --no-run` | `nrf52833_xxAA` |
 | `rp2040` | RP2040 (Cortex-M0+, Raspberry Pi Pico) | nightly-2024-04-23 | `cargo test --no-run` | `rp2040` |
+| `esp-hal-1.2` | ESP32-C3 | 1.98.0 | `cargo test --no-run --features esp32c3 --target riscv32imc-unknown-none-elf` | `esp32c3` |
+| `esp-hal-1.2` | ESP32-C6 | 1.98.0 | `cargo test --no-run --features esp32c6 --target riscv32imac-unknown-none-elf` | `esp32c6` |
+| `esp-hal-1.2` | ESP32-S3 | esp 1.98.0 | `cargo +esp-1.98.0 test --no-run --features esp32s3 --target xtensa-esp32s3-none-elf` | `esp32s3` |
+| `esp-hal-1.0.0-beta.1` | ESP32-C3 | 1.86.0 | `cargo test --no-run --features esp32c3 --target riscv32imc-unknown-none-elf` | `esp32c3` |
+| `esp-hal-1.0.0-beta.1` | ESP32-C6 | 1.86.0 | `cargo test --no-run --features esp32c6 --target riscv32imac-unknown-none-elf` | `esp32c6` |
+| `esp-hal-1.0.0-beta.1` | ESP32-S3 | esp 1.86.0 | `cargo +esp-1.86.0 test --no-run --features esp32s3 --target xtensa-esp32s3-none-elf` | `esp32s3` |
 
 `debugger-test` is not a firmware. It holds the variables and the deep call stack that the
 `full_unwind` cases of `nrf52833` and `rp2040` stop in. These two firmwares, and `debugger-test`,
 come from https://github.com/probe-rs/probe-rs-debugger-test.
+
+The two ESP folders build the same cases for three devices each. `esp-common` holds the code that
+doesn't depend on the esp-hal version. 1.86.0 is too old for esp-hal 1.2, so that firmware uses
+esp-hal 1.0.0-beta.1. The ESP32-S3 needs the Xtensa compiler; install it with
+`espup install --name esp-1.98.0 --toolchain-version 1.98.0.0` (and the same for 1.86.0).
 
 ## Capture the fixtures
 
