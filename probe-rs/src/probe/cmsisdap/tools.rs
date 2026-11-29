@@ -497,54 +497,41 @@ fn is_known_cmsis_dap_dev(device: &DeviceInfo) -> bool {
 
 const MICROBIT: &str = "BBC micro:bit CMSIS-DAP";
 
+/// Start of the XDS110 product string, for example "XDS110 (03.00.00.45) Embed with CMSIS-DAP".
+const XDS110: &str = "XDS110 (";
+
 /// Whether newer firmware can make a probe that loses replies faster.
 ///
-/// A deeper queue does not make the micro:bit faster, and no DAPLink release changes this.
+/// A deeper queue does not make the micro:bit faster, and no DAPLink release changes this. No
+/// XDS110 firmware release fixes it either.
 pub(super) fn firmware_update_helps(product: &str) -> bool {
-    product != MICROBIT
+    product != MICROBIT && !product.starts_with(XDS110)
 }
 
 /// Whether the probe loses replies when it gets more than one request at a time.
 ///
-/// XDS110 firmware 3.0.0.22 reports 64 packet buffers, but drops some of the replies to parallel
-/// `DAP_TransferBlock` reads. Firmware 3.0.0.45 keeps all of them. The XDS110 shows its firmware
-/// version in the product string, for example "XDS110 (03.00.00.22) Embed with CMSIS-DAP".
+/// The XDS110 reports 64 packet buffers, but drops or holds back replies to parallel requests.
+/// Firmware 3.0.0.43 and 3.0.0.45 do this alike, over HID and over bulk.
 ///
 /// The micro:bit V2.21 with DAPLink 0257 reports 8 packet buffers, but drops replies with 3 or more
 /// requests in flight.
 pub(super) fn loses_pipelined_replies(product: &str) -> bool {
-    if product == "IFMCU CMSIS-DAP" || product == MICROBIT {
-        return true;
-    }
-
-    let Some(version) = product
-        .strip_prefix("XDS110 (")
-        .and_then(|rest| rest.split_once(')'))
-        .map(|(version, _)| version)
-    else {
-        return false;
-    };
-
-    let parts = version
-        .split('.')
-        .map(str::parse::<u8>)
-        .collect::<Result<Vec<_>, _>>();
-
-    matches!(parts.as_deref(), Ok(parts) if parts < [3, 0, 0, 45].as_slice())
+    product == "IFMCU CMSIS-DAP" || product == MICROBIT || product.starts_with(XDS110)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::loses_pipelined_replies;
+    use super::{firmware_update_helps, loses_pipelined_replies};
 
     #[test]
-    fn old_xds110_firmware_loses_pipelined_replies() {
-        assert!(loses_pipelined_replies(
-            "XDS110 (03.00.00.22) Embed with CMSIS-DAP"
-        ));
-        assert!(!loses_pipelined_replies(
-            "XDS110 (03.00.00.45) Embed with CMSIS-DAP"
-        ));
+    fn every_xds110_firmware_loses_pipelined_replies() {
+        for product in [
+            "XDS110 (03.00.00.22) Embed with CMSIS-DAP",
+            "XDS110 (03.00.00.45) Embed with CMSIS-DAP",
+        ] {
+            assert!(loses_pipelined_replies(product));
+            assert!(!firmware_update_helps(product));
+        }
         assert!(!loses_pipelined_replies("DAPLink CMSIS-DAP"));
     }
 }
