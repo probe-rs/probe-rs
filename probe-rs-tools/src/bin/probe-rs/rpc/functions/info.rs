@@ -84,34 +84,38 @@ pub async fn target_metadata(
 /// more than the flash the target has, and GDB ignores a memory map with overlapping regions.
 fn wire_flash_sectors(target: &probe_rs::Target) -> Vec<WireFlashSector> {
     use probe_rs::config::MemoryRegion;
+    use probe_rs::flashing::FlashLoader;
     use std::collections::BTreeMap;
     use std::collections::btree_map::Entry;
 
     let mut regions = BTreeMap::new();
-    for algo in target.flash_algorithms.iter() {
-        let start = algo.flash_properties.address_range.start;
-        let end = algo.flash_properties.address_range.end;
-
-        let windows = target
-            .memory_map
-            .iter()
-            .filter_map(|region| match region {
-                MemoryRegion::Nvm(nvm) => {
-                    let window = nvm.range.start.max(start)..nvm.range.end.min(end);
-                    (window.start < window.end).then_some(window)
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-
-        let mut sectors = algo.flash_properties.sectors.clone();
-        sectors.sort_by_key(|s| s.address);
-        sectors.push(probe_rs::config::SectorDescription {
-            size: 0,
-            address: end - start,
+    for nvm in target
+        .memory_map
+        .iter()
+        .filter_map(MemoryRegion::as_nvm_region)
+    {
+        // A region gets the sectors of the algorithm that the flash loader uses for it, or of
+        // all algorithms when the loader does not select one.
+        let loader_algo = nvm.cores.first().and_then(|core| {
+            FlashLoader::get_flash_algorithm_for_region(nvm, target, core, &[]).ok()
         });
-        for (current, next) in sectors.iter().zip(sectors.iter().skip(1)) {
-            for window in &windows {
+        let algos = match loader_algo {
+            Some(algo) => std::slice::from_ref(algo),
+            None => target.flash_algorithms.as_slice(),
+        };
+
+        for algo in algos {
+            let start = algo.flash_properties.address_range.start;
+            let end = algo.flash_properties.address_range.end;
+            let window = nvm.range.start.max(start)..nvm.range.end.min(end);
+
+            let mut sectors = algo.flash_properties.sectors.clone();
+            sectors.sort_by_key(|s| s.address);
+            sectors.push(probe_rs::config::SectorDescription {
+                size: 0,
+                address: end - start,
+            });
+            for (current, next) in sectors.iter().zip(sectors.iter().skip(1)) {
                 let sector_start = (start + current.address).max(window.start);
                 let sector_end = (start + next.address).min(window.end);
                 if sector_start >= sector_end {
@@ -1311,6 +1315,16 @@ mod tests {
         assert_eq!(
             flash_sectors("SF32LB52"),
             [(0x1200_0000, 0x0E00_0000, 0x1_0000)]
+        );
+    }
+
+    #[test]
+    fn flash_sectors_follow_loader_algorithm() {
+        // Two algorithms start at 0x6000_0000: the default one covers the 64 MiB region in
+        // 256 KiB sectors, the other one only 8 MiB of it in 4 KiB sectors.
+        assert_eq!(
+            flash_sectors("MIMXRT1052DVL6B"),
+            [(0x6000_0000, 0x0400_0000, 0x4_0000)]
         );
     }
 }
