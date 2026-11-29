@@ -925,7 +925,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 7
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 8
         roles:
@@ -1784,7 +1785,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 7
-      value: ~
+      value:
+        U32: 1
     - core_register:
         id: 8
         roles:
@@ -3161,7 +3163,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 2
-      value: ~
+      value:
+        U32: 1107378880
     - core_register:
         id: 3
         roles:
@@ -3214,7 +3217,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 7
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 8
         roles:
