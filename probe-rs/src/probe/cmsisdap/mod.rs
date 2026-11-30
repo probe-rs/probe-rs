@@ -5,7 +5,7 @@ mod commands;
 mod tcp;
 mod tools;
 
-pub use commands::VendorCommandId;
+pub use commands::{VendorCommandId, general::info::Capabilities};
 
 use crate::{
     CoreStatus,
@@ -33,7 +33,10 @@ use crate::{
             commands::{
                 CmsisDapError, RequestError, SendError,
                 general::info::{
-                    CapabilitiesCommand, PacketCountCommand, SWOTraceBufferSizeCommand,
+                    CapabilitiesCommand, FirmwareVersionCommand, PacketCountCommand,
+                    ProductFirmwareVersionCommand, ProductIdCommand, SWOTraceBufferSizeCommand,
+                    SerialNumberCommand, TargetBoardNameCommand, TargetBoardVendorCommand,
+                    TargetDeviceNameCommand, TargetDeviceVendorCommand, VendorCommand,
                 },
             },
         },
@@ -47,7 +50,6 @@ use commands::{
         connect::{ConnectRequest, ConnectResponse},
         disconnect::{DisconnectRequest, DisconnectResponse},
         host_status::{HostStatusRequest, HostStatusResponse},
-        info::Capabilities,
         reset::{ResetRequest, ResetResponse},
     },
     jtag::{
@@ -924,6 +926,35 @@ impl CmsisDap {
         usize::from(self.packet_size)
     }
 
+    /// The number of packets the probe buffers, as it reported when it was opened.
+    pub fn packet_count(&self) -> u8 {
+        self.packet_count
+    }
+
+    /// What the probe implements, as it reported when it was opened.
+    pub fn capabilities(&self) -> Capabilities {
+        self.capabilities
+    }
+
+    /// Asks the probe for the strings it reports through `DAP_Info`.
+    pub fn dap_info(&mut self) -> Result<DapInfo, DebugProbeError> {
+        let device = &mut self.device;
+        Ok(DapInfo {
+            vendor: commands::send_command(device, &VendorCommand {})?,
+            product: commands::send_command(device, &ProductIdCommand {})?,
+            serial_number: commands::send_command(device, &SerialNumberCommand {})?,
+            protocol_version: commands::send_command(device, &FirmwareVersionCommand {})?,
+            target_device_vendor: commands::send_command(device, &TargetDeviceVendorCommand {})?,
+            target_device_name: commands::send_command(device, &TargetDeviceNameCommand {})?,
+            target_board_vendor: commands::send_command(device, &TargetBoardVendorCommand {})?,
+            target_board_name: commands::send_command(device, &TargetBoardNameCommand {})?,
+            product_firmware_version: commands::send_command(
+                device,
+                &ProductFirmwareVersionCommand {},
+            )?,
+        })
+    }
+
     /// Send a vendor command and return its response payload.
     ///
     /// The command ID and payload are defined by the probe firmware. The response excludes the
@@ -956,6 +987,31 @@ impl CmsisDap {
             error => error.into(),
         })
     }
+}
+
+/// The strings a CMSIS-DAP probe reports through `DAP_Info`. One the probe does not report is
+/// `None`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DapInfo {
+    /// The vendor name (`DAP_Info` 0x01).
+    pub vendor: Option<String>,
+    /// The product name (0x02).
+    pub product: Option<String>,
+    /// The serial number (0x03).
+    pub serial_number: Option<String>,
+    /// The CMSIS-DAP protocol version (0x04), such as `2.1.0`.
+    pub protocol_version: Option<String>,
+    /// The vendor of the target device, on a probe built into its board (0x05).
+    pub target_device_vendor: Option<String>,
+    /// The name of the target device, on a probe built into its board (0x06).
+    pub target_device_name: Option<String>,
+    /// The vendor of the board the probe is built into (0x07).
+    pub target_board_vendor: Option<String>,
+    /// The name of the board the probe is built into (0x08).
+    pub target_board_name: Option<String>,
+    /// The version of the probe's firmware (0x09), from CMSIS-DAP 2.1.
+    pub product_firmware_version: Option<String>,
 }
 
 impl DebugProbe for CmsisDap {
@@ -1334,7 +1390,8 @@ mod tests {
     };
     use super::commands::{Request, general::info::PacketSizeCommand};
     use super::{
-        CapabilitiesCommand, CmsisDap, HostStatusResponse, PacketCountCommand, VendorCommandId,
+        CapabilitiesCommand, CmsisDap, DapInfo, HostStatusResponse, PacketCountCommand,
+        VendorCommandId,
     };
     use crate::probe::DebugProbeError;
 
@@ -1531,5 +1588,34 @@ mod tests {
         let _dap = CmsisDap::new_from_device(CmsisDapDevice::Fake(probe.clone())).unwrap();
         let usb_timeout = probe.lock().unwrap().usb_timeout;
         assert_eq!(usb_timeout, DEFAULT_USB_TIMEOUT);
+    }
+
+    #[test]
+    fn dap_info_reads_each_string_by_its_id() {
+        // Each string is the digit of the ID it answers, and 0x06 has none.
+        let probe = FakeProbe::shared(64, |command| match command {
+            [0x00, 0x06, ..] => Reply::Now(vec![0x00, 0x00]),
+            [0x00, id @ 0x01..=0x09, ..] => Reply::Now(vec![0x00, 2, b'0' + id, 0]),
+            _ => standard_reply(command, 64, 4),
+        });
+        let mut dap = CmsisDap::new_from_device(CmsisDapDevice::Fake(probe)).unwrap();
+
+        let info = dap.dap_info().unwrap();
+
+        let id = |digit: &str| Some(digit.to_owned());
+        assert_eq!(
+            info,
+            DapInfo {
+                vendor: id("1"),
+                product: id("2"),
+                serial_number: id("3"),
+                protocol_version: id("4"),
+                target_device_vendor: id("5"),
+                target_device_name: None,
+                target_board_vendor: id("7"),
+                target_board_name: id("8"),
+                product_firmware_version: id("9"),
+            }
+        );
     }
 }
