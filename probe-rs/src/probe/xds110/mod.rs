@@ -324,40 +324,51 @@ impl Xds110Usb {
             return Err(Xds110Error::MalformedResponse);
         }
 
-        let command = payload[0];
-        let total = 3 + 4 + expected;
-        let mut response = vec![0; total];
-        let mut received = 0;
-        while received < total {
-            let n = self
-                .ep_in
-                .read_bulk(&mut response[received..], timeout)
-                .map_err(Xds110Error::Usb)?;
-            if received == 0 && (n < 7 || response[0] != b'*') {
-                return Err(Xds110Error::MalformedResponse);
-            }
-            received += n;
-            let size = u16::from_le_bytes([response[1], response[2]]) as usize;
-            if n == 0 || received >= 3 + size {
-                break;
-            }
-        }
-
-        let size = u16::from_le_bytes([response[1], response[2]]) as usize;
-        let code = i32::from_le_bytes(response[3..7].try_into().unwrap());
-        if code != 0 {
-            return Err(Xds110Error::Command { command, code });
-        }
-        if size != 4 + expected || received != total {
-            return Err(Xds110Error::ResponseLength {
-                command,
-                got: size.saturating_sub(4),
-                expected,
-            });
-        }
-        response.drain(..7);
-        Ok(response)
+        read_response(payload[0], expected, |buffer| {
+            self.ep_in.read_bulk(buffer, timeout)
+        })
     }
+}
+
+/// Reads the response to `command` with `read`, which reads one bulk transfer, and returns the
+/// `expected` bytes after the error code.
+fn read_response(
+    command: u8,
+    expected: usize,
+    mut read: impl FnMut(&mut [u8]) -> std::io::Result<usize>,
+) -> Result<Vec<u8>, Xds110Error> {
+    let total = 3 + 4 + expected;
+    // A response that fills its last packet is followed by a zero-length
+    // packet that must be ignored.
+    let mut response = vec![0; total + 1];
+    let mut received = 0;
+    while received < total {
+        let n = read(&mut response[received..]).map_err(Xds110Error::Usb)?;
+        if received == 0 && (n < 7 || response[0] != b'*') {
+            return Err(Xds110Error::MalformedResponse);
+        }
+        received += n;
+        let size = u16::from_le_bytes([response[1], response[2]]) as usize;
+        if n == 0 || received >= 3 + size {
+            break;
+        }
+    }
+
+    let size = u16::from_le_bytes([response[1], response[2]]) as usize;
+    let code = i32::from_le_bytes(response[3..7].try_into().unwrap());
+    if code != 0 {
+        return Err(Xds110Error::Command { command, code });
+    }
+    if size != 4 + expected || received != total {
+        return Err(Xds110Error::ResponseLength {
+            command,
+            got: size.saturating_sub(4),
+            expected,
+        });
+    }
+    response.truncate(total);
+    response.drain(..7);
+    Ok(response)
 }
 
 /// A Texas Instruments XDS110 debug probe.
@@ -635,5 +646,71 @@ impl DebugProbe for Xds110 {
 impl Drop for Xds110 {
     fn drop(&mut self) {
         let _ = self.usb.execute(&[XDS_DISCONNECT], 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    const MAX_PACKET_SIZE: usize = 64;
+
+    /// A bulk IN endpoint: a transfer asks for whole packets and ends at a short packet.
+    struct BulkIn {
+        packets: VecDeque<Vec<u8>>,
+    }
+
+    impl BulkIn {
+        /// Queues one response for each of `sizes`, its payload length, split into packets.
+        fn new(sizes: &[usize]) -> Self {
+            let mut packets = VecDeque::new();
+            for &size in sizes {
+                let mut response = vec![b'*'];
+                response.extend_from_slice(&(size as u16).to_le_bytes());
+                response.extend_from_slice(&0i32.to_le_bytes());
+                response.resize(3 + size, 0xa5);
+                for packet in response.chunks(MAX_PACKET_SIZE) {
+                    packets.push_back(packet.to_vec());
+                }
+                if response.len() % MAX_PACKET_SIZE == 0 {
+                    packets.push_back(Vec::new());
+                }
+            }
+            Self { packets }
+        }
+
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let requested = buffer.len().div_ceil(MAX_PACKET_SIZE) * MAX_PACKET_SIZE;
+            let mut data = Vec::new();
+            while data.len() < requested {
+                let packet = self.packets.pop_front().expect("no packet to read");
+                let short = packet.len() < MAX_PACKET_SIZE;
+                data.extend_from_slice(&packet);
+                if short {
+                    break;
+                }
+            }
+            if data.len() > buffer.len() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "transfer longer than the buffer",
+                ));
+            }
+            buffer[..data.len()].copy_from_slice(&data);
+            Ok(data.len())
+        }
+    }
+
+    #[test]
+    fn a_response_that_fills_its_last_packet_leaves_the_next_one_intact() {
+        // 3 + 4 + 249 = 256 bytes: four full packets and a zero-length packet.
+        let mut usb = BulkIn::new(&[4 + 249, 4 + 24]);
+
+        let first = read_response(0x3b, 249, |buffer| usb.read(buffer)).unwrap();
+        assert_eq!(first.len(), 249);
+        let second = read_response(0x3b, 24, |buffer| usb.read(buffer)).unwrap();
+        assert_eq!(second.len(), 24);
+        assert!(usb.packets.is_empty());
     }
 }
