@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use linkme::distributed_slice;
 use probe_rs::{
@@ -157,6 +157,100 @@ fn test_stepping(_definition: &DutDefinition, core: &mut Core) -> TestResult {
     assert_eq!(1, r2_val);
 
     Ok(())
+}
+
+/// A breakpoint instruction, then `loop: <add 1 to the first argument register>; <jump to loop>`,
+/// and the offset of `loop`.
+fn breakpoint_then_loop(core: &Core) -> Option<(&'static [u32], u64)> {
+    match core.architecture() {
+        // `ebreak; addi a0, a0, 1; j loop`
+        Architecture::Riscv => Some((&[0x0010_0073, 0x0015_0513, 0xffdf_f06f], 4)),
+        // `bkpt 0; adds r0, #1; b loop; nop`
+        Architecture::Arm if core.core_type().is_cortex_m() => {
+            Some((&[0x3001_be00, 0xbf00_e7fd], 2))
+        }
+        // `break 0, 0; addi a2, a2, 1; j loop`
+        Architecture::Xtensa => Some((&[0x2200_4000, 0xfe46_01c2, 0x0000_00ff], 3)),
+        Architecture::Arm => None,
+    }
+}
+
+#[smoke_tester_macros::test(core)]
+fn test_run_from_hw_breakpoint_after_sw_breakpoint(
+    _definition: &DutDefinition,
+    core: &mut Core,
+) -> TestResult {
+    let Some((code, loop_offset)) = breakpoint_then_loop(core) else {
+        skip_test!("Only implemented for RISC-V, Cortex-M and Xtensa");
+    };
+
+    let ram_regions: Vec<_> = core
+        .memory_regions()
+        .filter_map(MemoryRegion::as_ram_region)
+        .filter(|r| r.is_executable())
+        .cloned()
+        .collect();
+
+    core.reset_and_halt(Duration::from_millis(500))?;
+
+    // ESP targets list a data bus window (ESP32-C3) or a cached alias (ESP32-P4) before the RAM
+    // that the core fetches instructions from. Older Cortex-M breakpoint units only reach
+    // addresses below 0x2000_0000. The RISC-V semihosting check reads the word before the
+    // breakpoint instruction.
+    let Some(code_load_address) = ram_regions.iter().rev().find_map(|region| {
+        let code_load_address = region.range.start + 16;
+        core.set_hw_breakpoint(code_load_address + loop_offset)
+            .ok()
+            .map(|_| code_load_address)
+    }) else {
+        skip_test!("No executable RAM region takes a hardware breakpoint");
+    };
+    let loop_address = code_load_address + loop_offset;
+
+    core.write_32(code_load_address, code)?;
+
+    let counter_register = core.registers().argument_register(0);
+    core.write_core_reg(counter_register, 0u32)?;
+    core.write_core_reg(core.program_counter(), code_load_address)?;
+
+    // Observe the halt through `status`. `wait_for_core_halted` resets the state of the previous
+    // halt.
+    core.run()?;
+    expect_breakpoint_halt(core, code_load_address)?;
+
+    core.run()?;
+    expect_breakpoint_halt(core, loop_address)?;
+    let counter: u64 = core.read_core_reg(counter_register)?;
+    assert_eq!(counter, 0);
+
+    // Running from a hardware breakpoint executes its instruction once before the next hit.
+    core.run()?;
+    expect_breakpoint_halt(core, loop_address)?;
+    let counter: u64 = core.read_core_reg(counter_register)?;
+    assert_eq!(counter, 1, "the core halted again without running the loop");
+
+    core.clear_hw_breakpoint(loop_address)?;
+
+    Ok(())
+}
+
+fn expect_breakpoint_halt(core: &mut Core, address: u64) -> Result<(), Error> {
+    let start = Instant::now();
+    loop {
+        if let CoreStatus::Halted(reason) = core.status()? {
+            let pc: u64 = core.read_core_reg(core.program_counter())?;
+            assert!(
+                matches!(reason, HaltReason::Breakpoint(_)) && pc == address,
+                "Expected a breakpoint at {address:#010x}, the core halted at {pc:#010x}: {reason:?}"
+            );
+            return Ok(());
+        }
+        if start.elapsed() > Duration::from_millis(100) {
+            core.halt(Duration::from_millis(100))?;
+            let pc: u64 = core.read_core_reg(core.program_counter())?;
+            panic!("Core did not halt, stopped it at {pc:#010x}");
+        }
+    }
 }
 
 #[smoke_tester_macros::test(core)]
