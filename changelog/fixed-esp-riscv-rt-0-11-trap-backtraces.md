@@ -1,1 +1,1 @@
-Fixed backtraces through traps and interrupts on ESP32 RISC-V chips with esp-riscv-rt 0.11 (esp-hal 1.0.0-beta.1). RISC-V trap stubs are now recognised by their code, and a backtrace stops at a stub that probe-rs does not know instead of guessing its layout. A stack overflow that esp-riscv-rt reports ends the backtrace, because the trap handler has moved the stack pointer.
+Fixed backtraces through traps and interrupts on ESP32 RISC-V chips with esp-riscv-rt 0.11 (esp-hal 1.0.0-beta.1).
