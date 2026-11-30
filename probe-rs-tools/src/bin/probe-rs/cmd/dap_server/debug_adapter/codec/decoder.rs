@@ -19,8 +19,6 @@ impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> Decoder for DapCodec<T>
                 })?;
 
                 if line.is_empty() {
-                    // Make sure to also split off bytes at the end of the line.
-                    let _ = src.split_to(line.len() + b"\r\n".len());
                     if self.length.is_some() {
                         // The header is done parsing. Content start next line.
                         self.header_received = true;
@@ -35,11 +33,8 @@ impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> Decoder for DapCodec<T>
                     self.length = Some(length);
                     // FIXME: This reservation does not account for possible additional headers.
                     src.reserve(length + b"\r\n".len());
-                    // Make sure to also split off bytes at the end of the line.
-                    let _ = src.split_to(line.len() + b"\r\n".len());
                 } else {
                     tracing::warn!("Unknown header payload: {line}");
-                    let _ = src.split_to(line.len() + b"\r\n".len());
                 }
             }
         }
@@ -71,12 +66,15 @@ impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> Decoder for DapCodec<T>
     }
 }
 
+/// Removes a complete line from the start of `bytes` and returns it without its line end.
 fn read_line(bytes: &mut BytesMut) -> Option<Result<String, std::io::Error>> {
     let mut buf = String::new();
     match (&bytes[..]).read_line(&mut buf) {
         Ok(0) => None,
-        Ok(_n) => {
+        Ok(n) => {
             if buf.ends_with('\n') {
+                // The line end may be a lone `\n`, so remove what was read.
+                let _ = bytes.split_to(n);
                 buf.pop();
                 if buf.ends_with('\r') {
                     buf.pop();
@@ -137,6 +135,18 @@ mod tests {
 
         assert_eq!(result.unwrap().unwrap(), Frame { content });
         assert_eq!(buf.len(), 0)
+    }
+
+    #[test]
+    fn frame_with_lf_line_ends() {
+        let mut decoder = DapCodec::<Value>::new();
+        let mut buf = BytesMut::from("Content-Length: 2\n\n{}\n");
+
+        let result = decoder.decode(&mut buf);
+        assert_eq!(result.unwrap().unwrap(), Frame { content: json!({}) });
+
+        // The remaining lone line end must not panic.
+        assert!(decoder.decode(&mut buf).unwrap().is_none());
     }
 
     #[test]
@@ -245,7 +255,8 @@ mod tests {
         let result = decoder.decode(&mut buf);
 
         assert_eq!(result.unwrap(), None);
-        assert_eq!(buf.len(), 0)
+        // The payload's last line has no line end yet, so it stays.
+        assert_eq!(&buf[..], b"}")
     }
 
     #[test]
