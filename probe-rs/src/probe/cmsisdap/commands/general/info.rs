@@ -82,20 +82,17 @@ trait ParseFromResponse: Sized {
 }
 
 impl ParseFromResponse for Option<String> {
-    /// Create a String out of the received buffer.
-    ///
-    /// The length of the buffer is read from the first byte of the buffer.
-    /// If the length is zero, no string is returned.
-    fn from_response(buffer: &[u8]) -> Result<Self, SendError> {
-        let string_len = buffer[0] as usize; // including the zero terminator
-
-        match string_len {
-            0 => Ok(None),
-            n => {
-                let res = std::str::from_utf8(&buffer[1..1 + n])?;
-                Ok(Some(res.to_owned()))
-            }
+    /// The string after the length byte. The length counts the zero terminator, which is dropped.
+    /// A length of zero means the probe has no such information, which is not an empty string: that
+    /// has a length of one.
+    fn from_response(mut buffer: &[u8]) -> Result<Self, SendError> {
+        let len = usize::from(*buffer.split_off_first().ok_or(SendError::NotEnoughData)?);
+        if len == 0 {
+            return Ok(None);
         }
+        let bytes = buffer.get(..len).ok_or(SendError::NotEnoughData)?;
+        let string = std::str::from_utf8(bytes)?.trim_end_matches('\0');
+        Ok(Some(string.to_owned()))
     }
 }
 
@@ -179,6 +176,25 @@ impl ParseFromResponse for Capabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_string_loses_its_terminator() {
+        let vendor = VendorCommand {};
+        assert_eq!(
+            vendor.parse_response(b"\x04ARM\0").unwrap().as_deref(),
+            Some("ARM")
+        );
+        assert_eq!(vendor.parse_response(&[0]).unwrap(), None);
+        assert_eq!(vendor.parse_response(&[1, 0]).unwrap().as_deref(), Some(""));
+        assert!(matches!(
+            vendor.parse_response(b"\x09ARM\0"),
+            Err(SendError::NotEnoughData)
+        ));
+        assert!(matches!(
+            vendor.parse_response(&[]),
+            Err(SendError::NotEnoughData)
+        ));
+    }
 
     #[test]
     fn a_short_reply_is_an_error() {
