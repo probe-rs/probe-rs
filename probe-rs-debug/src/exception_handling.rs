@@ -21,6 +21,7 @@ pub(crate) mod armv6m_armv7m_shared;
 pub(crate) mod armv7m;
 pub(crate) mod armv8m;
 pub(crate) mod riscv;
+pub(crate) mod stub_fingerprint;
 pub(crate) mod xtensa;
 
 /// Creates a new exception interface for the [`CoreType`] at hand.

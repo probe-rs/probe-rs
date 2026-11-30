@@ -22,16 +22,18 @@ impl DebugInfo {
         Ok(function_variable_cache)
     }
 
-    /// Best-effort way to look up a function name without debuginfo.
-    fn get_stackframe_from_symbols(
-        &self,
-        address: u64,
-        unwind_registers: &DebugRegisters,
-    ) -> Result<Vec<StackFrame>, DebugError> {
-        let Some(mut fn_name) = self.find_symbol(address) else {
-            return Ok(vec![]);
-        };
+    /// The name of the innermost function at `address`, inlined or not, from the debug info if it
+    /// has one, else from the ELF symbol.
+    pub(crate) fn innermost_function_name(&self, address: u64) -> Option<String> {
+        self.get_function_dies(address)
+            .ok()
+            .and_then(|(_, functions)| functions.last()?.function_name(self))
+            .or_else(|| self.function_name_from_symbols(address))
+    }
 
+    /// The demangled name of the ELF symbol that covers `address`.
+    pub(crate) fn function_name_from_symbols(&self, address: u64) -> Option<String> {
+        let fn_name = self.find_symbol(address)?;
         for lang in [
             gimli::DW_LANG_Rust,
             gimli::DW_LANG_C_plus_plus,
@@ -40,10 +42,21 @@ impl DebugInfo {
             gimli::DW_LANG_C_plus_plus_14,
         ] {
             if let Some(demangle) = addr2line::demangle(&fn_name, lang) {
-                fn_name = crate::language::from_dwarf(lang).compact_debug_name(&demangle);
-                break;
+                return Some(crate::language::from_dwarf(lang).compact_debug_name(&demangle));
             }
         }
+        Some(fn_name)
+    }
+
+    /// Best-effort way to look up a function name without debuginfo.
+    fn get_stackframe_from_symbols(
+        &self,
+        address: u64,
+        unwind_registers: &DebugRegisters,
+    ) -> Result<Vec<StackFrame>, DebugError> {
+        let Some(fn_name) = self.function_name_from_symbols(address) else {
+            return Ok(vec![]);
+        };
 
         Ok(vec![StackFrame {
             id: get_object_reference(),
