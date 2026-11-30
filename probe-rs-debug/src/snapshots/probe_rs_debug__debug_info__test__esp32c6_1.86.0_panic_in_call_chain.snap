@@ -1,5 +1,6 @@
 ---
 source: probe-rs-debug/src/debug_info.rs
+assertion_line: 1484
 expression: stack_frames
 ---
 - function_name: syscall_readonly
@@ -1500,7 +1501,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -1583,7 +1585,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -1592,7 +1595,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -1601,7 +1605,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -1610,7 +1615,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -1619,7 +1625,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -1628,7 +1635,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -1637,7 +1645,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -1646,7 +1655,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -1655,7 +1665,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -1664,7 +1675,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -1867,7 +1879,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -1950,7 +1963,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -1959,7 +1973,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -1968,7 +1983,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -1977,7 +1993,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -1986,7 +2003,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -1995,7 +2013,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -2004,7 +2023,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -2013,7 +2033,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -2022,7 +2043,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -2031,7 +2053,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -2224,7 +2247,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -2307,7 +2331,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -2316,7 +2341,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -2325,7 +2351,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -2334,7 +2361,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -2343,7 +2371,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -2352,7 +2381,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -2361,7 +2391,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -2370,7 +2401,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -2379,7 +2411,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -2388,7 +2421,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -2591,7 +2625,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -2674,7 +2709,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -2683,7 +2719,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -2692,7 +2729,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -2701,7 +2739,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -2710,7 +2749,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -2719,7 +2759,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -2728,7 +2769,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -2737,7 +2779,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -2746,7 +2789,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -2755,7 +2799,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -2948,7 +2993,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -3031,7 +3077,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -3040,7 +3087,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -3049,7 +3097,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -3058,7 +3107,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -3067,7 +3117,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -3076,7 +3127,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -3085,7 +3137,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -3094,7 +3147,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -3103,7 +3157,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -3112,7 +3167,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -3316,7 +3372,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -3399,7 +3456,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -3408,7 +3466,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -3417,7 +3476,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -3426,7 +3486,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -3435,7 +3496,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -3444,7 +3506,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -3453,7 +3516,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -3462,7 +3526,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -3471,7 +3536,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -3480,7 +3546,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -3684,7 +3751,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -3767,7 +3835,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -3776,7 +3845,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -3785,7 +3855,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -3794,7 +3865,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -3803,7 +3875,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -3812,7 +3885,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -3821,7 +3895,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -3830,7 +3905,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -3839,7 +3915,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -3848,7 +3925,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -4052,7 +4130,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -4135,7 +4214,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -4144,7 +4224,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -4153,7 +4234,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -4162,7 +4244,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -4171,7 +4254,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -4180,7 +4264,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -4189,7 +4274,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -4198,7 +4284,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -4207,7 +4294,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -4216,7 +4304,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -4409,7 +4498,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -4492,7 +4582,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -4501,7 +4592,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -4510,7 +4602,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -4519,7 +4612,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -4528,7 +4622,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -4537,7 +4632,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -4546,7 +4642,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -4555,7 +4652,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -4564,7 +4662,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -4573,7 +4672,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -6232,7 +6332,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -6315,7 +6416,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -6324,7 +6426,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -6333,7 +6436,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -6342,7 +6446,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -6351,7 +6456,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -6360,7 +6466,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -6369,7 +6476,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -6378,7 +6486,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -6387,7 +6496,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -6396,7 +6506,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -6614,7 +6725,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -6697,7 +6809,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -6706,7 +6819,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -6715,7 +6829,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -6724,7 +6839,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -6733,7 +6849,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -6742,7 +6859,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -6751,7 +6869,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -6760,7 +6879,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -6769,7 +6889,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -6778,7 +6899,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -9077,7 +9199,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -9160,7 +9283,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -9169,7 +9293,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -9178,7 +9303,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -9187,7 +9313,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -9196,7 +9323,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -9205,7 +9333,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -9214,7 +9343,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -9223,7 +9353,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -9232,7 +9363,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -9241,7 +9373,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -10072,7 +10205,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -10155,7 +10289,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -10164,7 +10299,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -10173,7 +10309,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -10182,7 +10319,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -10191,7 +10329,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -10200,7 +10339,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -10209,7 +10349,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -10218,7 +10359,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -10227,7 +10369,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -10236,7 +10379,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -10429,7 +10573,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -10512,7 +10657,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -10521,7 +10667,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -10530,7 +10677,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -10539,7 +10687,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -10548,7 +10697,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -10557,7 +10707,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -10566,7 +10717,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -10575,7 +10727,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -10584,7 +10737,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -10593,7 +10747,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -10786,7 +10941,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -10869,7 +11025,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -10878,7 +11035,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -10887,7 +11045,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -10896,7 +11055,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -10905,7 +11065,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -10914,7 +11075,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -10923,7 +11085,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -10932,7 +11095,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -10941,7 +11105,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -10950,7 +11115,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -11187,7 +11353,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -11270,7 +11437,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -11279,7 +11447,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -11288,7 +11457,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -11297,7 +11467,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -11306,7 +11477,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -11315,7 +11487,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -11324,7 +11497,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -11333,7 +11507,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -11342,7 +11517,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -11351,7 +11527,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:

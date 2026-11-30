@@ -1,5 +1,6 @@
 ---
 source: probe-rs-debug/src/debug_info.rs
+assertion_line: 1484
 expression: stack_frames
 ---
 - function_name: halt<13>
@@ -1495,7 +1496,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070075712
     - core_register:
         id: 4106
         roles:
@@ -1578,7 +1580,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -1587,7 +1590,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -1596,7 +1600,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -1605,7 +1610,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -1614,7 +1620,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -1623,7 +1630,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -1632,7 +1640,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -1641,7 +1650,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -1650,7 +1660,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -1659,7 +1670,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -2546,7 +2558,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070075712
     - core_register:
         id: 4106
         roles:
@@ -2629,7 +2642,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -2638,7 +2652,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -2647,7 +2662,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -2656,7 +2672,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -2665,7 +2682,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -2674,7 +2692,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -2683,7 +2702,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -2692,7 +2712,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -2701,7 +2722,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -2710,7 +2732,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -5760,7 +5783,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070075712
     - core_register:
         id: 4106
         roles:
@@ -5843,7 +5867,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -5852,7 +5877,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -5861,7 +5887,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -5870,7 +5897,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -5879,7 +5907,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -5888,7 +5917,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -5897,7 +5927,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -5906,7 +5937,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -5915,7 +5947,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -5924,7 +5957,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -8975,7 +9009,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070075712
     - core_register:
         id: 4106
         roles:
@@ -9058,7 +9093,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -9067,7 +9103,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -9076,7 +9113,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -9085,7 +9123,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -9094,7 +9133,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -9103,7 +9143,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -9112,7 +9153,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -9121,7 +9163,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -9130,7 +9173,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -9139,7 +9183,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -13672,7 +13717,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070075712
     - core_register:
         id: 4106
         roles:
@@ -13755,7 +13801,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -13764,7 +13811,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -13773,7 +13821,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -13782,7 +13831,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -13791,7 +13841,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -13800,7 +13851,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -13809,7 +13861,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -13818,7 +13871,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -13827,7 +13881,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -13836,7 +13891,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -13926,26 +13982,1308 @@ expression: stack_frames
     Child Variables:
       name: LocalScopeRoot
       type_name: Unknown
-      value: "<unknown> { p = < Error: Cannot resolve register: Register(9) >, task = < Error: Cannot resolve register: Register(9) > }"
+      value: "<unknown> { p = TaskRef @ 0x3FC80F40, task = &TaskHeader @ 0x3FC80F40 }"
       children:
         - name:
             Named: p
-          type_name: Unknown
-          value: "< Error: Cannot resolve register: Register(9) >"
+          type_name:
+            Struct:
+              ident: TaskRef
+              namespace:
+                - embassy_executor
+                - raw
+              args: []
+          value: TaskRef @ 0x3FC80F40
           source_location:
             path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\embassy-executor-0.7.0\\src\\raw\\mod.rs"
             line: 423
             column: ~
             address: ~
+          children:
+            - name:
+                Named: ptr
+              type_name:
+                Struct:
+                  ident: NonNull
+                  namespace:
+                    - core
+                    - ptr
+                    - non_null
+                  args:
+                    - Type:
+                        Struct:
+                          ident: TaskHeader
+                          namespace:
+                            - embassy_executor
+                            - raw
+                          args: []
+              value: NonNull<TaskHeader> @ 0x3FC80F40
+              children:
+                - name:
+                    Named: pointer
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "*const"
+                        namespace: []
+                        args:
+                          - Type:
+                              Struct:
+                                ident: TaskHeader
+                                namespace:
+                                  - embassy_executor
+                                  - raw
+                                args: []
+                  value: "*const TaskHeader @ 0x3FC80F40"
+                  children:
+                    - name:
+                        Named: state
+                      type_name:
+                        Struct:
+                          ident: State
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - state
+                          args: []
+                      value: State @ 0x3FC80F50
+                      children:
+                        - name:
+                            Named: state
+                          type_name:
+                            Struct:
+                              ident: Mutex
+                              namespace:
+                                - critical_section
+                                - mutex
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Base: u32
+                          value: Mutex<Cell<u32>> @ 0x3FC80F50
+                          children:
+                            - name:
+                                Named: inner
+                              type_name:
+                                Struct:
+                                  ident: UnsafeCell
+                                  namespace:
+                                    - core
+                                    - cell
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: Cell
+                                          namespace:
+                                            - core
+                                            - cell
+                                          args:
+                                            - Type:
+                                                Base: u32
+                              value: UnsafeCell<Cell<u32>> @ 0x3FC80F50
+                              children:
+                                - name:
+                                    Named: value
+                                  type_name:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Base: u32
+                                  value: Cell<u32> = 1
+                    - name:
+                        Named: run_queue_item
+                      type_name:
+                        Struct:
+                          ident: RunQueueItem
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - run_queue
+                          args: []
+                      value: RunQueueItem @ 0x3FC80F54
+                      children:
+                        - name:
+                            Named: next
+                          type_name:
+                            Struct:
+                              ident: Mutex
+                              namespace:
+                                - critical_section
+                                - mutex
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: Option
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                          value: Mutex<Cell<Option<TaskRef>>> @ 0x3FC80F54
+                          children:
+                            - name:
+                                Named: inner
+                              type_name:
+                                Struct:
+                                  ident: UnsafeCell
+                                  namespace:
+                                    - core
+                                    - cell
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: Cell
+                                          namespace:
+                                            - core
+                                            - cell
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: Option
+                                                  namespace:
+                                                    - core
+                                                    - option
+                                                  args:
+                                                    - Type:
+                                                        Struct:
+                                                          ident: TaskRef
+                                                          namespace:
+                                                            - embassy_executor
+                                                            - raw
+                                                          args: []
+                              value: UnsafeCell<Cell<Option<TaskRef>>> @ 0x3FC80F54
+                              children:
+                                - name:
+                                    Named: value
+                                  type_name:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: Option
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                                  value: Cell<Option<TaskRef>> @ 0x3FC80F54
+                                  children:
+                                    - name:
+                                        Named: value
+                                      type_name:
+                                        Struct:
+                                          ident: Option
+                                          namespace:
+                                            - core
+                                            - option
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: TaskRef
+                                                  namespace:
+                                                    - embassy_executor
+                                                    - raw
+                                                  args: []
+                                      value: Option<TaskRef> @ 0x3FC80F54
+                                      children:
+                                        - name:
+                                            Named: None
+                                          type_name:
+                                            Struct:
+                                              ident: None
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                                          value: None<TaskRef>
+                    - name:
+                        Named: executor
+                      type_name:
+                        Struct:
+                          ident: AtomicPtr
+                          namespace:
+                            - core
+                            - sync
+                            - atomic
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: SyncExecutor
+                                  namespace:
+                                    - embassy_executor
+                                    - raw
+                                  args: []
+                      value: AtomicPtr<SyncExecutor> @ 0x3FC80F58
+                      children:
+                        - name:
+                            Named: value
+                          type_name:
+                            Pointer:
+                              Struct:
+                                ident: "*mut"
+                                namespace: []
+                                args:
+                                  - Type:
+                                      Struct:
+                                        ident: SyncExecutor
+                                        namespace:
+                                          - embassy_executor
+                                          - raw
+                                        args: []
+                          value: "*mut SyncExecutor @ 0x3FCCD7A8"
+                          children:
+                            - name:
+                                Named: run_queue
+                              type_name:
+                                Struct:
+                                  ident: RunQueue
+                                  namespace:
+                                    - embassy_executor
+                                    - raw
+                                    - run_queue
+                                  args: []
+                              value: RunQueue @ 0x3FCCD7A8
+                              children:
+                                - name:
+                                    Named: head
+                                  type_name:
+                                    Struct:
+                                      ident: Mutex
+                                      namespace:
+                                        - critical_section
+                                        - mutex
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: Cell
+                                              namespace:
+                                                - core
+                                                - cell
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: Option
+                                                      namespace:
+                                                        - core
+                                                        - option
+                                                      args:
+                                                        - Type:
+                                                            Struct:
+                                                              ident: TaskRef
+                                                              namespace:
+                                                                - embassy_executor
+                                                                - raw
+                                                              args: []
+                                  value: Mutex<Cell<Option<TaskRef>>> @ 0x3FCCD7A8
+                                  children:
+                                    - name:
+                                        Named: inner
+                                      type_name:
+                                        Struct:
+                                          ident: UnsafeCell
+                                          namespace:
+                                            - core
+                                            - cell
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: Cell
+                                                  namespace:
+                                                    - core
+                                                    - cell
+                                                  args:
+                                                    - Type:
+                                                        Struct:
+                                                          ident: Option
+                                                          namespace:
+                                                            - core
+                                                            - option
+                                                          args:
+                                                            - Type:
+                                                                Struct:
+                                                                  ident: TaskRef
+                                                                  namespace:
+                                                                    - embassy_executor
+                                                                    - raw
+                                                                  args: []
+                                      value: UnsafeCell<Cell<Option<TaskRef>>> @ 0x3FCCD7A8
+                                      children:
+                                        - name:
+                                            Named: value
+                                          type_name:
+                                            Struct:
+                                              ident: Cell
+                                              namespace:
+                                                - core
+                                                - cell
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: Option
+                                                      namespace:
+                                                        - core
+                                                        - option
+                                                      args:
+                                                        - Type:
+                                                            Struct:
+                                                              ident: TaskRef
+                                                              namespace:
+                                                                - embassy_executor
+                                                                - raw
+                                                              args: []
+                                          value: Cell<Option<TaskRef>> @ 0x3FCCD7A8
+                                          children:
+                                            - name:
+                                                Named: value
+                                              type_name:
+                                                Struct:
+                                                  ident: Option
+                                                  namespace:
+                                                    - core
+                                                    - option
+                                                  args:
+                                                    - Type:
+                                                        Struct:
+                                                          ident: TaskRef
+                                                          namespace:
+                                                            - embassy_executor
+                                                            - raw
+                                                          args: []
+                                              value: Option<TaskRef> @ 0x3FCCD7A8
+                                              children:
+                                                - name:
+                                                    Named: None
+                                                  type_name:
+                                                    Struct:
+                                                      ident: None
+                                                      namespace:
+                                                        - core
+                                                        - option
+                                                      args:
+                                                        - Type:
+                                                            Struct:
+                                                              ident: TaskRef
+                                                              namespace:
+                                                                - embassy_executor
+                                                                - raw
+                                                              args: []
+                                                  value: None<TaskRef>
+                            - name:
+                                Named: pender
+                              type_name:
+                                Struct:
+                                  ident: Pender
+                                  namespace:
+                                    - embassy_executor
+                                    - raw
+                                  args: []
+                              value: Pender @ 0x3FCCD7AC
+                              children:
+                                - name:
+                                    Named: __0
+                                  type_name:
+                                    Pointer:
+                                      Struct:
+                                        ident: "*mut"
+                                        namespace: []
+                                        args:
+                                          - Type:
+                                              Base: ()
+                                  value: "*mut () @ 0x00000010"
+                    - name:
+                        Named: poll_fn
+                      type_name:
+                        Struct:
+                          ident: SyncUnsafeCell
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - util
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: Option
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: unsafe fn
+                                          namespace: []
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: TaskRef
+                                                  namespace:
+                                                    - embassy_executor
+                                                    - raw
+                                                  args: []
+                      value: SyncUnsafeCell<Option<unsafe fn(TaskRef)>> @ 0x3FC80F5C
+                      children:
+                        - name:
+                            Named: value
+                          type_name:
+                            Struct:
+                              ident: Option
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: unsafe fn
+                                      namespace: []
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                          value: Option<unsafe fn(TaskRef)> @ 0x3FC80F5C
+                          children:
+                            - name:
+                                Named: Some
+                              type_name:
+                                Struct:
+                                  ident: Some
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Pointer:
+                                          Struct:
+                                            ident: unsafe fn
+                                            namespace: []
+                                            args:
+                                              - Type:
+                                                  Struct:
+                                                    ident: TaskRef
+                                                    namespace:
+                                                      - embassy_executor
+                                                      - raw
+                                                    args: []
+                              value: Some<*raw unsafe fn(TaskRef)> @ 0x3FC80F5C
+                              children:
+                                - name:
+                                    Named: __0
+                                  type_name:
+                                    Pointer:
+                                      Struct:
+                                        ident: unsafe fn
+                                        namespace: []
+                                        args:
+                                          - Type:
+                                              Struct:
+                                                ident: TaskRef
+                                                namespace:
+                                                  - embassy_executor
+                                                  - raw
+                                                args: []
+                                  value: "*raw unsafe fn(TaskRef) @ 0x42012214"
+                    - name:
+                        Named: timer_queue_item
+                      type_name:
+                        Struct:
+                          ident: TimerQueueItem
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - timer_queue
+                          args: []
+                      value: TimerQueueItem @ 0x3FC80F40
+                      children:
+                        - name:
+                            Named: next
+                          type_name:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Option
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                          value: Cell<Option<TaskRef>> @ 0x3FC80F48
+                          children:
+                            - name:
+                                Named: value
+                              type_name:
+                                Struct:
+                                  ident: Option
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: TaskRef
+                                          namespace:
+                                            - embassy_executor
+                                            - raw
+                                          args: []
+                              value: Option<TaskRef> @ 0x3FC80F48
+                              children:
+                                - name:
+                                    Named: None
+                                  type_name:
+                                    Struct:
+                                      ident: None
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                                  value: None<TaskRef>
+                        - name:
+                            Named: expires_at
+                          type_name:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Base: u64
+                          value: Cell<u64> = 452698
+                        - name:
+                            Named: payload
+                          type_name:
+                            Struct:
+                              ident: OpaqueData
+                              namespace:
+                                - embassy_executor
+                                - raw
+                                - timer_queue
+                              args: []
+                          value: OpaqueData @ 0x3FC80F4C
+                          children:
+                            - name:
+                                Named: data
+                              type_name:
+                                Array:
+                                  item_type_name:
+                                    Base: u8
+                                  count: 4
+                              value: "[u8; 4] = [0, 0, 0, 0]"
+                              children:
+                                - name:
+                                    Indexed: 0
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 1
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 2
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 3
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
         - name:
             Named: task
-          type_name: Unknown
-          value: "< Error: Cannot resolve register: Register(9) >"
+          type_name:
+            Pointer:
+              Struct:
+                ident: "&"
+                namespace: []
+                args:
+                  - Type:
+                      Struct:
+                        ident: TaskHeader
+                        namespace:
+                          - embassy_executor
+                          - raw
+                        args: []
+          value: "&TaskHeader @ 0x3FC80F40"
           source_location:
             path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\embassy-executor-0.7.0\\src\\raw\\mod.rs"
             line: 424
             column: ~
             address: ~
+          children:
+            - name:
+                Named: state
+              type_name:
+                Struct:
+                  ident: State
+                  namespace:
+                    - embassy_executor
+                    - raw
+                    - state
+                  args: []
+              value: State @ 0x3FC80F50
+              children:
+                - name:
+                    Named: state
+                  type_name:
+                    Struct:
+                      ident: Mutex
+                      namespace:
+                        - critical_section
+                        - mutex
+                      args:
+                        - Type:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Base: u32
+                  value: Mutex<Cell<u32>> @ 0x3FC80F50
+                  children:
+                    - name:
+                        Named: inner
+                      type_name:
+                        Struct:
+                          ident: UnsafeCell
+                          namespace:
+                            - core
+                            - cell
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: Cell
+                                  namespace:
+                                    - core
+                                    - cell
+                                  args:
+                                    - Type:
+                                        Base: u32
+                      value: UnsafeCell<Cell<u32>> @ 0x3FC80F50
+                      children:
+                        - name:
+                            Named: value
+                          type_name:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Base: u32
+                          value: Cell<u32> = 1
+            - name:
+                Named: run_queue_item
+              type_name:
+                Struct:
+                  ident: RunQueueItem
+                  namespace:
+                    - embassy_executor
+                    - raw
+                    - run_queue
+                  args: []
+              value: RunQueueItem @ 0x3FC80F54
+              children:
+                - name:
+                    Named: next
+                  type_name:
+                    Struct:
+                      ident: Mutex
+                      namespace:
+                        - critical_section
+                        - mutex
+                      args:
+                        - Type:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Option
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                  value: Mutex<Cell<Option<TaskRef>>> @ 0x3FC80F54
+                  children:
+                    - name:
+                        Named: inner
+                      type_name:
+                        Struct:
+                          ident: UnsafeCell
+                          namespace:
+                            - core
+                            - cell
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: Cell
+                                  namespace:
+                                    - core
+                                    - cell
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: Option
+                                          namespace:
+                                            - core
+                                            - option
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: TaskRef
+                                                  namespace:
+                                                    - embassy_executor
+                                                    - raw
+                                                  args: []
+                      value: UnsafeCell<Cell<Option<TaskRef>>> @ 0x3FC80F54
+                      children:
+                        - name:
+                            Named: value
+                          type_name:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Option
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                          value: Cell<Option<TaskRef>> @ 0x3FC80F54
+                          children:
+                            - name:
+                                Named: value
+                              type_name:
+                                Struct:
+                                  ident: Option
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: TaskRef
+                                          namespace:
+                                            - embassy_executor
+                                            - raw
+                                          args: []
+                              value: Option<TaskRef> @ 0x3FC80F54
+                              children:
+                                - name:
+                                    Named: None
+                                  type_name:
+                                    Struct:
+                                      ident: None
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                                  value: None<TaskRef>
+            - name:
+                Named: executor
+              type_name:
+                Struct:
+                  ident: AtomicPtr
+                  namespace:
+                    - core
+                    - sync
+                    - atomic
+                  args:
+                    - Type:
+                        Struct:
+                          ident: SyncExecutor
+                          namespace:
+                            - embassy_executor
+                            - raw
+                          args: []
+              value: AtomicPtr<SyncExecutor> @ 0x3FC80F58
+              children:
+                - name:
+                    Named: value
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "*mut"
+                        namespace: []
+                        args:
+                          - Type:
+                              Struct:
+                                ident: SyncExecutor
+                                namespace:
+                                  - embassy_executor
+                                  - raw
+                                args: []
+                  value: "*mut SyncExecutor @ 0x3FCCD7A8"
+                  children:
+                    - name:
+                        Named: run_queue
+                      type_name:
+                        Struct:
+                          ident: RunQueue
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - run_queue
+                          args: []
+                      value: RunQueue @ 0x3FCCD7A8
+                      children:
+                        - name:
+                            Named: head
+                          type_name:
+                            Struct:
+                              ident: Mutex
+                              namespace:
+                                - critical_section
+                                - mutex
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: Option
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                          value: Mutex<Cell<Option<TaskRef>>> @ 0x3FCCD7A8
+                          children:
+                            - name:
+                                Named: inner
+                              type_name:
+                                Struct:
+                                  ident: UnsafeCell
+                                  namespace:
+                                    - core
+                                    - cell
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: Cell
+                                          namespace:
+                                            - core
+                                            - cell
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: Option
+                                                  namespace:
+                                                    - core
+                                                    - option
+                                                  args:
+                                                    - Type:
+                                                        Struct:
+                                                          ident: TaskRef
+                                                          namespace:
+                                                            - embassy_executor
+                                                            - raw
+                                                          args: []
+                              value: UnsafeCell<Cell<Option<TaskRef>>> @ 0x3FCCD7A8
+                              children:
+                                - name:
+                                    Named: value
+                                  type_name:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: Option
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                                  value: Cell<Option<TaskRef>> @ 0x3FCCD7A8
+                                  children:
+                                    - name:
+                                        Named: value
+                                      type_name:
+                                        Struct:
+                                          ident: Option
+                                          namespace:
+                                            - core
+                                            - option
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: TaskRef
+                                                  namespace:
+                                                    - embassy_executor
+                                                    - raw
+                                                  args: []
+                                      value: Option<TaskRef> @ 0x3FCCD7A8
+                                      children:
+                                        - name:
+                                            Named: None
+                                          type_name:
+                                            Struct:
+                                              ident: None
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                                          value: None<TaskRef>
+                    - name:
+                        Named: pender
+                      type_name:
+                        Struct:
+                          ident: Pender
+                          namespace:
+                            - embassy_executor
+                            - raw
+                          args: []
+                      value: Pender @ 0x3FCCD7AC
+                      children:
+                        - name:
+                            Named: __0
+                          type_name:
+                            Pointer:
+                              Struct:
+                                ident: "*mut"
+                                namespace: []
+                                args:
+                                  - Type:
+                                      Base: ()
+                          value: "*mut () @ 0x00000010"
+            - name:
+                Named: poll_fn
+              type_name:
+                Struct:
+                  ident: SyncUnsafeCell
+                  namespace:
+                    - embassy_executor
+                    - raw
+                    - util
+                  args:
+                    - Type:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: unsafe fn
+                                  namespace: []
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: TaskRef
+                                          namespace:
+                                            - embassy_executor
+                                            - raw
+                                          args: []
+              value: SyncUnsafeCell<Option<unsafe fn(TaskRef)>> @ 0x3FC80F5C
+              children:
+                - name:
+                    Named: value
+                  type_name:
+                    Struct:
+                      ident: Option
+                      namespace:
+                        - core
+                        - option
+                      args:
+                        - Type:
+                            Struct:
+                              ident: unsafe fn
+                              namespace: []
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: TaskRef
+                                      namespace:
+                                        - embassy_executor
+                                        - raw
+                                      args: []
+                  value: Option<unsafe fn(TaskRef)> @ 0x3FC80F5C
+                  children:
+                    - name:
+                        Named: Some
+                      type_name:
+                        Struct:
+                          ident: Some
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Pointer:
+                                  Struct:
+                                    ident: unsafe fn
+                                    namespace: []
+                                    args:
+                                      - Type:
+                                          Struct:
+                                            ident: TaskRef
+                                            namespace:
+                                              - embassy_executor
+                                              - raw
+                                            args: []
+                      value: Some<*raw unsafe fn(TaskRef)> @ 0x3FC80F5C
+                      children:
+                        - name:
+                            Named: __0
+                          type_name:
+                            Pointer:
+                              Struct:
+                                ident: unsafe fn
+                                namespace: []
+                                args:
+                                  - Type:
+                                      Struct:
+                                        ident: TaskRef
+                                        namespace:
+                                          - embassy_executor
+                                          - raw
+                                        args: []
+                          value: "*raw unsafe fn(TaskRef) @ 0x42012214"
+            - name:
+                Named: timer_queue_item
+              type_name:
+                Struct:
+                  ident: TimerQueueItem
+                  namespace:
+                    - embassy_executor
+                    - raw
+                    - timer_queue
+                  args: []
+              value: TimerQueueItem @ 0x3FC80F40
+              children:
+                - name:
+                    Named: next
+                  type_name:
+                    Struct:
+                      ident: Cell
+                      namespace:
+                        - core
+                        - cell
+                      args:
+                        - Type:
+                            Struct:
+                              ident: Option
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: TaskRef
+                                      namespace:
+                                        - embassy_executor
+                                        - raw
+                                      args: []
+                  value: Cell<Option<TaskRef>> @ 0x3FC80F48
+                  children:
+                    - name:
+                        Named: value
+                      type_name:
+                        Struct:
+                          ident: Option
+                          namespace:
+                            - core
+                            - option
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: TaskRef
+                                  namespace:
+                                    - embassy_executor
+                                    - raw
+                                  args: []
+                      value: Option<TaskRef> @ 0x3FC80F48
+                      children:
+                        - name:
+                            Named: None
+                          type_name:
+                            Struct:
+                              ident: None
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: TaskRef
+                                      namespace:
+                                        - embassy_executor
+                                        - raw
+                                      args: []
+                          value: None<TaskRef>
+                - name:
+                    Named: expires_at
+                  type_name:
+                    Struct:
+                      ident: Cell
+                      namespace:
+                        - core
+                        - cell
+                      args:
+                        - Type:
+                            Base: u64
+                  value: Cell<u64> = 452698
+                - name:
+                    Named: payload
+                  type_name:
+                    Struct:
+                      ident: OpaqueData
+                      namespace:
+                        - embassy_executor
+                        - raw
+                        - timer_queue
+                      args: []
+                  value: OpaqueData @ 0x3FC80F4C
+                  children:
+                    - name:
+                        Named: data
+                      type_name:
+                        Array:
+                          item_type_name:
+                            Base: u8
+                          count: 4
+                      value: "[u8; 4] = [0, 0, 0, 0]"
+                      children:
+                        - name:
+                            Indexed: 0
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 1
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 2
+                          type_name:
+                            Base: u8
+                          value: "0"
+                        - name:
+                            Indexed: 3
+                          type_name:
+                            Base: u8
+                          value: "0"
   canonical_frame_address: 1070389120
 - function_name: "RunQueue::dequeue_all<{impl#9}::poll::{closure_env#0}>"
   source_location:
@@ -14048,7 +15386,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070075712
     - core_register:
         id: 4106
         roles:
@@ -14131,7 +15470,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -14140,7 +15480,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -14149,7 +15490,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -14158,7 +15500,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -14167,7 +15510,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -14176,7 +15520,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -14185,7 +15530,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -14194,7 +15540,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -14203,7 +15550,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -14212,7 +15560,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -14302,7 +15651,7 @@ expression: stack_frames
     Child Variables:
       name: LocalScopeRoot
       type_name: Unknown
-      value: "<unknown> { self = < <value optimized away by compiler, out of scope, or dropped> >, next = < Error: Cannot resolve register: Register(18) >, task = < Error: Cannot resolve register: Register(9) > }"
+      value: "<unknown> { self = < <value optimized away by compiler, out of scope, or dropped> >, next = Option<TaskRef> @ 0x00000000, task = TaskRef @ 0x3FC80F40 }"
       children:
         - name:
             Named: self
@@ -14315,22 +15664,709 @@ expression: stack_frames
             address: ~
         - name:
             Named: next
-          type_name: Unknown
-          value: "< Error: Cannot resolve register: Register(18) >"
+          type_name:
+            Struct:
+              ident: Option
+              namespace:
+                - core
+                - option
+              args:
+                - Type:
+                    Struct:
+                      ident: TaskRef
+                      namespace:
+                        - embassy_executor
+                        - raw
+                      args: []
+          value: Option<TaskRef> @ 0x00000000
           source_location:
             path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\embassy-executor-0.7.0\\src\\raw\\run_queue_critical_section.rs"
             line: 59
             column: ~
             address: ~
+          children:
+            - name:
+                Named: None
+              type_name:
+                Struct:
+                  ident: None
+                  namespace:
+                    - core
+                    - option
+                  args:
+                    - Type:
+                        Struct:
+                          ident: TaskRef
+                          namespace:
+                            - embassy_executor
+                            - raw
+                          args: []
+              value: None<TaskRef>
         - name:
             Named: task
-          type_name: Unknown
-          value: "< Error: Cannot resolve register: Register(9) >"
+          type_name:
+            Struct:
+              ident: TaskRef
+              namespace:
+                - embassy_executor
+                - raw
+              args: []
+          value: TaskRef @ 0x3FC80F40
           source_location:
             path: "C:\\Users\\bugad\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\embassy-executor-0.7.0\\src\\raw\\run_queue_critical_section.rs"
             line: 62
             column: ~
             address: ~
+          children:
+            - name:
+                Named: ptr
+              type_name:
+                Struct:
+                  ident: NonNull
+                  namespace:
+                    - core
+                    - ptr
+                    - non_null
+                  args:
+                    - Type:
+                        Struct:
+                          ident: TaskHeader
+                          namespace:
+                            - embassy_executor
+                            - raw
+                          args: []
+              value: NonNull<TaskHeader> @ 0x3FC80F40
+              children:
+                - name:
+                    Named: pointer
+                  type_name:
+                    Pointer:
+                      Struct:
+                        ident: "*const"
+                        namespace: []
+                        args:
+                          - Type:
+                              Struct:
+                                ident: TaskHeader
+                                namespace:
+                                  - embassy_executor
+                                  - raw
+                                args: []
+                  value: "*const TaskHeader @ 0x3FC80F40"
+                  children:
+                    - name:
+                        Named: state
+                      type_name:
+                        Struct:
+                          ident: State
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - state
+                          args: []
+                      value: State @ 0x3FC80F50
+                      children:
+                        - name:
+                            Named: state
+                          type_name:
+                            Struct:
+                              ident: Mutex
+                              namespace:
+                                - critical_section
+                                - mutex
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Base: u32
+                          value: Mutex<Cell<u32>> @ 0x3FC80F50
+                          children:
+                            - name:
+                                Named: inner
+                              type_name:
+                                Struct:
+                                  ident: UnsafeCell
+                                  namespace:
+                                    - core
+                                    - cell
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: Cell
+                                          namespace:
+                                            - core
+                                            - cell
+                                          args:
+                                            - Type:
+                                                Base: u32
+                              value: UnsafeCell<Cell<u32>> @ 0x3FC80F50
+                              children:
+                                - name:
+                                    Named: value
+                                  type_name:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Base: u32
+                                  value: Cell<u32> = 1
+                    - name:
+                        Named: run_queue_item
+                      type_name:
+                        Struct:
+                          ident: RunQueueItem
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - run_queue
+                          args: []
+                      value: RunQueueItem @ 0x3FC80F54
+                      children:
+                        - name:
+                            Named: next
+                          type_name:
+                            Struct:
+                              ident: Mutex
+                              namespace:
+                                - critical_section
+                                - mutex
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: Option
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                          value: Mutex<Cell<Option<TaskRef>>> @ 0x3FC80F54
+                          children:
+                            - name:
+                                Named: inner
+                              type_name:
+                                Struct:
+                                  ident: UnsafeCell
+                                  namespace:
+                                    - core
+                                    - cell
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: Cell
+                                          namespace:
+                                            - core
+                                            - cell
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: Option
+                                                  namespace:
+                                                    - core
+                                                    - option
+                                                  args:
+                                                    - Type:
+                                                        Struct:
+                                                          ident: TaskRef
+                                                          namespace:
+                                                            - embassy_executor
+                                                            - raw
+                                                          args: []
+                              value: UnsafeCell<Cell<Option<TaskRef>>> @ 0x3FC80F54
+                              children:
+                                - name:
+                                    Named: value
+                                  type_name:
+                                    Struct:
+                                      ident: Cell
+                                      namespace:
+                                        - core
+                                        - cell
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: Option
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                                  value: Cell<Option<TaskRef>> @ 0x3FC80F54
+                                  children:
+                                    - name:
+                                        Named: value
+                                      type_name:
+                                        Struct:
+                                          ident: Option
+                                          namespace:
+                                            - core
+                                            - option
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: TaskRef
+                                                  namespace:
+                                                    - embassy_executor
+                                                    - raw
+                                                  args: []
+                                      value: Option<TaskRef> @ 0x3FC80F54
+                                      children:
+                                        - name:
+                                            Named: None
+                                          type_name:
+                                            Struct:
+                                              ident: None
+                                              namespace:
+                                                - core
+                                                - option
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: TaskRef
+                                                      namespace:
+                                                        - embassy_executor
+                                                        - raw
+                                                      args: []
+                                          value: None<TaskRef>
+                    - name:
+                        Named: executor
+                      type_name:
+                        Struct:
+                          ident: AtomicPtr
+                          namespace:
+                            - core
+                            - sync
+                            - atomic
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: SyncExecutor
+                                  namespace:
+                                    - embassy_executor
+                                    - raw
+                                  args: []
+                      value: AtomicPtr<SyncExecutor> @ 0x3FC80F58
+                      children:
+                        - name:
+                            Named: value
+                          type_name:
+                            Pointer:
+                              Struct:
+                                ident: "*mut"
+                                namespace: []
+                                args:
+                                  - Type:
+                                      Struct:
+                                        ident: SyncExecutor
+                                        namespace:
+                                          - embassy_executor
+                                          - raw
+                                        args: []
+                          value: "*mut SyncExecutor @ 0x3FCCD7A8"
+                          children:
+                            - name:
+                                Named: run_queue
+                              type_name:
+                                Struct:
+                                  ident: RunQueue
+                                  namespace:
+                                    - embassy_executor
+                                    - raw
+                                    - run_queue
+                                  args: []
+                              value: RunQueue @ 0x3FCCD7A8
+                              children:
+                                - name:
+                                    Named: head
+                                  type_name:
+                                    Struct:
+                                      ident: Mutex
+                                      namespace:
+                                        - critical_section
+                                        - mutex
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: Cell
+                                              namespace:
+                                                - core
+                                                - cell
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: Option
+                                                      namespace:
+                                                        - core
+                                                        - option
+                                                      args:
+                                                        - Type:
+                                                            Struct:
+                                                              ident: TaskRef
+                                                              namespace:
+                                                                - embassy_executor
+                                                                - raw
+                                                              args: []
+                                  value: Mutex<Cell<Option<TaskRef>>> @ 0x3FCCD7A8
+                                  children:
+                                    - name:
+                                        Named: inner
+                                      type_name:
+                                        Struct:
+                                          ident: UnsafeCell
+                                          namespace:
+                                            - core
+                                            - cell
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: Cell
+                                                  namespace:
+                                                    - core
+                                                    - cell
+                                                  args:
+                                                    - Type:
+                                                        Struct:
+                                                          ident: Option
+                                                          namespace:
+                                                            - core
+                                                            - option
+                                                          args:
+                                                            - Type:
+                                                                Struct:
+                                                                  ident: TaskRef
+                                                                  namespace:
+                                                                    - embassy_executor
+                                                                    - raw
+                                                                  args: []
+                                      value: UnsafeCell<Cell<Option<TaskRef>>> @ 0x3FCCD7A8
+                                      children:
+                                        - name:
+                                            Named: value
+                                          type_name:
+                                            Struct:
+                                              ident: Cell
+                                              namespace:
+                                                - core
+                                                - cell
+                                              args:
+                                                - Type:
+                                                    Struct:
+                                                      ident: Option
+                                                      namespace:
+                                                        - core
+                                                        - option
+                                                      args:
+                                                        - Type:
+                                                            Struct:
+                                                              ident: TaskRef
+                                                              namespace:
+                                                                - embassy_executor
+                                                                - raw
+                                                              args: []
+                                          value: Cell<Option<TaskRef>> @ 0x3FCCD7A8
+                                          children:
+                                            - name:
+                                                Named: value
+                                              type_name:
+                                                Struct:
+                                                  ident: Option
+                                                  namespace:
+                                                    - core
+                                                    - option
+                                                  args:
+                                                    - Type:
+                                                        Struct:
+                                                          ident: TaskRef
+                                                          namespace:
+                                                            - embassy_executor
+                                                            - raw
+                                                          args: []
+                                              value: Option<TaskRef> @ 0x3FCCD7A8
+                                              children:
+                                                - name:
+                                                    Named: None
+                                                  type_name:
+                                                    Struct:
+                                                      ident: None
+                                                      namespace:
+                                                        - core
+                                                        - option
+                                                      args:
+                                                        - Type:
+                                                            Struct:
+                                                              ident: TaskRef
+                                                              namespace:
+                                                                - embassy_executor
+                                                                - raw
+                                                              args: []
+                                                  value: None<TaskRef>
+                            - name:
+                                Named: pender
+                              type_name:
+                                Struct:
+                                  ident: Pender
+                                  namespace:
+                                    - embassy_executor
+                                    - raw
+                                  args: []
+                              value: Pender @ 0x3FCCD7AC
+                              children:
+                                - name:
+                                    Named: __0
+                                  type_name:
+                                    Pointer:
+                                      Struct:
+                                        ident: "*mut"
+                                        namespace: []
+                                        args:
+                                          - Type:
+                                              Base: ()
+                                  value: "*mut () @ 0x00000010"
+                    - name:
+                        Named: poll_fn
+                      type_name:
+                        Struct:
+                          ident: SyncUnsafeCell
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - util
+                          args:
+                            - Type:
+                                Struct:
+                                  ident: Option
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: unsafe fn
+                                          namespace: []
+                                          args:
+                                            - Type:
+                                                Struct:
+                                                  ident: TaskRef
+                                                  namespace:
+                                                    - embassy_executor
+                                                    - raw
+                                                  args: []
+                      value: SyncUnsafeCell<Option<unsafe fn(TaskRef)>> @ 0x3FC80F5C
+                      children:
+                        - name:
+                            Named: value
+                          type_name:
+                            Struct:
+                              ident: Option
+                              namespace:
+                                - core
+                                - option
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: unsafe fn
+                                      namespace: []
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                          value: Option<unsafe fn(TaskRef)> @ 0x3FC80F5C
+                          children:
+                            - name:
+                                Named: Some
+                              type_name:
+                                Struct:
+                                  ident: Some
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Pointer:
+                                          Struct:
+                                            ident: unsafe fn
+                                            namespace: []
+                                            args:
+                                              - Type:
+                                                  Struct:
+                                                    ident: TaskRef
+                                                    namespace:
+                                                      - embassy_executor
+                                                      - raw
+                                                    args: []
+                              value: Some<*raw unsafe fn(TaskRef)> @ 0x3FC80F5C
+                              children:
+                                - name:
+                                    Named: __0
+                                  type_name:
+                                    Pointer:
+                                      Struct:
+                                        ident: unsafe fn
+                                        namespace: []
+                                        args:
+                                          - Type:
+                                              Struct:
+                                                ident: TaskRef
+                                                namespace:
+                                                  - embassy_executor
+                                                  - raw
+                                                args: []
+                                  value: "*raw unsafe fn(TaskRef) @ 0x42012214"
+                    - name:
+                        Named: timer_queue_item
+                      type_name:
+                        Struct:
+                          ident: TimerQueueItem
+                          namespace:
+                            - embassy_executor
+                            - raw
+                            - timer_queue
+                          args: []
+                      value: TimerQueueItem @ 0x3FC80F40
+                      children:
+                        - name:
+                            Named: next
+                          type_name:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Struct:
+                                      ident: Option
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                          value: Cell<Option<TaskRef>> @ 0x3FC80F48
+                          children:
+                            - name:
+                                Named: value
+                              type_name:
+                                Struct:
+                                  ident: Option
+                                  namespace:
+                                    - core
+                                    - option
+                                  args:
+                                    - Type:
+                                        Struct:
+                                          ident: TaskRef
+                                          namespace:
+                                            - embassy_executor
+                                            - raw
+                                          args: []
+                              value: Option<TaskRef> @ 0x3FC80F48
+                              children:
+                                - name:
+                                    Named: None
+                                  type_name:
+                                    Struct:
+                                      ident: None
+                                      namespace:
+                                        - core
+                                        - option
+                                      args:
+                                        - Type:
+                                            Struct:
+                                              ident: TaskRef
+                                              namespace:
+                                                - embassy_executor
+                                                - raw
+                                              args: []
+                                  value: None<TaskRef>
+                        - name:
+                            Named: expires_at
+                          type_name:
+                            Struct:
+                              ident: Cell
+                              namespace:
+                                - core
+                                - cell
+                              args:
+                                - Type:
+                                    Base: u64
+                          value: Cell<u64> = 452698
+                        - name:
+                            Named: payload
+                          type_name:
+                            Struct:
+                              ident: OpaqueData
+                              namespace:
+                                - embassy_executor
+                                - raw
+                                - timer_queue
+                              args: []
+                          value: OpaqueData @ 0x3FC80F4C
+                          children:
+                            - name:
+                                Named: data
+                              type_name:
+                                Array:
+                                  item_type_name:
+                                    Base: u8
+                                  count: 4
+                              value: "[u8; 4] = [0, 0, 0, 0]"
+                              children:
+                                - name:
+                                    Indexed: 0
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 1
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 2
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
+                                - name:
+                                    Indexed: 3
+                                  type_name:
+                                    Base: u8
+                                  value: "0"
   canonical_frame_address: 1070389120
 - function_name: "SyncExecutor::poll"
   source_location:
@@ -14433,7 +16469,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070075712
     - core_register:
         id: 4106
         roles:
@@ -14516,7 +16553,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -14525,7 +16563,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -14534,7 +16573,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -14543,7 +16583,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -14552,7 +16593,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -14561,7 +16603,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -14570,7 +16613,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -14579,7 +16623,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -14588,7 +16633,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -14597,7 +16643,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -14800,7 +16847,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 1070075712
     - core_register:
         id: 4106
         roles:
@@ -14883,7 +16931,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -14892,7 +16941,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -14901,7 +16951,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -14910,7 +16961,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -14919,7 +16971,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -14928,7 +16981,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -14937,7 +16991,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -14946,7 +17001,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -14955,7 +17011,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -14964,7 +17021,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -15261,7 +17319,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -15270,7 +17329,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -15279,7 +17339,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -15288,7 +17349,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -15297,7 +17359,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -15306,7 +17369,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -15315,7 +17379,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -15324,7 +17389,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -15333,7 +17399,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -15768,7 +17835,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -15851,7 +17919,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -15860,7 +17929,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -15869,7 +17939,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -15878,7 +17949,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -15887,7 +17959,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -15896,7 +17969,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -15905,7 +17979,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -15914,7 +17989,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -15923,7 +17999,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -15932,7 +18009,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -16569,7 +18647,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -16652,7 +18731,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -16661,7 +18741,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -16670,7 +18751,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -16679,7 +18761,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -16688,7 +18771,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -16697,7 +18781,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -16706,7 +18791,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -16715,7 +18801,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -16724,7 +18811,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -16733,7 +18821,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -16951,7 +19040,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -17034,7 +19124,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -17043,7 +19134,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -17052,7 +19144,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -17061,7 +19154,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -17070,7 +19164,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -17079,7 +19174,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -17088,7 +19184,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -17097,7 +19194,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -17106,7 +19204,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -17115,7 +19214,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -19414,7 +21514,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -19497,7 +21598,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -19506,7 +21608,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -19515,7 +21618,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -19524,7 +21628,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -19533,7 +21638,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -19542,7 +21648,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -19551,7 +21658,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -19560,7 +21668,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -19569,7 +21678,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -19578,7 +21688,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -20409,7 +22520,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -20492,7 +22604,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -20501,7 +22614,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -20510,7 +22624,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -20519,7 +22634,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -20528,7 +22644,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -20537,7 +22654,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -20546,7 +22664,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -20555,7 +22674,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -20564,7 +22684,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -20573,7 +22694,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -20766,7 +22888,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -20849,7 +22972,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -20858,7 +22982,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -20867,7 +22992,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -20876,7 +23002,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -20885,7 +23012,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -20894,7 +23022,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -20903,7 +23032,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -20912,7 +23042,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -20921,7 +23052,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -20930,7 +23062,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -21123,7 +23256,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -21206,7 +23340,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -21215,7 +23350,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -21224,7 +23360,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -21233,7 +23370,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -21242,7 +23380,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -21251,7 +23390,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -21260,7 +23400,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -21269,7 +23410,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -21278,7 +23420,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -21287,7 +23430,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
@@ -21524,7 +23668,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 9
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4106
         roles:
@@ -21607,7 +23752,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 18
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4115
         roles:
@@ -21616,7 +23762,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 19
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4116
         roles:
@@ -21625,7 +23772,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 20
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4117
         roles:
@@ -21634,7 +23782,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 21
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4118
         roles:
@@ -21643,7 +23792,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 22
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4119
         roles:
@@ -21652,7 +23802,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 23
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4120
         roles:
@@ -21661,7 +23812,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 24
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4121
         roles:
@@ -21670,7 +23822,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 25
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4122
         roles:
@@ -21679,7 +23832,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 26
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4123
         roles:
@@ -21688,7 +23842,8 @@ expression: stack_frames
         data_type:
           UnsignedInteger: 32
       dwarf_id: 27
-      value: ~
+      value:
+        U32: 0
     - core_register:
         id: 4124
         roles:
