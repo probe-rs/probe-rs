@@ -736,19 +736,15 @@ fn unwind_register_using_rule(
 
             register_rule_string = format!("CFA {register_rule:?}");
 
-            let value = read_saved_register(
-                memory,
-                debug_register,
-                previous_frame_register_address,
-                address_size,
-            )
-            .inspect_err(|_| {
-                tracing::error!(
-                    "UNWIND: Rule: Offset {} from address {:#010x}",
-                    address_offset,
-                    unwind_cfa
-                );
-            })?;
+            let value =
+                read_saved_register(memory, debug_register, previous_frame_register_address)
+                    .inspect_err(|_| {
+                        tracing::error!(
+                            "UNWIND: Rule: Offset {} from address {:#010x}",
+                            address_offset,
+                            unwind_cfa
+                        );
+                    })?;
             Some(value)
         }
 
@@ -802,10 +798,9 @@ fn read_saved_register(
     memory: &mut dyn MemoryInterface,
     debug_register: &CoreRegister,
     address: u64,
-    address_size: usize,
 ) -> Result<RegisterValue, Error> {
-    // TODO: This should be the size of the register, not the address size.
-    let result = match address_size {
+    let register_size = debug_register.size_in_bits().div_ceil(8);
+    let result = match register_size {
         4 => {
             let mut buff = [0u8; 4];
             memory
@@ -818,7 +813,11 @@ fn read_saved_register(
                 .read(address, &mut buff)
                 .map(|_| RegisterValue::U64(u64::from_le_bytes(buff)))
         }
-        _ => return Err(unsupported_address_size(address_size)),
+        _ => {
+            return Err(Error::Other(format!(
+                "UNWIND: Register {debug_register} with size {register_size} bytes not supported."
+            )));
+        }
     };
 
     result.map_err(|error| {
@@ -826,7 +825,7 @@ fn read_saved_register(
             "UNWIND: Failed to read value for register {} from address {} ({} bytes): {}",
             debug_register,
             RegisterValue::from(address),
-            4,
+            register_size,
             error
         ))
     })
@@ -1017,10 +1016,13 @@ fn add_to_address(address: u64, offset: i64, address_size_in_bytes: usize) -> u6
 mod test {
     use gimli::RegisterRule;
     use probe_rs::{
-        InstructionSet, RegisterRole, RegisterValue, Xlen,
+        CoreRegisters, InstructionSet, RegisterRole, RegisterValue, Xlen,
         architecture::{
             arm::core::registers::cortex_m::{self, CORTEX_M_CORE_REGISTERS},
-            riscv::registers::RISCV_CORE_REGISTERS,
+            riscv::{
+                registers::{RISCV_CORE_REGISTERS, RISCV_WITH_FP_CORE_REGISTERS},
+                registers64::RISCV64_WITH_FP_CORE_REGISTERS,
+            },
         },
         test::MockMemory,
     };
@@ -1186,6 +1188,74 @@ mod test {
         .unwrap();
 
         assert_eq!(value, DwarfUnwind::Value(expected_value));
+    }
+
+    fn riscv_debug_registers(
+        registers: &'static CoreRegisters,
+        values: &[(u16, u32)],
+    ) -> DebugRegisters {
+        DebugRegisters::from_core_registers(registers, |id| {
+            let dwarf_id = registers
+                .all_registers()
+                .find(|register| register.id() == *id)
+                .and_then(|register| register.dwarf_id());
+            let value = values
+                .iter()
+                .find(|(column, _)| Some(*column) == dwarf_id)
+                .map_or(0, |(_, value)| *value);
+            Some(RegisterValue::U32(value))
+        })
+    }
+
+    #[test]
+    fn unwind_register_from_mscratch() {
+        let callee_frame_registers =
+            riscv_debug_registers(&RISCV_CORE_REGISTERS, &[(0x1340, 0x4080_1000)]);
+        let t0 = callee_frame_registers.get_register_by_dwarf_id(5).unwrap();
+
+        let value = unwind_register_using_rule(
+            t0.core_register,
+            &callee_frame_registers,
+            None,
+            &mut MockMemory::new(),
+            RegisterRule::Register(gimli::Register(0x1340)),
+            &RiscvExceptionHandler,
+        )
+        .unwrap();
+
+        assert_eq!(
+            value,
+            DwarfUnwind::Value(Some(RegisterValue::U32(0x4080_1000)))
+        );
+    }
+
+    #[test]
+    fn unwind_fcsr_from_stack() {
+        let cfa = 0x4080_0000;
+        let mut memory = MockMemory::new();
+        memory.add_word_range(cfa + 8, &[0x20, 0xdead_beef]);
+
+        for registers in [
+            &RISCV_WITH_FP_CORE_REGISTERS,
+            &RISCV64_WITH_FP_CORE_REGISTERS,
+        ] {
+            let callee_frame_registers = riscv_debug_registers(registers, &[(0x1003, 0x81)]);
+            let fcsr = callee_frame_registers
+                .get_register_by_dwarf_id(0x1003)
+                .unwrap();
+
+            let value = unwind_register_using_rule(
+                fcsr.core_register,
+                &callee_frame_registers,
+                Some(cfa),
+                &mut memory,
+                RegisterRule::Offset(8),
+                &RiscvExceptionHandler,
+            )
+            .unwrap();
+
+            assert_eq!(value, DwarfUnwind::Value(Some(RegisterValue::U32(0x20))));
+        }
     }
 
     #[test]

@@ -62,6 +62,11 @@ fn test_register_write(_definition: &DutDefinition, core: &mut Core) -> TestResu
             }
         }
 
+        let width = register.size_in_bits();
+        if width < 64 && test_value >> width != 0 {
+            test_value = 1;
+        }
+
         // Write new value
 
         core.write_core_reg(register, test_value)?;

@@ -57,6 +57,7 @@ use super::registers::{
     GP,
     MCAUSE,
     MEPC,
+    MSCRATCH,
     MSTATUS,
     // Integer registers
     PC,
@@ -153,6 +154,7 @@ static RISCV64_COMMON_REGS_SET: &[CoreRegister] = &[
     registers::as_64bit(MEPC),
     registers::as_64bit(MCAUSE),
     registers::as_64bit(MSTATUS),
+    registers::as_64bit(MSCRATCH),
 ];
 
 static RISCV64_WITH_FP_REGS_SET: &[CoreRegister] = &[

@@ -115,7 +115,12 @@ impl DebugRegisters {
         mut reg_value: impl FnMut(&RegisterId) -> Option<RegisterValue>,
     ) -> Self {
         let mut debug_registers = Vec::<DebugRegister>::new();
-        for core_register in regs.core_registers() {
+        let fpu_status_with_dwarf_id = regs
+            .fpu_status_registers()
+            .into_iter()
+            .flatten()
+            .filter(|register| register.dwarf_id().is_some());
+        for core_register in regs.core_registers().chain(fpu_status_with_dwarf_id) {
             // Check to ensure the register type is compatible with u64.
             if matches!(core_register.data_type(), RegisterDataType::UnsignedInteger(size_in_bits) if size_in_bits <= 64)
             {
