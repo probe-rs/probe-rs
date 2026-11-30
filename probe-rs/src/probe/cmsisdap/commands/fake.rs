@@ -22,6 +22,8 @@ type Responder = Box<dyn FnMut(&[u8]) -> Reply + Send>;
 pub(crate) struct FakeProbe {
     /// Every command written, from the command ID on.
     pub(crate) sent: Vec<Vec<u8>>,
+    /// The USB timeout each command was written with.
+    pub(crate) sent_timeouts: Vec<Duration>,
     /// Replies that a read or a drain can take.
     ready: VecDeque<Vec<u8>>,
     /// Replies that arrive while a read waits, after any drain before it.
@@ -46,6 +48,7 @@ impl FakeProbe {
     ) -> Arc<Mutex<Self>> {
         Arc::new(Mutex::new(Self {
             sent: Vec::new(),
+            sent_timeouts: Vec::new(),
             ready: VecDeque::new(),
             late: VecDeque::new(),
             held: VecDeque::new(),
@@ -59,6 +62,7 @@ impl FakeProbe {
 
     pub(crate) fn write(&mut self, command: &[u8]) {
         self.sent.push(command.to_vec());
+        self.sent_timeouts.push(self.usb_timeout);
         let abort = command.first() == Some(&CommandId::TransferAbort.id());
         if abort && self.abort_interrupts {
             self.ready.extend(self.late.drain(..));

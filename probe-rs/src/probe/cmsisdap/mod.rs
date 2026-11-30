@@ -34,9 +34,10 @@ use crate::{
                 CmsisDapError, RequestError, SendError,
                 general::info::{
                     CapabilitiesCommand, FirmwareVersionCommand, PacketCountCommand,
-                    ProductFirmwareVersionCommand, ProductIdCommand, SWOTraceBufferSizeCommand,
-                    SerialNumberCommand, TargetBoardNameCommand, TargetBoardVendorCommand,
-                    TargetDeviceNameCommand, TargetDeviceVendorCommand, VendorCommand,
+                    PacketSizeCommand, ProductFirmwareVersionCommand, ProductIdCommand,
+                    SWOTraceBufferSizeCommand, SerialNumberCommand, TargetBoardNameCommand,
+                    TargetBoardVendorCommand, TargetDeviceNameCommand, TargetDeviceVendorCommand,
+                    VendorCommand,
                 },
             },
         },
@@ -235,6 +236,7 @@ const BACKLOG_IDLE: Duration = Duration::from_millis(100);
 
 /// What `new_from_device` asks the probe about itself.
 struct ProbeInfo {
+    packet_size: u16,
     packet_count: u8,
     capabilities: Capabilities,
     swo_buffer_size: Option<usize>,
@@ -245,13 +247,6 @@ impl CmsisDap {
         // Discard anything left in buffer, as otherwise
         // we'll get out of sync between requests and responses.
         device.drain();
-
-        // Before anything else is asked of the probe. Until this returns, the size a report has to
-        // be to reach the device is a guess if the HID report descriptor gave none -- and some
-        // answer nothing at all until they receive a full one, which is what the retrying inside
-        // here is for. Anything sent before it can go unanswered on those probes for reasons that
-        // have nothing to do with the probe's state.
-        let packet_size = device.find_packet_size()? as u16;
 
         // A probe that still owes replies from an earlier session answers the start of this one
         // with the previous one's data. Drain properly, prompt out what it is holding, and ask
@@ -268,10 +263,13 @@ impl CmsisDap {
         }
 
         let ProbeInfo {
+            packet_size,
             packet_count,
             capabilities: caps,
             swo_buffer_size,
         } = info?;
+        // Only now that the answers are known to be the probe's own.
+        device.set_packet_size(packet_size.into());
 
         Ok(Self {
             device,
@@ -295,7 +293,9 @@ impl CmsisDap {
     }
 
     fn read_probe_info(device: &mut CmsisDapDevice) -> Result<ProbeInfo, CmsisDapError> {
-        // Read remaining probe information.
+        let packet_size = commands::send_command_once(device, &PacketSizeCommand {})?;
+        tracing::debug!("Probe packet size is {}", packet_size);
+
         let packet_count = commands::send_command_once(device, &PacketCountCommand {})?;
         tracing::debug!("Probe buffers {} packets", packet_count);
 
@@ -321,6 +321,7 @@ impl CmsisDap {
         ))?;
 
         Ok(ProbeInfo {
+            packet_size,
             packet_count,
             capabilities,
             swo_buffer_size,
@@ -1578,16 +1579,37 @@ mod tests {
         assert_eq!(usb_timeout, DEFAULT_USB_TIMEOUT);
     }
 
+    /// The `DAP_Info` packet size requests written to `probe`, with their USB timeouts.
+    fn packet_size_requests(probe: &FakeProbe) -> Vec<std::time::Duration> {
+        let requests = probe.sent.iter().zip(&probe.sent_timeouts);
+        requests
+            .filter(|(command, _)| command.starts_with(&[0x00, 0xFF]))
+            .map(|(_, timeout)| *timeout)
+            .collect()
+    }
+
     #[test]
-    fn a_retried_packet_size_keeps_the_usb_timeout() {
-        let mut answered = false;
-        let probe = FakeProbe::shared(64, move |command| match command {
-            [0x00, 0xFF, ..] if !std::mem::replace(&mut answered, true) => Reply::None,
+    fn the_packet_size_is_asked_once_with_the_full_usb_timeout() {
+        let probe = FakeProbe::shared(64, |command| standard_reply(command, 512, 4));
+        let dap = CmsisDap::new_from_device(CmsisDapDevice::Fake(probe.clone())).unwrap();
+        assert_eq!(dap.packet_size(), 512);
+
+        let probe = probe.lock().unwrap();
+        assert_eq!(probe.max_packet_size, 512);
+        assert_eq!(packet_size_requests(&probe), [DEFAULT_USB_TIMEOUT]);
+    }
+
+    #[test]
+    fn a_probe_that_does_not_answer_the_packet_size_is_not_asked_again() {
+        let probe = FakeProbe::shared(64, |command| match command {
+            [0x00, 0xFF, ..] => Reply::None,
             _ => standard_reply(command, 64, 4),
         });
-        let _dap = CmsisDap::new_from_device(CmsisDapDevice::Fake(probe.clone())).unwrap();
-        let usb_timeout = probe.lock().unwrap().usb_timeout;
-        assert_eq!(usb_timeout, DEFAULT_USB_TIMEOUT);
+        let open = CmsisDap::new_from_device(CmsisDapDevice::Fake(probe.clone()));
+        assert!(open.is_err());
+
+        let probe = probe.lock().unwrap();
+        assert_eq!(packet_size_requests(&probe), [DEFAULT_USB_TIMEOUT]);
     }
 
     #[test]
