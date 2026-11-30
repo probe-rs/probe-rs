@@ -1484,6 +1484,69 @@ mod test {
         insta::assert_yaml_snapshot!(snapshot_name, stack_frames);
     }
 
+    #[test]
+    fn a_cyclic_pointer_in_a_wrapper_type_has_a_value() {
+        // The executor's run queue head, null in the capture, becomes an `AtomicPtr` to the task.
+        // The task's `executor` field points back at the executor.
+        const RUN_QUEUE_HEAD: u64 = 0x4086_D9B8;
+        const TASK_HEADER: u32 = 0x4080_10A8;
+
+        let debug_info =
+            load_test_elf_as_debug_info("debug-unwind-tests/esp32c6_1.86.0/firmware.elf");
+        let mut adapter = CoreDump::load(&get_path_for_test_files(
+            "debug-unwind-tests/esp32c6_1.86.0/async_task.coredump",
+        ))
+        .unwrap();
+        let (range, data) = adapter
+            .data
+            .iter_mut()
+            .find(|(range, _)| range.contains(&RUN_QUEUE_HEAD))
+            .unwrap();
+        let offset = (RUN_QUEUE_HEAD - range.start) as usize;
+        data[offset..offset + 4].copy_from_slice(&TASK_HEADER.to_le_bytes());
+
+        let initial_registers = DebugRegisters::from_coredump(&adapter);
+        let exception_handler = exception_handler_for_core(adapter.core_type());
+        let instruction_set = adapter.instruction_set();
+        let mut stack_frames = debug_info
+            .unwind(
+                &mut adapter,
+                initial_registers,
+                exception_handler.as_ref(),
+                Some(instruction_set),
+                1000,
+            )
+            .unwrap();
+
+        let pointer = format!("*mut TaskHeader @ {TASK_HEADER:#010X}");
+        let mut saw_head = false;
+        for frame in &mut stack_frames {
+            let Some(local_variables) = &mut frame.local_variables else {
+                continue;
+            };
+            local_variables.recurse_deferred_variables(
+                &debug_info,
+                &mut adapter,
+                MAX_VARIABLE_DEPTH,
+                &StackFrameInfo {
+                    registers: &frame.registers,
+                    frame_base: frame.frame_base,
+                    canonical_frame_address: frame.canonical_frame_address,
+                    caller: None,
+                },
+            );
+            let root = local_variables.root_variable().variable_key;
+            saw_head |= has_value(local_variables, root, &pointer);
+        }
+        assert!(saw_head);
+    }
+
+    fn has_value(cache: &VariableCache, key: ObjectRef, value: &str) -> bool {
+        cache.get_children(key).any(|child| {
+            child.to_string(cache) == value || has_value(cache, child.variable_key, value)
+        })
+    }
+
     /// Expand every variable below `key` except a device register, and report how many device
     /// registers the walk left unexpanded.
     fn expand_around_registers(
