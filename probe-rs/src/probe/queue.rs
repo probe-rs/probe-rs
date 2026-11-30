@@ -166,6 +166,11 @@ impl<Op, E: std::error::Error + Send + Sync + 'static> Batch<Op, E> {
         self.batch.schedule_preserved(id, cmd)
     }
 
+    /// Schedule a command ahead of the remaining commands, so it executes next.
+    pub(crate) fn schedule_front(&mut self, cmd: impl Into<Op>) -> Handle<CommandResult> {
+        self.batch.schedule_front(cmd)
+    }
+
     pub(crate) fn replace_remaining(&mut self, ops: Vec<(HandleId, Op)>) {
         self.batch.replace_remaining(ops);
     }
@@ -521,6 +526,13 @@ impl<Op> ErasedBatch<Op> {
 
     fn schedule_preserved(&mut self, id: HandleId, command: impl Into<Op>) {
         self.commands.push((id, command.into()));
+    }
+
+    fn schedule_front(&mut self, command: impl Into<Op>) -> Handle<CommandResult> {
+        let handle = Handle::unconverted();
+        self.commands
+            .insert(self.cursor, (handle.id().clone(), command.into()));
+        handle
     }
 
     /// Returns the number of commands in the batch.
