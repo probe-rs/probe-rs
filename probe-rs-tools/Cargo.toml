@@ -140,6 +140,7 @@ git-version = "0.3"
 
 [dev-dependencies]
 pretty_assertions = "1.4.0"
+proptest = "1"
 test-case = "3"
 tokio-tungstenite = "0.30"
 probe-rs = { version = "0.32.0", path = "../probe-rs", features = ["test"] }
