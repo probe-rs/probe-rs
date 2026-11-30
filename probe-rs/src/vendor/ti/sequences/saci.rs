@@ -114,6 +114,8 @@ bitfield! {
     /// 0: RXD empty.
     /// 1: RXD has a word ready to read.
     pub rxd_ready, _: 0;
+    /// The ROM is still processing the command.
+    pub cmd_working, _: 2;
 }
 
 impl RxCtrlRegister {
@@ -275,6 +277,20 @@ pub fn poll_rx_ctrl(interface: &mut dyn DapAccess, timeout: Duration) -> Result<
     }
 }
 
+/// Poll RX_CTRL until the ROM is done with the words it has received, or the timeout elapses.
+fn poll_cmd_working(interface: &mut dyn DapAccess, timeout: Duration) -> Result<(), ArmError> {
+    let start = Instant::now();
+    loop {
+        if !RxCtrlRegister::read(interface)?.cmd_working() {
+            return Ok(());
+        }
+        if start.elapsed() >= timeout {
+            return Err(ArmError::Timeout);
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Send a single-word SACI command (e.g. DEBUG_EXIT_SACI_HALT).
 pub fn send_command(interface: &mut dyn DapAccess, command: u32) -> Result<(), ArmError> {
     let sec_ap: FullyQualifiedApAddress = ApSel::SecAp.into();
@@ -325,17 +341,26 @@ pub fn send_words(
         // sending continuation words.
         poll_tx_ctrl(interface, timeout)?;
         interface.write_raw_ap_register(&sec_ap, regs::TX_CTRL, 0)?;
+    }
 
-        for &word in &words[1..] {
-            poll_tx_ctrl(interface, timeout)?;
-            interface.write_raw_ap_register(&sec_ap, regs::TX_DATA, word)?;
-        }
+    send_more_words(interface, &words[1..], timeout)
+}
+
+/// Send more words of the current SACI command, after [`send_words`] started it.
+fn send_more_words(
+    interface: &mut dyn DapAccess,
+    words: &[u32],
+    timeout: Duration,
+) -> Result<(), ArmError> {
+    let sec_ap: FullyQualifiedApAddress = ApSel::SecAp.into();
+
+    for &word in words {
+        poll_tx_ctrl(interface, timeout)?;
+        interface.write_raw_ap_register(&sec_ap, regs::TX_DATA, word)?;
     }
 
     // Final poll to confirm the last word has been consumed.
-    poll_tx_ctrl(interface, timeout)?;
-
-    Ok(())
+    poll_tx_ctrl(interface, timeout)
 }
 
 /// Read one response word from the device.
@@ -535,16 +560,22 @@ fn ccfg_is_valid(interface: &mut dyn DapAccess) -> Result<bool, ArmError> {
     ))
 }
 
-/// Provisions the HSM firmware with HSM_FW_PROVISION: the command word, the image size in words,
-/// then the image. It must be the first command of the SACI session.
+/// Provisions the HSM firmware with HSM_FW_PROVISION: the command word and the image size in
+/// words, then the image once the ROM has processed them. It must run before the HSM boots, so as
+/// the first command of the SACI session.
 pub fn provision_hsm(interface: &mut dyn DapAccess, image: &[u8]) -> Result<(), ArmError> {
     tracing::info!(
         "CC23xx/CC27xx: provisioning {} bytes of HSM firmware",
         image.len()
     );
-    let mut words = vec![cmd::HSM_FW_PROVISION, (image.len() / 4) as u32];
-    words.extend(pack_words(image, 0xFF));
-    send_words(interface, &words, Duration::from_millis(500))?;
+    let header = [cmd::HSM_FW_PROVISION, (image.len() / 4) as u32];
+    send_words(interface, &header, Duration::from_millis(500))?;
+    poll_cmd_working(interface, Duration::from_secs(10))?;
+    send_more_words(
+        interface,
+        &pack_words(image, 0xFF),
+        Duration::from_millis(500),
+    )?;
     let response = read_response(interface, Duration::from_secs(30))?;
     check_result(response, "HSM_FW_PROVISION")
 }
