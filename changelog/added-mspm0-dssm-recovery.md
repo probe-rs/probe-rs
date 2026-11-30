@@ -1,0 +1,1 @@
+With `--allow-erase-all`, probe-rs now recovers an MSPM0 whose core has locked up by mass-erasing main flash through the boot ROM's mailbox, except on the MSPM0C and MSPS families, which have no such erase. NONMAIN, and so the device's debug access policy, is left untouched. An MSPM0 whose debug access policy shuts the AHB-AP is reported as such.
