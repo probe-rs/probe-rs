@@ -36,27 +36,37 @@ impl TargetDescriptionXmlOverride for RuntimeTarget {
 }
 
 impl RuntimeTarget {
-    pub(crate) fn load_target_desc(&mut self) -> Result<(), anyhow::Error> {
-        // Disabled cores can't be queried, so use the first core whose metadata can be read.
-        let (core_type, primary) = (0..self.cores.len())
-            .find_map(|position| {
-                let metadata = self.core_metadata(position).ok()?;
-                Some((self.cores[position].core_type, metadata))
-            })
-            .ok_or_else(|| anyhow!("None of the GDB stub's cores is enabled"))?;
-
-        self.target_desc =
-            build_target_description(primary.registers, core_type, primary.instruction_set);
-        Ok(())
-    }
-
-    pub(crate) fn build_memory_map_xml(&self) -> Result<String, anyhow::Error> {
-        // Same core as the target description: the first one with metadata.
-        let (core_type, metadata) = self
+    pub(crate) fn load_target_desc(&mut self) -> Result<usize, anyhow::Error> {
+        // `cores_status` skips disabled cores and fails on any other error.
+        let cores = self.cores.iter().map(|core| core.index as u32).collect();
+        let enabled = self
+            .block_on(self.session.cores_status(Some(cores)))?
+            .statuses;
+        let position = self
             .cores
             .iter()
-            .find_map(|core| Some((core.core_type, core.metadata?)))
+            .position(|core| {
+                enabled
+                    .iter()
+                    .any(|(index, _)| *index as usize == core.index)
+            })
             .ok_or_else(|| anyhow!("None of the GDB stub's cores is enabled"))?;
+        let metadata = self.core_metadata(position)?;
+
+        self.target_desc = build_target_description(
+            metadata.registers,
+            self.cores[position].core_type,
+            metadata.instruction_set,
+        );
+        Ok(position)
+    }
+
+    pub(crate) fn build_memory_map_xml(&self, position: usize) -> Result<String, anyhow::Error> {
+        let core = &self.cores[position];
+        let metadata = core
+            .metadata
+            .ok_or_else(|| anyhow!("Core {} has no metadata", core.index))?;
+        let core_type = core.core_type;
 
         let address_size = metadata
             .registers

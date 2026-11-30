@@ -161,8 +161,8 @@ impl RuntimeTarget {
             };
 
             self.halt_all_cores()?;
-            self.load_target_desc()?;
-            self.memory_map_xml = Some(self.build_memory_map_xml()?);
+            let primary = self.load_target_desc()?;
+            self.memory_map_xml = Some(self.build_memory_map_xml(primary)?);
 
             let state_machine = GdbStub::new(stream)
                 .run_state_machine(self)
