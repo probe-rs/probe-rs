@@ -166,6 +166,11 @@ impl<Op, E: std::error::Error + Send + Sync + 'static> Batch<Op, E> {
         self.batch.schedule_preserved(id, cmd)
     }
 
+    /// Schedule a command ahead of the remaining commands, so it executes next.
+    pub(crate) fn schedule_front(&mut self, cmd: impl Into<Op>) -> Handle<CommandResult> {
+        self.batch.schedule_front(cmd)
+    }
+
     pub(crate) fn replace_remaining(&mut self, ops: Vec<(HandleId, Op)>) {
         self.batch.replace_remaining(ops);
     }
@@ -210,7 +215,7 @@ impl<Op, E: std::error::Error + Send + Sync + 'static> Batch<Op, E> {
     /// Iterate over the operations in the batch, in the order of the schedule.
     ///
     /// A probe driver walks the batch with this method.
-    pub fn iter(&self) -> impl Iterator<Item = &(HandleId, Op)> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &(HandleId, Op)> + ExactSizeIterator {
         self.batch.iter()
     }
 
@@ -523,6 +528,13 @@ impl<Op> ErasedBatch<Op> {
         self.commands.push((id, command.into()));
     }
 
+    fn schedule_front(&mut self, command: impl Into<Op>) -> Handle<CommandResult> {
+        let handle = Handle::unconverted();
+        self.commands
+            .insert(self.cursor, (handle.id().clone(), command.into()));
+        handle
+    }
+
     /// Returns the number of commands in the batch.
     pub fn len(&self) -> usize {
         self.commands[self.cursor..].len()
@@ -533,7 +545,9 @@ impl<Op> ErasedBatch<Op> {
         self.len() == 0
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &(HandleId, Op)> {
+    pub(crate) fn iter(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = &(HandleId, Op)> + ExactSizeIterator {
         self.commands[self.cursor..].iter()
     }
 
