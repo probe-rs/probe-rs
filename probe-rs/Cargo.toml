@@ -25,7 +25,7 @@ default = ["builtin-targets", "cmsisdap_v1", "hidapi-basic-udev", "builtin-forma
 flate2 = ["dep:flate2"]
 
 # Enable all built in targets.
-builtin-targets = ["dep:bincode", "dep:probe-rs-target"]
+builtin-targets = ["dep:postcard", "dep:probe-rs-target"]
 cmsisdap_v1 = ["dep:hidapi"]
 # Selects hidapi's Linux backend for CMSIS-DAP v1. An application with its own hidapi
 # dependency can turn default features off and select the backend there.
@@ -47,7 +47,7 @@ probe-rs-target.workspace = true
 serde.workspace = true
 yaml_serde.workspace = true
 
-bincode = { version = "2", features = ["serde"], optional = true }
+postcard = { version = "1.0", default-features = false, features = ["use-std"], optional = true }
 bitfield = "0.21.0"
 bitvec = "1"
 hidapi = { version = "2.6.4", default-features = false, features = [
@@ -90,7 +90,7 @@ dunce = { version = "1.0.5", optional = true }
 nix = { version = "0.32", features = ["fs"] }
 
 [build-dependencies]
-probe-rs-target = { workspace = true, optional = true, features = ["bincode"] }
+probe-rs-target = { workspace = true, optional = true, features = ["postcard"] }
 
 [dev-dependencies]
 env_logger = "0.11"
