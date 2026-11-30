@@ -370,6 +370,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107383060
   frame_base: 1070389808
@@ -816,6 +824,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107383022
   frame_base: 1070389808
@@ -1334,6 +1350,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107383022
   frame_base: 1070389808
@@ -1720,6 +1744,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107382728
   frame_base: 1070389824
@@ -2079,6 +2111,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107382748
   frame_base: 1070389840
@@ -2428,6 +2468,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107381304
   frame_base: 1070389856
@@ -2787,6 +2835,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107412374
   frame_base: 1070389888
@@ -3135,6 +3191,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107390920
   frame_base: 1070389984
@@ -3632,6 +3696,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1077412368
   frame_base: 1070390000
@@ -3986,6 +4058,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1077413270
   frame_base: ~
@@ -4341,6 +4421,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107368724
   frame_base: ~
@@ -4701,6 +4789,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107368724
   frame_base: 1070390080
@@ -5050,6 +5146,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107368682
   frame_base: 1070390096
@@ -5399,6 +5503,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107363550
   frame_base: 1070390112
@@ -5748,6 +5860,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107363780
   frame_base: 1070390128
@@ -6924,6 +7044,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107382366
   frame_base: 1070392240
@@ -9130,6 +9258,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107381488
   frame_base: 1070392256
@@ -9479,6 +9615,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107382540
   frame_base: 1070392272
@@ -9828,6 +9972,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107385690
   frame_base: 1070392288
@@ -10205,6 +10357,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107362172
   frame_base: 1070392320
@@ -10580,6 +10740,14 @@ expression: stack_frames
       dwarf_id: 4864
       value:
         U32: 6273
+    - core_register:
+        id: 832
+        roles:
+          - Core: mscratch
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: 4928
+      value: ~
   pc:
     U32: 1107362022
   frame_base: ~
