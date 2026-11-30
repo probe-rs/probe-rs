@@ -8,7 +8,7 @@ use bitfield::bitfield;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::architecture::arm::DapAccess;
+use crate::architecture::arm::{ArmDebugInterface, DapAccess};
 use crate::architecture::arm::{ArmError, FullyQualifiedApAddress};
 
 // ---- Access port selection --------------------------------------------------
@@ -413,67 +413,110 @@ const SKIP_USER_RECORD: u32 = 1 << 1;
 /// FLASH_VERIFY_CCFG_SECTOR: check that the sector is blank.
 const BLANK_CHECK: u32 = 1 << 15;
 
+/// The answer to a SACI erase command.
+#[derive(Debug)]
+pub struct Erased {
+    /// The result code.
+    pub result: SaciResult,
+    /// The chipEraseRetain masks of the sectors that the erase kept.
+    pub retained: Vec<u32>,
+}
+
 /// Sends a SACI erase command and returns its result.
 pub fn erase_command(
     interface: &mut dyn DapAccess,
     command: u32,
     parameters: u32,
-) -> Result<SaciResult, ArmError> {
+) -> Result<Erased, ArmError> {
     let words = [make_header(command, parameters), cmd::FLASH_KEY];
     send_words(interface, &words, Duration::from_millis(200))?;
 
-    let response = read_response(interface, Duration::from_secs(30))?;
+    // An erase answers within about 25 ms.
+    let response = read_response(interface, Duration::from_secs(5))?;
     // The retained sector masks follow.
+    let mut retained = Vec::new();
     for _ in 0..response >> 24 {
         let mask = read_response(interface, Duration::from_millis(100))?;
         tracing::debug!("CC23xx/CC27xx: retained sectors {mask:#010x}");
+        retained.push(mask);
     }
-    Ok(SaciResult::from(((response >> 16) & 0xFF) as u8))
+    Ok(Erased {
+        result: SaciResult::from(((response >> 16) & 0xFF) as u8),
+        retained,
+    })
 }
 
 /// Erases the chip as the SACI download path does, keeping the sectors that the CCFG retains
 /// when possible.
-pub fn erase_chip(interface: &mut dyn DapAccess) -> Result<SaciResult, ArmError> {
+pub fn erase_chip(interface: &mut dyn ArmDebugInterface) -> Result<Erased, ArmError> {
     // Retaining sectors needs a valid CCFG. With an invalid one, the ROM doesn't refuse the
     // option: it erases the sectors too.
     if ccfg_is_valid(interface)? {
         tracing::info!(
             "CC23xx/CC27xx: erasing the chip, keeping the sectors that the CCFG retains"
         );
-        erase_command(interface, cmd::FLASH_ERASE_CHIP, RETAIN_SECTORS)
-    } else if ccfg_is_blank(interface)? {
-        // Erasing the application never erases the HSM firmware. Parts without an HSM don't
-        // have the command.
-        tracing::info!("CC23xx/CC27xx: no CCFG, erasing the application sectors");
-        match erase_command(interface, cmd::FLASH_ERASE_MAIN_APP, 0)? {
-            SaciResult::InvalidCmdId => {
-                tracing::info!("CC23xx/CC27xx: no FLASH_ERASE_MAIN_APP, erasing the chip");
-                erase_command(interface, cmd::FLASH_ERASE_CHIP, 0)
+        match erase_command(interface, cmd::FLASH_ERASE_CHIP, RETAIN_SECTORS) {
+            // The CC23x0 ROM never answers when CCFG chipEraseRetain.mainSectors32_255 has a bit
+            // clear that the flash does not have (31:28 on CC23x0R5, 31:12 on CC23x0R2). It finds
+            // this before it erases anything.
+            Err(ArmError::Timeout) => {
+                tracing::warn!(
+                    "CC23xx/CC27xx: no answer to the chip erase with retain (on CC23x0, CCFG \
+                     chipEraseRetain.mainSectors32_255 has reserved bits clear), erasing the \
+                     application sectors"
+                );
+                reset_device(interface);
+                interface.reinitialize()?;
+                erase_main_app(interface)
             }
-            result => Ok(result),
+            result => result,
         }
+    } else if ccfg_is_blank(interface)? {
+        tracing::info!("CC23xx/CC27xx: no CCFG, erasing the application sectors");
+        erase_main_app(interface)
     } else {
         tracing::warn!("CC23xx/CC27xx: invalid CCFG, erasing the retained sectors too");
         erase_command(interface, cmd::FLASH_ERASE_CHIP, 0)
     }
 }
 
-/// Whether the CCFG passes a FLASH_VERIFY_CCFG_SECTOR check with `parameters`.
-fn verify_ccfg(interface: &mut dyn DapAccess, parameters: u32) -> Result<bool, ArmError> {
+/// Erases the application sectors, which never erases the HSM firmware. Parts without an HSM don't
+/// have the command: erases the chip there.
+fn erase_main_app(interface: &mut dyn DapAccess) -> Result<Erased, ArmError> {
+    match erase_command(interface, cmd::FLASH_ERASE_MAIN_APP, 0)? {
+        Erased {
+            result: SaciResult::InvalidCmdId,
+            ..
+        } => {
+            tracing::info!("CC23xx/CC27xx: no FLASH_ERASE_MAIN_APP, erasing the chip");
+            erase_command(interface, cmd::FLASH_ERASE_CHIP, 0)
+        }
+        erased => Ok(erased),
+    }
+}
+
+/// The result of a FLASH_VERIFY_CCFG_SECTOR check with `parameters`.
+fn verify_ccfg(interface: &mut dyn DapAccess, parameters: u32) -> Result<SaciResult, ArmError> {
     let header = make_header(cmd::FLASH_VERIFY_CCFG_SECTOR, parameters);
     send_words(interface, &[header, 0, 0, 0, 0], Duration::from_millis(200))?;
     let response = read_response(interface, Duration::from_secs(5))?;
-    Ok(SaciResult::from(((response >> 16) & 0xFF) as u8) == SaciResult::Success)
+    Ok(SaciResult::from(((response >> 16) & 0xFF) as u8))
 }
 
 /// Whether the CCFG sector is blank.
 fn ccfg_is_blank(interface: &mut dyn DapAccess) -> Result<bool, ArmError> {
-    verify_ccfg(interface, BLANK_CHECK)
+    Ok(verify_ccfg(interface, BLANK_CHECK)? == SaciResult::Success)
 }
 
 /// Whether the CCFG is valid: its embedded CRCs match, apart from the user record's.
+///
+/// NOT_ALLOWED means that the FCFG, the SCFG or a valid CCFG forbids flash verify, so the check
+/// can't tell. That counts as valid: with an invalid CCFG, the ROM ignores the retain option.
 fn ccfg_is_valid(interface: &mut dyn DapAccess) -> Result<bool, ArmError> {
-    verify_ccfg(interface, SKIP_USER_RECORD)
+    Ok(matches!(
+        verify_ccfg(interface, SKIP_USER_RECORD)?,
+        SaciResult::Success | SaciResult::NotAllowed
+    ))
 }
 
 // ---- Utility functions ------------------------------------------------------

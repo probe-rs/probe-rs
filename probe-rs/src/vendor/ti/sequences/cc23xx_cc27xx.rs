@@ -1,7 +1,7 @@
 //! Sequences for CC23xx/CC27xx devices.
 use std::ops::{DerefMut, Range};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -347,6 +347,7 @@ impl ArmDebugSequence for CC23xxCC27xx {
             saci_flash_mode: Arc::clone(&self.saci_flash_mode),
             is_saci_download: Arc::clone(&self.is_saci_download),
             xcfgs_pending: AtomicU8::new(0),
+            retained: Mutex::new([u32::MAX; 4]),
         }))
     }
 
@@ -424,6 +425,9 @@ pub struct CC23xxCC27xxFlashSequence {
     /// The configuration sectors that the current download still has to program through SACI:
     /// [`PENDING_CCFG`] and [`PENDING_SCFG`].
     xcfgs_pending: AtomicU8,
+    /// The VIMS WEPR values that the last erase left: the ROM write-protects the sectors that it
+    /// kept until the next reset.
+    retained: Mutex<[u32; 4]>,
 }
 
 const PENDING_CCFG: u8 = 1 << 0;
@@ -478,12 +482,12 @@ impl DebugEraseSequence for MainAppEraseSequence {
         tracing::info!("CC23xx/CC27xx: erasing the application sectors with FLASH_ERASE_MAIN_APP");
         let result = reset_into_saci_mode(interface, &self.saci_flash_mode)
             .and_then(|()| saci::erase_command(interface, saci::cmd::FLASH_ERASE_MAIN_APP, 0))
-            .and_then(|result| match result {
+            .and_then(|erased| match erased.result {
                 SaciResult::InvalidCmdId => {
                     tracing::info!("CC23xx/CC27xx: no FLASH_ERASE_MAIN_APP");
                     saci::erase_chip(interface)
                 }
-                result => Ok(result),
+                _ => Ok(erased),
             });
 
         // The ROM doesn't exit SACI in the session that erased the application: reset again.
@@ -491,7 +495,7 @@ impl DebugEraseSequence for MainAppEraseSequence {
         saci::reset_device(interface);
         interface.reinitialize()?;
 
-        match result? {
+        match result?.result {
             SaciResult::Success => Ok(()),
             result => Err(ArmError::Other(format!("SACI erase failed: {result:?}"))),
         }
@@ -516,6 +520,19 @@ fn main_sector_protected(wepr: &[u32; 4], sector: u64) -> bool {
         _ => return false,
     };
     register & (1 << bit) == 0
+}
+
+/// The VIMS WEPR values for the chipEraseRetain masks of an erase response, as
+/// [`main_sector_protected`] reads them: the ROM writes the inverted masks there. CC23x0 returns 2
+/// masks, and its second one starts at sector 32 instead of 0.
+fn retained_wepr(masks: &[u32]) -> [u32; 4] {
+    let mask = |i| masks.get(i).copied().unwrap_or(0);
+    let weprb0 = if masks.len() == 2 {
+        mask(1) << 4
+    } else {
+        mask(1)
+    };
+    [!mask(0), !weprb0, !mask(2), u32::MAX]
 }
 
 fn covers<'a>(blocks: impl Iterator<Item = (u64, &'a [u8])>, range: &Range<u64>) -> bool {
@@ -917,8 +934,9 @@ impl DebugFlashSequence for CC23xxCC27xxFlashSequence {
     /// The sectors that the CCFG retains are kept when possible. On parts with an HSM, they hold
     /// its firmware, which probe-rs can't provision again.
     fn erase_all(&self, session: &mut Session) -> Result<(), crate::Error> {
-        let result = saci::erase_chip(session.get_arm_interface()?)?;
-        Self::check_erase(result)
+        let erased = saci::erase_chip(session.get_arm_interface()?)?;
+        *self.retained.lock().unwrap() = retained_wepr(&erased.retained);
+        Self::check_erase(erased.result)
     }
 
     fn program(
@@ -953,7 +971,18 @@ impl DebugFlashSequence for CC23xxCC27xxFlashSequence {
                 // A SACI download starts with an erase, which leaves the page blank.
                 tracing::debug!("CC23xx/CC27xx: page at {address:#010x} is blank, not programmed");
             }
-            FlashRegion::Main => self.program_main(interface, address, data)?,
+            FlashRegion::Main => {
+                // A page is never larger than a sector.
+                let sector = address / MAIN_SECTOR_SIZE;
+                if main_sector_protected(&self.retained.lock().unwrap(), sector) {
+                    return Err(ArmError::Other(format!(
+                        "the download writes MAIN sector {sector} at {address:#x}, which CCFG \
+                         chipEraseRetain keeps and the ROM write-protects after the erase"
+                    ))
+                    .into());
+                }
+                self.program_main(interface, address, data)?
+            }
         }
         Ok(())
     }
@@ -1029,6 +1058,24 @@ mod tests {
         assert!(!main_sector_protected(&wepr, 48));
         assert!(main_sector_protected(&wepr, 256));
         assert!(!main_sector_protected(&wepr, 264));
+    }
+
+    #[test]
+    fn retained_masks_protect_like_wepr() {
+        // CC2340R5: sector 31, and sectors 32-39.
+        let wepr = retained_wepr(&[1 << 31, 0xF000_0001]);
+        assert!(!main_sector_protected(&wepr, 30));
+        assert!(main_sector_protected(&wepr, 31));
+        assert!(main_sector_protected(&wepr, 39));
+        assert!(!main_sector_protected(&wepr, 40));
+        // CC27xx: sectors 32-39, and the HSM in sectors 464-511.
+        let wepr = retained_wepr(&[0, 1 << 4, 0xFC00_0000]);
+        assert!(main_sector_protected(&wepr, 32));
+        assert!(!main_sector_protected(&wepr, 40));
+        assert!(!main_sector_protected(&wepr, 463));
+        assert!(main_sector_protected(&wepr, 464));
+        // No retain.
+        assert!(!main_sector_protected(&retained_wepr(&[]), 0));
     }
 
     #[test]
