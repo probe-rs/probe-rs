@@ -21,7 +21,7 @@ serde_with = { version = "3.8", default-features = false, features = [
     "indexmap_2",
 ] }
 
-bincode = { version = "2", features = ["serde"], optional = true }
+postcard = { version = "1.0", default-features = false, features = ["use-std"], optional = true }
 yaml_serde = { version = "0.10", optional = true }
 
 [dev-dependencies]
@@ -29,7 +29,7 @@ proptest = "1"
 yaml_serde.workspace = true
 
 [features]
-bincode = ["dep:bincode", "dep:yaml_serde"]
+postcard = ["dep:postcard", "dep:yaml_serde"]
 
 [lints]
 workspace = true

@@ -30,7 +30,7 @@ fn handle_builtin_targets() {
     };
 
     let out_dir = env::var("OUT_DIR").unwrap();
-    let dest_path = Path::new(&out_dir).join("targets.bincode");
+    let dest_path = Path::new(&out_dir).join("targets.postcard");
 
     let mut source_paths = vec![PathBuf::from("targets")];
 
