@@ -144,7 +144,7 @@ pub(crate) static ARM32_COMMON_REGS_SET: &[CoreRegister] = &[
         id: RegisterId(9),
         dwarf_id: Some(9),
         data_type: RegisterDataType::UnsignedInteger(32),
-        unwind_rule: UnwindRule::Clear,
+        unwind_rule: UnwindRule::Preserve,
     },
     CoreRegister {
         roles: &[RegisterRole::Core("R10")],
@@ -165,7 +165,7 @@ pub(crate) static ARM32_COMMON_REGS_SET: &[CoreRegister] = &[
         id: RegisterId(12),
         dwarf_id: Some(12),
         data_type: RegisterDataType::UnsignedInteger(32),
-        unwind_rule: UnwindRule::Preserve,
+        unwind_rule: UnwindRule::Clear,
     },
     SP,
     RA,
