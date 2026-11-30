@@ -337,6 +337,8 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
     fn resume_core(&mut self) -> Result<(), Error> {
         self.state.semihosting_command = None;
         self.interface.resume_core()?;
+        // Resume ends this halt, so `pc_written` no longer applies.
+        self.state.pc_written = false;
         Ok(())
     }
 
