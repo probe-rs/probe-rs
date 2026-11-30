@@ -109,12 +109,10 @@ impl SteppingMode {
                             continue;
                         }
                         other_error => {
-                            core_status = core.status()?;
-                            program_counter = core
-                                .read_core_reg(core.program_counter().id())?
-                                .try_into()?;
-                            tracing::error!("Error during step ({:?}): {}", self, other_error);
-                            return Ok((core_status, program_counter));
+                            // Report the error. The caller shows where the core is.
+                            return Err(DebugError::WarnAndContinue {
+                                message: other_error.to_string(),
+                            });
                         }
                     }
                 }
