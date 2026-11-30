@@ -431,29 +431,36 @@ impl ArmDebugSequence for CC23xxCC27xx {
 const HSM_IMAGE_HEADER_SIZE: usize = 0x410;
 /// The magic of TI's HSM firmware images.
 const HSM_IMAGE_MAGIC: (usize, &[u8; 4]) = (0x404, b"FWr\0");
-/// The offset of the payload size in TI's HSM firmware images.
-const HSM_IMAGE_PAYLOAD_SIZE: usize = 0x408;
+/// The offset of the payload length in TI's HSM firmware images.
+const HSM_IMAGE_PAYLOAD_LEN: usize = 0x408;
 
 /// Returns the HSM firmware image at the start of `data`, without the padding after it.
 fn hsm_image(data: &[u8]) -> Result<&[u8], ArmError> {
     let (offset, magic) = HSM_IMAGE_MAGIC;
-    if data.len() < HSM_IMAGE_HEADER_SIZE || &data[offset..offset + 4] != magic {
-        return Err(ArmError::Other(
-            "CC23xx/CC27xx: the data in the HSM region is not an HSM firmware image".to_string(),
-        ));
-    }
-    let payload = u32::from_le_bytes(
-        data[HSM_IMAGE_PAYLOAD_SIZE..HSM_IMAGE_PAYLOAD_SIZE + 4]
+    let header = data
+        .get(..HSM_IMAGE_HEADER_SIZE)
+        .filter(|header| &header[offset..offset + 4] == magic)
+        .ok_or_else(|| {
+            ArmError::Other(
+                "CC23xx/CC27xx: the data in the HSM region is not an HSM firmware image"
+                    .to_string(),
+            )
+        })?;
+    let payload_len = u32::from_le_bytes(
+        header[HSM_IMAGE_PAYLOAD_LEN..HSM_IMAGE_PAYLOAD_LEN + 4]
             .try_into()
-            .unwrap(),
-    ) as usize;
-    let size = HSM_IMAGE_HEADER_SIZE + payload;
-    if size > data.len() || !size.is_multiple_of(4) {
-        return Err(ArmError::Other(format!(
-            "CC23xx/CC27xx: invalid HSM firmware image size {size:#x}"
-        )));
-    }
-    Ok(&data[..size])
+            .map_err(|_| ArmError::Other("CC23xx/CC27xx: invalid HSM image header".to_string()))?,
+    );
+    usize::try_from(payload_len)
+        .ok()
+        .and_then(|payload_len| HSM_IMAGE_HEADER_SIZE.checked_add(payload_len))
+        .filter(|size| size.is_multiple_of(4))
+        .and_then(|size| data.get(..size))
+        .ok_or_else(|| {
+            ArmError::Other(format!(
+                "CC23xx/CC27xx: invalid HSM firmware image payload length {payload_len:#x}"
+            ))
+        })
 }
 
 /// Host-side flash programming implementation for CC23xx/CC27xx devices.
@@ -989,7 +996,7 @@ impl DebugFlashSequence for CC23xxCC27xxFlashSequence {
                         .to_string(),
                 ));
             }
-            tracing::info!("CC23xx/CC27xx: HSM firmware image, through SACI");
+            tracing::info!("CC23xx/CC27xx: programming the HSM firmware image through SACI");
             self.is_saci_download.store(true, Ordering::SeqCst);
             return Ok(true);
         }
@@ -1229,5 +1236,32 @@ mod tests {
         assert!(!covers(std::iter::empty(), &range));
         let large = [0u8; 0x1000];
         assert!(covers([(0x800, &large[..])].into_iter(), &range));
+    }
+
+    #[test]
+    fn hsm_image_rejects_malformed_images() {
+        fn image(payload_len: u32, len: usize) -> Vec<u8> {
+            let mut data = vec![0xff; len];
+            let (offset, magic) = HSM_IMAGE_MAGIC;
+            data[offset..offset + 4].copy_from_slice(magic);
+            data[HSM_IMAGE_PAYLOAD_LEN..HSM_IMAGE_PAYLOAD_LEN + 4]
+                .copy_from_slice(&payload_len.to_le_bytes());
+            data
+        }
+
+        // The padding after the payload is cut off.
+        let data = image(0x100, 0x1000);
+        assert_eq!(
+            hsm_image(&data).unwrap().len(),
+            HSM_IMAGE_HEADER_SIZE + 0x100
+        );
+
+        let mut data = image(0x100, 0x1000);
+        data[HSM_IMAGE_MAGIC.0] = 0;
+        assert!(hsm_image(&data).is_err());
+        assert!(hsm_image(&image(0x100, 0x1000)[..HSM_IMAGE_HEADER_SIZE - 1]).is_err());
+        assert!(hsm_image(&image(0x1000, 0x1000)).is_err());
+        assert!(hsm_image(&image(0x101, 0x1000)).is_err());
+        assert!(hsm_image(&image(u32::MAX, 0x1000)).is_err());
     }
 }
