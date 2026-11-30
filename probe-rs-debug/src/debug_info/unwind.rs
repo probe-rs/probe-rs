@@ -1018,7 +1018,11 @@ mod test {
     use probe_rs::{
         CoreRegisters, InstructionSet, RegisterRole, RegisterValue, Xlen,
         architecture::{
-            arm::core::registers::cortex_m::{self, CORTEX_M_CORE_REGISTERS},
+            arm::core::registers::{
+                aarch32::AARCH32_WITH_FP_16_CORE_REGISTERS,
+                aarch64::AARCH64_CORE_REGISTERS,
+                cortex_m::{self, CORTEX_M_CORE_REGISTERS},
+            },
             riscv::{
                 registers::{RISCV_CORE_REGISTERS, RISCV_WITH_FP_CORE_REGISTERS},
                 registers64::RISCV64_WITH_FP_CORE_REGISTERS,
@@ -1030,7 +1034,10 @@ mod test {
     use super::{DwarfUnwind, unwind_program_counter_register, unwind_register_using_rule};
     use crate::{
         DebugRegister, DebugRegisters,
-        exception_handling::{armv7m::ArmV7MExceptionHandler, riscv::RiscvExceptionHandler},
+        exception_handling::{
+            UnimplementedExceptionHandler, armv7m::ArmV7MExceptionHandler,
+            riscv::RiscvExceptionHandler,
+        },
     };
 
     #[test]
@@ -1307,5 +1314,74 @@ mod test {
         .unwrap();
 
         assert_eq!(value, DwarfUnwind::Value(Some(RegisterValue::U32(0xcafe))));
+    }
+
+    #[test]
+    fn aarch64_frame_pointer_is_callee_saved() {
+        let callee_frame_registers =
+            DebugRegisters::from_core_registers(&AARCH64_CORE_REGISTERS, |id| {
+                Some(RegisterValue::U64(0x1000 + u64::from(id.0)))
+            });
+        let fp = callee_frame_registers
+            .get_register_by_role(&RegisterRole::FramePointer)
+            .unwrap();
+
+        let value = unwind_register_using_rule(
+            fp.core_register,
+            &callee_frame_registers,
+            Some(0x8000_0000),
+            &mut MockMemory::new(),
+            RegisterRule::Undefined,
+            &UnimplementedExceptionHandler,
+        )
+        .unwrap();
+
+        assert_eq!(value, DwarfUnwind::Value(fp.value));
+    }
+
+    #[test]
+    fn aarch32_callee_saved_fpu_registers() {
+        let callee_frame_registers =
+            DebugRegisters::from_core_registers(&AARCH32_WITH_FP_16_CORE_REGISTERS, |id| {
+                Some(RegisterValue::U64(0x1000 + u64::from(id.0)))
+            });
+        let d0 = callee_frame_registers
+            .get_register_by_dwarf_id(256)
+            .unwrap();
+        let d8 = callee_frame_registers
+            .get_register_by_dwarf_id(264)
+            .unwrap();
+        let unwind_undefined = |register: &DebugRegister| {
+            unwind_register_using_rule(
+                register.core_register,
+                &callee_frame_registers,
+                None,
+                &mut MockMemory::new(),
+                RegisterRule::Undefined,
+                &UnimplementedExceptionHandler,
+            )
+            .unwrap()
+        };
+
+        assert_eq!(unwind_undefined(d0), DwarfUnwind::Value(None));
+        assert_eq!(unwind_undefined(d8), DwarfUnwind::Value(d8.value));
+
+        let cfa = 0x2000_0000;
+        let mut memory = MockMemory::new();
+        memory.add_word_range(cfa - 8, &[0x8765_4321, 0x0fed_cba9]);
+        let saved = unwind_register_using_rule(
+            d8.core_register,
+            &callee_frame_registers,
+            Some(cfa),
+            &mut memory,
+            RegisterRule::Offset(-8),
+            &UnimplementedExceptionHandler,
+        )
+        .unwrap();
+
+        assert_eq!(
+            saved,
+            DwarfUnwind::Value(Some(RegisterValue::U64(0x0fed_cba9_8765_4321)))
+        );
     }
 }
