@@ -226,15 +226,9 @@ fn output_report_size(descriptor: &[u8]) -> Option<u16> {
 
 /// Manual override of HID report size, for when the report descriptor gives none.
 ///
-/// This is only needed for devices which:
-///
-/// 1. Don't use the default 64 bytes, and
-/// 2. Don't respond to being asked the report size until they've received a full packet,
-///    causing a long delay at startup as many 64-byte packets must be sent with a timeout
-///    between each one.
-///
-/// Devices not on this list will still work but with a slow startup time
-/// as the packet size is auto-determined.
+/// This is only needed for devices which don't use the default 64 bytes. They don't answer
+/// until they have received a whole report, so one that is not on this list can't be opened
+/// unless its report descriptor can be read. OpenOCD keeps a list like this too.
 fn hid_report_size(device: &hidapi::DeviceInfo) -> usize {
     // EDBG are 512-bytes and don't respond until you give them 512 bytes.
     // The nEDBG on the Curiosity Nano boards also says "EDBG" in its
@@ -249,8 +243,6 @@ fn hid_report_size(device: &hidapi::DeviceInfo) -> usize {
     }
 
     // Default for almost all CMSIS-DAPv1 devices.
-    // Devices are queried at startup for their packet size so it can usually be increased quickly
-    // if needed; only some devices are annoying to query the packet size so are worth an override.
     64
 }
 

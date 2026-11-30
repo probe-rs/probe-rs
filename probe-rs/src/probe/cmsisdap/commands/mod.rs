@@ -61,9 +61,6 @@ pub enum CmsisDapError {
     /// USB Error reading SWO data.
     SwoReadError(#[source] std::io::Error),
 
-    /// Could not determine a suitable packet size for this probe.
-    NoPacketSize,
-
     /// Could not connect to the probe over TCP.
     TcpConnect(#[source] std::io::Error),
 
@@ -412,51 +409,6 @@ impl CmsisDapDevice {
             #[cfg(test)]
             CmsisDapDevice::Fake(probe) => probe.lock().unwrap().max_packet_size = packet_size,
         }
-    }
-
-    /// Attempt to determine the correct packet size for this device.
-    ///
-    /// Tries to request the CMSIS-DAP maximum packet size, allowing several
-    /// failures to accommodate some buggy probes which must receive a full
-    /// packet worth of data before responding, but we don't know how much
-    /// data that is before we get a response.
-    ///
-    /// The device is then configured to use the detected size, which is returned.
-    pub(super) fn find_packet_size(&mut self) -> Result<usize, CmsisDapError> {
-        // Use a short USB timeout when determining packet size as otherwise we wait
-        // several seconds each time for enough data to accumulate.
-        let old_timeout = self.usb_timeout();
-        self.set_usb_timeout(Duration::from_millis(50));
-        for repeat in 0..16 {
-            tracing::debug!("Attempt {} to find packet size", repeat + 1);
-            match send_command_once(self, &PacketSizeCommand {}) {
-                Ok(size) => {
-                    tracing::debug!("Success: packet size is {}", size);
-                    self.set_usb_timeout(old_timeout);
-                    self.set_packet_size(size as usize);
-                    return Ok(size as usize);
-                }
-
-                // Ignore timeouts and retry.
-                Err(CmsisDapError::Send {
-                    source: SendError::Timeout,
-                    ..
-                }) => (),
-
-                // A reply to a command from before this device was opened. It has now been read
-                // and the rest of the queue discarded with it, so the next attempt gets its own.
-                Err(CmsisDapError::Send {
-                    source: SendError::CommandIdMismatch(..),
-                    ..
-                }) => (),
-
-                // Raise other errors.
-                Err(e) => return Err(e),
-            }
-        }
-
-        // If we didn't return early, no sizes worked, report an error.
-        Err(CmsisDapError::NoPacketSize)
     }
 
     /// Bring requests and replies back into step.
