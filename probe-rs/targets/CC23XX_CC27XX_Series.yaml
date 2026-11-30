@@ -14,6 +14,9 @@ chip_detection:
     0xe8af23: CC2745R10Q1
     0x9d6301: CC2755P10 # CC2755R105E0WRHAR, same memory
     0xe66301: CC2755P10 # CC2755P105E0WRHAR
+    0x41a2a5: CC2746R20Q1
+    0x3f4dd8: CC2764R20Q1
+    0x5e2e59: CC2766R20Q1
 variants:
 - name: CC2340R5
   cores:
@@ -109,6 +112,52 @@ variants:
     range:
       start: 0x20000000
       end: 0x20028800
+    cores:
+    - main
+  - !Nvm
+    name: CCFG
+    range:
+      start: 0x4e020000
+      end: 0x4e020800
+    cores:
+    - main
+    access:
+      execute: false
+  - !Nvm
+    name: SCFG
+    range:
+      start: 0x4e040000
+      end: 0x4e040400
+    cores:
+    - main
+    access:
+      execute: false
+  flash_algorithms:
+  - cc27xx-flash
+  - cc27xx-flash-scfg
+
+- name: CC2746R20Q1
+  package_variants:
+  - CC2764R20Q1
+  - CC2766R20Q1
+  cores:
+  - name: main
+    type: armv8m
+    core_access_options: !Arm
+      ap: !v1 0
+  memory_map:
+  - !Nvm
+    range:
+      start: 0x0
+      end: 0x200000
+    cores:
+    - main
+    access:
+      boot: true
+  - !Ram
+    range:
+      start: 0x20000000
+      end: 0x20040000
     cores:
     - main
   - !Nvm

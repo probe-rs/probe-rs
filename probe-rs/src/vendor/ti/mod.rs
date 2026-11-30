@@ -206,6 +206,20 @@ mod tests {
         assert_eq!(cfg_ap_chip_name(&registry, 0x80e6_6301), Some("CC2755P10"));
         assert_eq!(cfg_ap_chip_name(&registry, 0x80e6_6302), None);
 
+        // For the cc274x_cc276x series
+        assert_eq!(
+            cfg_ap_chip_name(&registry, 0x8041_a2a5),
+            Some("CC2746R20Q1")
+        );
+        assert_eq!(
+            cfg_ap_chip_name(&registry, 0x803f_4dd8),
+            Some("CC2764R20Q1")
+        );
+        assert_eq!(
+            cfg_ap_chip_name(&registry, 0x805e_2e59),
+            Some("CC2766R20Q1")
+        );
+
         for family in registry.families() {
             for method in &family.chip_detection {
                 let ChipDetectionMethod::TiCfgAp(detection) = method else {
