@@ -14,6 +14,19 @@ use probe_rs::{
 const MEPC_DWARF_ID: u16 = DWARF_CSR_BASE + 0x341;
 const MCAUSE_DWARF_ID: u16 = DWARF_CSR_BASE + 0x342;
 
+const STACK_OVERFLOW: &str = "Stack overflow";
+
+/// Whether `mcause` is the reserved exception code 14, which esp-riscv-rt's stubs write when the
+/// stack pointer is below the stack at a trap. They move the stack pointer to the top of the stack
+/// before they build their frame.
+///
+/// The stubs that save no state leave `mcause` in the CSR, where a later trap on the exception path
+/// replaces it. The overflow then goes unnoticed, and the unwind continues from the top of the
+/// stack.
+fn is_stack_overflow(mcause: u32) -> bool {
+    mcause & (1 << 31) == 0 && mcause & 0xFFF == 14
+}
+
 /// The trap frame that an assembly stub pushes between a trap and the Rust handler. The stubs
 /// carry no unwind information, so the interrupted frame has to be recovered from `mepc` and the
 /// trap frame instead. The layout is known for the stubs in [`KNOWN_STUBS`] only.
@@ -403,24 +416,47 @@ impl RiscvExceptionHandler {
             register.value = Some(RegisterValue::U32(value));
         }
 
-        // The stub reserves the trap frame before it calls into Rust, and we only ever reach this
-        // frame through that call, so the interrupted stack pointer is above the frame.
-        let interrupted_stack_pointer = frame_address + stub.frame_words * address_size as u64;
+        // The stub moves the stack pointer to the top of the stack before it builds its frame on a
+        // stack overflow, so the interrupted stack pointer is lost, and so is every frame below
+        // this one.
+        let (description, source_location, stack_pointer, program_counter) =
+            if is_stack_overflow(raw_exception) {
+                let trap_address = trap_pc.try_into()?;
+                (
+                    match debug_info.innermost_function_name(trap_address) {
+                        Some(function) => format!("{STACK_OVERFLOW} in {function}"),
+                        None => STACK_OVERFLOW.to_string(),
+                    },
+                    debug_info.get_source_location(trap_address),
+                    None,
+                    None,
+                )
+            } else {
+                // The stub reserves the trap frame before it calls into Rust, and we only ever reach
+                // this frame through that call, so the interrupted stack pointer is above the frame.
+                let interrupted_stack_pointer =
+                    frame_address + stub.frame_words * address_size as u64;
+                (
+                    exception_description(raw_exception.into()),
+                    None,
+                    Some(registers.address_to_register_value(interrupted_stack_pointer)),
+                    Some(trap_pc),
+                )
+            };
         registers
             .get_register_mut_by_role(&RegisterRole::StackPointer)?
-            .value = Some(registers.address_to_register_value(interrupted_stack_pointer));
-
+            .value = stack_pointer;
         registers
             .get_register_mut_by_role(&RegisterRole::ProgramCounter)?
-            .value = Some(trap_pc);
+            .value = program_counter;
 
         Ok(Some(ExceptionInfo {
             raw_exception,
-            description: exception_description(raw_exception.into()),
+            description: description.clone(),
             handler_frame: StackFrame {
                 id: get_object_reference(),
-                function_name: exception_description(raw_exception.into()),
-                source_location: None,
+                function_name: description,
+                source_location,
                 registers,
                 pc: trap_pc,
                 frame_base: None,
@@ -500,8 +536,9 @@ mod test {
     };
 
     use super::{
-        ESP_RISCV_RT_0_1, ESP_RISCV_RT_0_8, KNOWN_STUBS, KnownStub, MCAUSE_DWARF_ID, MEPC_DWARF_ID,
-        RISCV_RT_RV32E, RiscvExceptionHandler, TrapStub, exception_description, known_stub,
+        ESP_RISCV_RT_0_1, ESP_RISCV_RT_0_8, ESP_RISCV_RT_0_9_1, KNOWN_STUBS, KnownStub,
+        MCAUSE_DWARF_ID, MEPC_DWARF_ID, RISCV_RT, RISCV_RT_RV32E, RiscvExceptionHandler, TrapStub,
+        exception_description, known_stub,
     };
     use crate::{
         DebugInfo, DebugRegisters,
@@ -667,6 +704,32 @@ mod test {
                 register(&info, dwarf_id as u16),
                 Some(RegisterValue::U32(dwarf_id)),
                 "x{dwarf_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stack_overflow_stops_the_unwind() {
+        // esp-riscv-rt 0.10.0 to 0.12.0 (and older versions with `fix-sp`), and esp-riscv-rt 0.13
+        // on with riscv-rt's stub.
+        let saved = esp_riscv_rt_frame(16, 14);
+        for (stub, frame, csrs) in [
+            (&ESP_RISCV_RT_0_9_1, &saved[..], (0, 0)),
+            (&RISCV_RT, &[0; 16][..], (INTERRUPTED_PC, 14)),
+        ] {
+            let info = layout_trap_frame(stub, &RISCV_CORE_REGISTERS, frame, csrs).unwrap();
+
+            assert_eq!(info.description, "Stack overflow in exception_level_b");
+            assert_eq!(info.handler_frame.pc, RegisterValue::U32(INTERRUPTED_PC));
+            assert_eq!(register(&info, 2), None, "sp");
+            assert!(
+                info.handler_frame
+                    .registers
+                    .get_program_counter()
+                    .unwrap()
+                    .value
+                    .is_none(),
+                "the unwind continues"
             );
         }
     }
