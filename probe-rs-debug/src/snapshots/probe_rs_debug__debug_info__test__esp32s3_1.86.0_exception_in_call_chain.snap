@@ -1,5 +1,6 @@
 ---
 source: probe-rs-debug/src/debug_info.rs
+assertion_line: 1484
 expression: stack_frames
 ---
 - function_name: syscall_readonly
@@ -188,6 +189,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107400077
   frame_base: 1070446304
@@ -450,6 +631,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107400077
   frame_base: 1070446304
@@ -786,6 +1147,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107400065
   frame_base: 1070446304
@@ -1019,6 +1560,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107399984
   frame_base: 1070446352
@@ -1226,6 +1947,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107399997
   frame_base: 1070446384
@@ -1422,6 +2323,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107398170
   frame_base: 1070446416
@@ -2115,6 +3196,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107418114
   frame_base: 1070446448
@@ -3208,6 +4469,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1077383015
   frame_base: 1070446496
@@ -3613,6 +5054,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1077382822
   frame_base: 1070446656
@@ -4013,6 +5634,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 393219
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1077382240
   frame_base: ~
@@ -4200,6 +6001,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107393531
   frame_base: ~
@@ -4392,6 +6373,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107393531
   frame_base: 1070446944
@@ -4588,6 +6749,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107393514
   frame_base: 1070446976
@@ -4784,6 +7125,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107385670
   frame_base: 1070447008
@@ -4980,6 +7501,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107370394
   frame_base: 1070447040
@@ -6558,6 +9259,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107389953
   frame_base: 1070447088
@@ -6779,6 +9660,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107389242
   frame_base: 1070447136
@@ -9081,6 +12142,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107385598
   frame_base: 1070449440
@@ -10000,6 +13241,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107398258
   frame_base: 1070450336
@@ -10196,6 +13617,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107384402
   frame_base: 1070450368
@@ -10392,6 +13993,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1107412427
   frame_base: 1070450400
@@ -10588,6 +14369,186 @@ expression: stack_frames
       dwarf_id: ~
       value:
         U32: 396080
+    - core_register:
+        id: 512
+        roles:
+          - Core: f0
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 513
+        roles:
+          - Core: f1
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 514
+        roles:
+          - Core: f2
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 515
+        roles:
+          - Core: f3
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 516
+        roles:
+          - Core: f4
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 517
+        roles:
+          - Core: f5
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 518
+        roles:
+          - Core: f6
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 519
+        roles:
+          - Core: f7
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 520
+        roles:
+          - Core: f8
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 521
+        roles:
+          - Core: f9
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 522
+        roles:
+          - Core: f10
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 523
+        roles:
+          - Core: f11
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 524
+        roles:
+          - Core: f12
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 525
+        roles:
+          - Core: f13
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 526
+        roles:
+          - Core: f14
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 527
+        roles:
+          - Core: f15
+          - FloatingPoint
+        data_type:
+          FloatingPoint: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1000
+        roles:
+          - Core: fcr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
+    - core_register:
+        id: 1001
+        roles:
+          - Core: fsr
+          - FloatingPointStatus
+        data_type:
+          UnsignedInteger: 32
+      dwarf_id: ~
+      value:
+        U32: 0
   pc:
     U32: 1077380618
   frame_base: 1070450432

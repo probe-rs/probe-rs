@@ -60,7 +60,7 @@ pub(crate) fn dwarf_unwind<'a>(
     core: &mut probe_rs::Core<'a>,
     debug_info: &probe_rs_debug::DebugInfo,
 ) -> Vec<FunctionAddress> {
-    let debug_registers = DebugRegisters::from_core(core);
+    let debug_registers = DebugRegisters::from_core_without_fpu(core);
     let core_type = core.core_type();
     let instruction_set = core.instruction_set().ok();
 
