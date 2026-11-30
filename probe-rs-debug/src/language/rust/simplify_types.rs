@@ -202,7 +202,7 @@ impl Rust {
             if matches!(inner.type_name, VariableType::Base(_)) {
                 variable.type_name = inner.type_name.clone();
             }
-            if !cache.has_children(inner) && inner.value.is_valid() && !inner.value.is_empty() {
+            if is_foldable_leaf(cache, inner) {
                 variable.type_name = inner.type_name.clone();
                 variable.set_value(inner.value.clone());
                 cache.remove_cache_entry(inner.variable_key)?;
@@ -890,6 +890,12 @@ fn collect_single_child_chain(
             break;
         };
         let mut inner = inner.clone();
+        // A wrapper layer is never behind a pointer. Resolving the target here has no depth
+        // limit, so a pointer cycle would never end.
+        if matches!(inner.type_name, VariableType::Pointer(_)) {
+            inners.push(inner);
+            break;
+        }
         debug_info.cache_deferred_variables(cache, memory, &mut inner, frame_info)?;
         let Some(inner) = cache.get_variable_by_key(inner.variable_key) else {
             break;
@@ -898,6 +904,18 @@ fn collect_single_child_chain(
         current = inner;
     }
     Ok(inners)
+}
+
+/// Whether the value of `inner` can replace its wrapper. A pointer with a target gets its
+/// children later, from the depth-limited walk.
+fn is_foldable_leaf(cache: &VariableCache, inner: &Variable) -> bool {
+    !cache.has_children(inner)
+        && !matches!(
+            inner.variable_node_type,
+            VariableNodeType::PointerTarget(..)
+        )
+        && inner.value.is_valid()
+        && !inner.value.is_empty()
 }
 
 pub(super) const STDLIB: &str = "core|alloc|std";
@@ -1070,9 +1088,24 @@ pub(crate) fn process_struct(
 mod tests {
     use super::{
         super::type_ident, CORE_ATOMIC_ALIGN, CORE_UNSAFE_CELL, RustPath, WRAPPER_CHAINS,
-        is_async_env_ident, is_generator_variant_ident, type_contains_async_env,
+        is_async_env_ident, is_foldable_leaf, is_generator_variant_ident, type_contains_async_env,
     };
-    use crate::DebugInfo;
+    use crate::{DebugInfo, VariableCache, VariableNodeType, VariableValue};
+
+    #[test]
+    fn a_pointer_folds_into_its_wrapper_only_without_a_target() {
+        let mut cache = VariableCache::new_static_cache();
+        let root = cache.root_variable().variable_key;
+        let mut pointer = cache.create_variable(root, None).unwrap();
+        pointer.set_value(VariableValue::Valid("*mut u32 @ 0x20000000".to_string()));
+
+        pointer.variable_node_type =
+            VariableNodeType::PointerTarget(gimli::DebugInfoOffset(0), gimli::UnitOffset(0));
+        assert!(!is_foldable_leaf(&cache, &pointer));
+
+        pointer.variable_node_type = VariableNodeType::DoNotRecurse;
+        assert!(is_foldable_leaf(&cache, &pointer));
+    }
 
     /// `type_name`, `prefix::type_name`, or those names with a generic argument list.
     fn is_rust_type(name: &str, type_name: &str) -> bool {
