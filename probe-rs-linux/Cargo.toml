@@ -13,7 +13,7 @@ rust-version.workspace = true
 [dependencies]
 probe-rs.workspace = true
 
-bitfield = "0.20"
+bitfield = "0.21"
 docsplay.workspace = true
 thiserror.workspace = true
 
