@@ -365,6 +365,22 @@ pub async fn set_variable(
     };
 
     let parent_key = ObjectRef::from(request.parent_key);
+
+    if let Some(svd_cache) = core_state.svd_variables.as_ref()
+        && let Some(variable) = svd_cache.get_variable_by_name_and_parent(&request.name, parent_key)
+    {
+        variable.set_value(&mut core, &request.value)?;
+        let child_count = svd_cache.get_children(variable.variable_key()).len() as i64;
+        return Ok(WireSetVariableResponse {
+            value: variable.get_value(&mut core),
+            type_: variable.type_name(),
+            variables_reference: i64::from(variable.variable_key()),
+            named_variables: Some(child_count),
+            indexed_variables: Some(0),
+            memory_reference: variable.memory_reference(),
+        });
+    }
+
     let variable_name = VariableName::Named(request.name.clone());
 
     let mut cache_variable: Option<Variable> = None;

@@ -625,8 +625,6 @@ impl DebugAdapter {
             );
         };
 
-        // TODO: Check for, and prevent SVD Peripheral/Register/Field values from being updated, until such time as we can do it safely.
-
         let register_path = session_data.core_data[cd_idx]
             .stack_frames
             .iter()
