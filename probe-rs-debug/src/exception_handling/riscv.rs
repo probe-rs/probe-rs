@@ -543,7 +543,7 @@ mod test {
     use crate::{
         DebugInfo, DebugRegisters,
         exception_handling::{
-            ExceptionInfo, ExceptionInterface, stub_fingerprint::test::released_stubs,
+            ExceptionInfo, ExceptionInterface, stub_fingerprint::test::RELEASED_STUBS,
         },
     };
 
@@ -761,9 +761,7 @@ mod test {
 
     #[test]
     fn every_known_stub_is_a_released_one() {
-        let released: Vec<u64> = released_stubs()
-            .map(|(fingerprint, _)| fingerprint)
-            .collect();
+        let released: Vec<u64> = RELEASED_STUBS.iter().map(|stub| stub.fingerprint).collect();
         for stub in KNOWN_STUBS {
             assert!(
                 released.contains(&stub.fingerprint),
