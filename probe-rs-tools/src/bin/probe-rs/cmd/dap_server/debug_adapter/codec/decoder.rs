@@ -306,3 +306,47 @@ mod tests {
         assert!(get_content_len(header).is_none());
     }
 }
+
+#[cfg(test)]
+mod proptests {
+    use proptest::prelude::*;
+    use serde_json::{Value, json};
+    use tokio_util::{bytes::BytesMut, codec::Decoder};
+
+    use super::DapCodec;
+
+    proptest! {
+        /// How the transport splits the byte stream must not change the decoded frames.
+        #[test]
+        fn frames_do_not_depend_on_how_the_stream_is_split(
+            values in prop::collection::vec(any::<u32>(), 1..4),
+            chunk_sizes in prop::collection::vec(1usize..9, 1..40),
+        ) {
+            let frames = values.iter().map(|value| json!({ "value": value })).collect::<Vec<_>>();
+            let mut stream = Vec::new();
+            for frame in &frames {
+                let payload = frame.to_string();
+                stream.extend_from_slice(format!("Content-Length: {}\r\n\r\n", payload.len()).as_bytes());
+                stream.extend_from_slice(payload.as_bytes());
+            }
+
+            let mut decoder = DapCodec::<Value>::new();
+            let mut buf = BytesMut::new();
+            let mut decoded = Vec::new();
+            let mut rest = &stream[..];
+            for size in chunk_sizes.iter().cycle() {
+                if rest.is_empty() {
+                    break;
+                }
+                let (chunk, tail) = rest.split_at((*size).min(rest.len()));
+                rest = tail;
+                buf.extend_from_slice(chunk);
+                while let Some(frame) = decoder.decode(&mut buf).unwrap() {
+                    decoded.push(frame.content);
+                }
+            }
+
+            prop_assert_eq!(decoded, frames);
+        }
+    }
+}
