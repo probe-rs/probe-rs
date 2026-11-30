@@ -81,19 +81,37 @@ impl DebugRegister {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DebugRegisters(pub Vec<DebugRegister>);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FpuReads {
+    Include,
+    Skip,
+}
+
 impl DebugRegisters {
     /// Read all registers defined in [`probe_rs::CoreRegisters`] from the given core.
     pub fn from_core(core: &mut impl CoreInterface) -> Self {
+        Self::read_from_core(core, FpuReads::Include)
+    }
+
+    /// Read the registers of the given core like [`Self::from_core`], but do not read the
+    /// floating-point registers. Their values stay unknown.
+    pub fn from_core_without_fpu(core: &mut impl CoreInterface) -> Self {
+        Self::read_from_core(core, FpuReads::Skip)
+    }
+
+    fn read_from_core(core: &mut impl CoreInterface, fpu: FpuReads) -> Self {
         if let Err(error) = core.spill_registers() {
             tracing::warn!("Failed to spill registers: {error}");
         };
-        Self::from_core_registers(core.registers(), |register_id| {
-            core.read_core_reg(*register_id)
+        Self::collect(core.registers(), |register| {
+            let is_fpu = register.register_has_role(RegisterRole::FloatingPoint)
+                || register.register_has_role(RegisterRole::FloatingPointStatus);
+            if is_fpu && fpu == FpuReads::Skip {
+                return None;
+            }
+            core.read_core_reg(register.id())
                 .inspect_err(|error| {
-                    tracing::warn!(
-                        "Failed to read value for register {:?}: {error}",
-                        register_id
-                    )
+                    tracing::warn!("Failed to read value for register {register}: {error}")
                 })
                 .ok()
         })
@@ -114,20 +132,25 @@ impl DebugRegisters {
         regs: &'static CoreRegisters,
         mut reg_value: impl FnMut(&RegisterId) -> Option<RegisterValue>,
     ) -> Self {
+        Self::collect(regs, |register| reg_value(&register.id()))
+    }
+
+    fn collect(
+        regs: &'static CoreRegisters,
+        mut reg_value: impl FnMut(&CoreRegister) -> Option<RegisterValue>,
+    ) -> Self {
         let mut debug_registers = Vec::<DebugRegister>::new();
-        let fpu_status_with_dwarf_id = regs
-            .fpu_status_registers()
-            .into_iter()
-            .flatten()
-            .filter(|register| register.dwarf_id().is_some());
-        for core_register in regs.core_registers().chain(fpu_status_with_dwarf_id) {
+        for core_register in regs.all_registers() {
             // Check to ensure the register type is compatible with u64.
-            if matches!(core_register.data_type(), RegisterDataType::UnsignedInteger(size_in_bits) if size_in_bits <= 64)
-            {
+            if matches!(
+                core_register.data_type(),
+                RegisterDataType::UnsignedInteger(size_in_bits)
+                    | RegisterDataType::FloatingPoint(size_in_bits) if size_in_bits <= 64
+            ) {
                 debug_registers.push(DebugRegister {
                     core_register,
                     dwarf_id: core_register.dwarf_id(),
-                    value: reg_value(&core_register.id()),
+                    value: reg_value(core_register),
                 });
             } else {
                 tracing::trace!(
