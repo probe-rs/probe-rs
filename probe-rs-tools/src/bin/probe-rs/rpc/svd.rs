@@ -95,7 +95,7 @@ impl SvdVariableCache {
     }
 
     /// Retrieve a variable by name (logs a warning if more than one matches).
-    fn get_variable_by_name_and_parent(
+    pub fn get_variable_by_name_and_parent(
         &self,
         variable_name: &str,
         parent_key: ObjectRef,
@@ -167,6 +167,36 @@ impl Variable {
     pub fn get_value(&self, memory: &mut dyn MemoryInterface) -> String {
         self.variable_kind.get_value(memory)
     }
+
+    /// Write `value` to the register on the target. Only whole registers can be written.
+    pub fn set_value(&self, memory: &mut dyn MemoryInterface, value: &str) -> Result<(), String> {
+        let SvdVariable::SvdRegister {
+            address,
+            size,
+            read_only,
+            ..
+        } = self.variable_kind
+        else {
+            return Err(format!("{} is not a register", self.name));
+        };
+        if read_only {
+            return Err(format!("{} is read-only", self.name));
+        }
+        let parsed = crate::util::parse_u64(value).map_err(|error| error.to_string())?;
+        // Like reads, the write uses the access width that holds the register.
+        if parsed >> size.min(32) != 0 {
+            return Err(format!(
+                "{value} does not fit into the {size} bits of {}",
+                self.name
+            ));
+        }
+        match size {
+            0..=8 => memory.write_word_8(address, parsed as u8),
+            9..=16 => memory.write_word_16(address, parsed as u16),
+            _ => memory.write_word_32(address, parsed as u32),
+        }
+        .map_err(|error| format!("Unable to write {} @ {address:#010X}: {error}", self.name))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,6 +205,8 @@ pub enum SvdVariable {
     SvdRegister {
         address: u64,
         restricted_read: bool,
+        /// The SVD does not allow writes to the register.
+        read_only: bool,
         description: Option<String>,
         size: u32,
     },
@@ -420,6 +452,11 @@ fn build_svd_cache(
                 SvdVariable::SvdRegister {
                     address: register_address,
                     restricted_read: register_has_restricted_read,
+                    read_only: register
+                        .properties
+                        .access
+                        .or(device_default_access)
+                        .is_some_and(|access| !access.can_write()),
                     description: register.description.clone(),
                     size: register.properties.size.unwrap_or(32),
                 },
@@ -433,4 +470,78 @@ fn build_svd_cache(
     }
 
     Ok(svd_cache)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use probe_rs::test::MockMemory;
+
+    const SVD: &str = r#"<device>
+        <name>DEMO</name>
+        <addressUnitBits>8</addressUnitBits>
+        <width>32</width>
+        <peripherals><peripheral>
+            <name>TIM1</name>
+            <baseAddress>0x40012C00</baseAddress>
+            <registers>
+                <register>
+                    <name>CCR3</name><addressOffset>0x3C</addressOffset>
+                    <size>32</size><access>read-write</access>
+                </register>
+                <register>
+                    <name>PSC</name><addressOffset>0x28</addressOffset>
+                    <size>16</size><access>read-write</access>
+                </register>
+                <register>
+                    <name>SR</name><addressOffset>0x10</addressOffset>
+                    <size>32</size><access>read-only</access>
+                </register>
+            </registers>
+        </peripheral></peripherals>
+    </device>"#;
+
+    /// Looks a register up the way the DAP client does: it sends back the name and the parent
+    /// reference that it got for the `Variables` request.
+    fn register(cache: &SvdVariableCache, name: &str) -> Variable {
+        let peripheral = cache.get_children(cache.root_variable_key())[0];
+        let listed = cache
+            .get_children(peripheral.variable_key())
+            .into_iter()
+            .find(|register| register.name().ends_with(name))
+            .unwrap();
+        cache
+            .get_variable_by_name_and_parent(listed.name(), peripheral.variable_key())
+            .unwrap()
+            .clone()
+    }
+
+    fn cache() -> SvdVariableCache {
+        build_svd_cache(&svd_parser::parse(SVD).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn set_value_writes_the_register() {
+        let mut memory = MockMemory::new();
+        memory.add_word_range(0x4001_2C3C, &[0]);
+        let register = register(&cache(), "CCR3");
+
+        register.set_value(&mut memory, "0x0000055F").unwrap();
+
+        assert_eq!(register.get_value(&mut memory), "0x0000055F");
+    }
+
+    #[test]
+    fn set_value_refuses_a_value_wider_than_the_register() {
+        let result = register(&cache(), "PSC").set_value(&mut MockMemory::new(), "0x10000");
+
+        assert!(result.unwrap_err().contains("does not fit"));
+    }
+
+    #[test]
+    fn set_value_refuses_a_read_only_register() {
+        let result = register(&cache(), "SR").set_value(&mut MockMemory::new(), "1");
+
+        assert!(result.unwrap_err().contains("read-only"));
+    }
 }

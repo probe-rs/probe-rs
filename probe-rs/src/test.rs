@@ -181,8 +181,17 @@ impl MemoryInterface for MockMemory {
         todo!()
     }
 
-    fn write_word_32(&mut self, _address: u64, _data: u32) -> Result<(), crate::Error> {
-        todo!()
+    fn write_word_32(&mut self, address: u64, data: u32) -> Result<(), crate::Error> {
+        let Some((start, values)) = self
+            .values
+            .iter_mut()
+            .find(|(start, values)| (*start..*start + values.len() as u64).contains(&address))
+        else {
+            self.missing_range(address, address + 4);
+        };
+        let offset = (address - *start) as usize;
+        values[offset..offset + 4].copy_from_slice(&data.to_le_bytes());
+        Ok(())
     }
 
     fn write_word_16(&mut self, _address: u64, _data: u16) -> Result<(), crate::Error> {
