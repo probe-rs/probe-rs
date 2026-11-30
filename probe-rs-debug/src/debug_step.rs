@@ -1,6 +1,9 @@
-use super::{DebugError, VerifiedBreakpoint, debug_info::DebugInfo};
+use super::{
+    DebugError, DebugRegisters, VerifiedBreakpoint, debug_info::DebugInfo,
+    exception_handler_for_core, exception_handling::ReturnAddressRecovery,
+};
 use probe_rs::{
-    CoreInterface, CoreStatus, Error, HaltReason,
+    CoreInterface, CoreStatus, Error, HaltReason, InstructionSet,
     architecture::{
         arm::ArmError, riscv::communication_interface::RiscvError,
         xtensa::communication_interface::XtensaError,
@@ -53,7 +56,6 @@ impl SteppingMode {
             }
         };
         let origin_program_counter = program_counter;
-        let mut return_address = core.read_core_reg(core.return_address().id())?.try_into()?;
 
         // Sometimes the target program_counter is at a location where the debug_info program row data does not contain valid statements for halt points.
         // When DebugError::NoValidHaltLocation happens, we will step to the next instruction and try again(until we can reasonably expect to have passed out of an epilogue), before giving up.
@@ -83,6 +85,7 @@ impl SteppingMode {
                         ));
                     };
                     // The more complex cases, where specific handling is required.
+                    let return_address = return_address(core, debug_info)?;
                     self.get_halt_location(core, debug_info, program_counter, Some(return_address))
                 }
             };
@@ -103,8 +106,6 @@ impl SteppingMode {
                                 "Incomplete stepping information @{program_counter:#010X}: {message}"
                             );
                             program_counter = core.step()?.pc;
-                            return_address =
-                                core.read_core_reg(core.return_address().id())?.try_into()?;
                             continue;
                         }
                         other_error => {
@@ -333,6 +334,42 @@ impl SteppingMode {
                 message: "Could not determine valid halt locations for this request. Please consider using instruction level stepping.".to_string()
         })
     }
+}
+
+/// The address the current function returns to, from the unwound caller frame.
+///
+/// The return address register is used instead on Xtensa, in an exception handler (its caller
+/// frame has no source location), and when the unwind fails.
+fn return_address(
+    core: &mut impl CoreInterface,
+    debug_info: &DebugInfo,
+) -> Result<u64, DebugError> {
+    let exception_handler = exception_handler_for_core(core.core_type());
+    let instruction_set = core.instruction_set().ok();
+    let mut address: u64 = if exception_handler.return_address_recovery()
+        == ReturnAddressRecovery::UnwindInfo
+        && let registers = DebugRegisters::from_core(core)
+        && let Ok(frames) = debug_info.unwind(
+            core,
+            registers,
+            exception_handler.as_ref(),
+            instruction_set,
+            16,
+        )
+        // The first frame that is not inlined is the current function, the next one its caller.
+        && let Some(caller) = frames.iter().skip_while(|frame| frame.is_inlined).nth(1)
+        && caller.source_location.is_some()
+        && let Some(value) = caller.registers.get_return_address().and_then(|r| r.value)
+    {
+        value.try_into()?
+    } else {
+        core.read_core_reg(core.return_address().id())?.try_into()?
+    };
+    // Bit 0 of a Thumb return address selects the instruction set, it is not part of the address.
+    if instruction_set == Some(InstructionSet::Thumb2) {
+        address &= !1;
+    }
+    Ok(address)
 }
 
 /// Run the target to the desired address. If available, we will use a breakpoint, otherwise we will use single step.
