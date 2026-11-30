@@ -170,10 +170,9 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
         );
 
         // Determining the frame base may need the CFA (Canonical Frame Address) to be calculated first.
-        let cfa = unwind_info
-            .as_ref()
-            .ok()
-            .map(|(unwind_info, _)| determine_cfa(&self.registers, unwind_info));
+        let cfa = unwind_info.as_ref().ok().map(|(unwind_info, _)| {
+            determine_cfa(&self.registers, unwind_info, frame_section, self.memory)
+        });
         let (cfa, cfa_unsupported) = match cfa {
             Some(Ok(DwarfUnwind::Value(cfa))) => (cfa, false),
             Some(Ok(DwarfUnwind::UnsupportedCfi)) => (None, true),
@@ -216,7 +215,9 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
         };
 
         // PART 2-b: Unwind registers for the "previous/calling" frame.
-        if self.unwind_registers(&frame, unwind_info)? == DwarfUnwind::UnsupportedCfi {
+        if self.unwind_registers(&frame, unwind_info, cie_return_address)?
+            == DwarfUnwind::UnsupportedCfi
+        {
             tracing::warn!(
                 "UNWIND: Falling back to unwinding without debug info at {frame_pc:#010x}"
             );
@@ -294,9 +295,14 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
         &mut self,
         frame: &CalleeFrame,
         unwind_info: &UnwindTableRow<GimliReaderOffset>,
+        cie_return_address: gimli::Register,
     ) -> ControlFlow<(), DwarfUnwind<()>> {
+        let trap_entry = is_csr_dwarf_column(cie_return_address.0);
         for debug_register in self.registers.0.iter_mut() {
-            let register_rule = dwarf_register_rule(debug_register, unwind_info);
+            let mut register_rule = dwarf_register_rule(debug_register, unwind_info);
+            if trap_entry {
+                register_rule = trap_entry_rule(register_rule, debug_register.core_register);
+            }
 
             // The program counter is handled later.
             let is_program_counter = debug_register
@@ -320,6 +326,7 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
                 self.memory,
                 register_rule,
                 self.exception_handler,
+                Some(&self.debug_info.frame_section),
             ) {
                 Err(error) => {
                     tracing::warn!(
@@ -545,6 +552,8 @@ fn cfi_register_rule_unsupported<T: gimli::ReaderOffset>(rule: &RegisterRule<T>)
             | RegisterRule::ValOffset(_)
             | RegisterRule::Register(_)
             | RegisterRule::Constant(_)
+            | RegisterRule::Expression(_)
+            | RegisterRule::ValExpression(_)
     )
 }
 
@@ -556,6 +565,23 @@ fn dwarf_register_rule(
         .dwarf_id
         .and_then(|register_position| unwind_info.register(gimli::Register(register_position)))
         .unwrap_or(RegisterRule::Undefined)
+}
+
+/// The rule for `register` in a trap entry, a frame whose CIE return column names a CSR.
+///
+/// A trap keeps every register, so the CFI names only the registers that the trap saved
+/// elsewhere. An undefined stack pointer stays undefined, because the CFA is its value.
+fn trap_entry_rule(
+    register_rule: RegisterRule<GimliReaderOffset>,
+    register: &CoreRegister,
+) -> RegisterRule<GimliReaderOffset> {
+    let keeps_value = matches!(register_rule, RegisterRule::Undefined)
+        && !register.register_has_role(RegisterRole::StackPointer);
+    if keeps_value {
+        RegisterRule::SameValue
+    } else {
+        register_rule
+    }
 }
 
 /// Get a handle to the [`gimli::UnwindTableRow`] for this call frame, so that we can reference it to unwind register values.
@@ -610,13 +636,29 @@ fn unwind_info_for_fde<'a>(
 }
 
 /// Determines the CFA (canonical frame address) for the current [`gimli::UnwindTableRow`], using the current register values.
-fn determine_cfa<R: gimli::ReaderOffset>(
+fn determine_cfa(
     unwind_registers: &DebugRegisters,
-    unwind_info: &UnwindTableRow<R>,
+    unwind_info: &UnwindTableRow<GimliReaderOffset>,
+    frame_section: &DebugFrame<DwarfReader>,
+    memory: &mut dyn MemoryInterface,
 ) -> Result<DwarfUnwind<Option<u64>>, Error> {
-    let gimli::CfaRule::RegisterAndOffset { register, offset } = unwind_info.cfa() else {
-        tracing::warn!("UNWIND: Unsupported CFI CFA rule {:?}", unwind_info.cfa());
-        return Ok(DwarfUnwind::UnsupportedCfi);
+    let (register, offset) = match unwind_info.cfa() {
+        gimli::CfaRule::RegisterAndOffset { register, offset } => (register, offset),
+        gimli::CfaRule::Expression(expression) => {
+            return match evaluate_cfi_expression(
+                expression,
+                frame_section,
+                unwind_registers,
+                memory,
+                None,
+            ) {
+                Ok(cfa) => Ok(DwarfUnwind::Value(cfa)),
+                Err(error) => {
+                    tracing::warn!("UNWIND: CFA expression failed: {error}");
+                    Ok(DwarfUnwind::UnsupportedCfi)
+                }
+            };
+        }
     };
 
     let reg_val = unwind_registers
@@ -706,6 +748,7 @@ fn unwind_register_using_rule(
     memory: &mut dyn MemoryInterface,
     register_rule: RegisterRule<usize>,
     exception_handler: &dyn ExceptionInterface,
+    frame_section: Option<&DebugFrame<DwarfReader>>,
 ) -> Result<DwarfUnwind<Option<RegisterValue>>, Error> {
     let mut register_rule_string = format!("{register_rule:?}");
     let address_size = callee_frame_registers.get_address_size_bytes();
@@ -763,6 +806,32 @@ fn unwind_register_using_rule(
 
         RegisterRule::Constant(value) => Some(address_sized_value(value, address_size)?),
 
+        // DWARF 6.4.2.3: the CFA is pushed before the expression runs.
+        RegisterRule::Expression(ref expression) if let Some(frame_section) = frame_section => {
+            let cfa = required_cfa(unwind_cfa)?;
+            evaluate_cfi_expression(
+                expression,
+                frame_section,
+                callee_frame_registers,
+                memory,
+                Some(cfa),
+            )?
+            .map(|address| read_saved_register(memory, debug_register, address))
+            .transpose()?
+        }
+        RegisterRule::ValExpression(ref expression) if let Some(frame_section) = frame_section => {
+            let cfa = required_cfa(unwind_cfa)?;
+            evaluate_cfi_expression(
+                expression,
+                frame_section,
+                callee_frame_registers,
+                memory,
+                Some(cfa),
+            )?
+            .map(|value| address_sized_value(value, address_size))
+            .transpose()?
+        }
+
         other => {
             tracing::warn!(
                 "UNWIND: Unsupported CFI register rule {other:?} for register {debug_register}"
@@ -785,6 +854,94 @@ fn unwind_register_using_rule(
         register_rule_string,
     );
     Ok(DwarfUnwind::Value(new_value))
+}
+
+/// Evaluates a CFI DWARF expression with the registers of the callee frame.
+///
+/// `initial` is the value a register rule pushes before the expression runs, the CFA.
+/// The result is an address for a CFA rule or an `Expression` rule, and the register
+/// value for a `ValExpression` rule. The function returns `None` when the expression
+/// needs a register whose value is unknown.
+fn evaluate_cfi_expression(
+    expression: &gimli::UnwindExpression<GimliReaderOffset>,
+    frame_section: &DebugFrame<DwarfReader>,
+    registers: &DebugRegisters,
+    memory: &mut dyn MemoryInterface,
+    initial: Option<u64>,
+) -> Result<Option<u64>, Error> {
+    let invalid =
+        |error: gimli::Error| Error::Other(format!("UNWIND: Invalid CFI expression: {error}"));
+    let encoding = gimli::Encoding {
+        address_size: registers.get_address_size_bytes() as u8,
+        format: gimli::Format::Dwarf32,
+        version: 4,
+    };
+    let mut evaluation = expression
+        .get(frame_section)
+        .map_err(invalid)?
+        .evaluation(encoding);
+    if let Some(initial) = initial {
+        evaluation.set_initial_value(initial);
+    }
+    // A backward branch in malformed CFI would otherwise loop forever.
+    evaluation.set_max_iterations(1000);
+
+    let mut step = evaluation.evaluate().map_err(invalid)?;
+    loop {
+        step = match step {
+            gimli::EvaluationResult::Complete => break,
+            gimli::EvaluationResult::RequiresRegister { register, .. } => {
+                let Some(value) = registers
+                    .get_register_by_dwarf_id(register.0)
+                    .and_then(|register| register.value)
+                else {
+                    tracing::debug!(
+                        "UNWIND: The CFI expression needs register {}, which is unknown.",
+                        register.0
+                    );
+                    return Ok(None);
+                };
+                let value: u64 = value.try_into()?;
+                evaluation
+                    .resume_with_register(gimli::Value::Generic(value))
+                    .map_err(invalid)?
+            }
+            gimli::EvaluationResult::RequiresMemory { address, size, .. } => {
+                let mut bytes = [0u8; 8];
+                memory.read(address, &mut bytes[..usize::from(size).min(8)])?;
+                evaluation
+                    .resume_with_memory(gimli::Value::Generic(u64::from_le_bytes(bytes)))
+                    .map_err(invalid)?
+            }
+            // The addresses of a linked ELF file need no relocation.
+            gimli::EvaluationResult::RequiresRelocatedAddress(address) => evaluation
+                .resume_with_relocated_address(address)
+                .map_err(invalid)?,
+            gimli::EvaluationResult::RequiresCallFrameCfa if let Some(cfa) = initial => evaluation
+                .resume_with_call_frame_cfa(cfa)
+                .map_err(invalid)?,
+            other => {
+                return Err(Error::Other(format!(
+                    "UNWIND: The CFI expression needs {other:?}, which unwinding cannot provide."
+                )));
+            }
+        };
+    }
+
+    cfi_expression_result(&evaluation.result()).map(Some)
+}
+
+/// The address or value that a completed CFI expression leaves.
+fn cfi_expression_result(pieces: &[gimli::Piece<DwarfReader>]) -> Result<u64, Error> {
+    match pieces.first().map(|piece| &piece.location) {
+        Some(gimli::Location::Address { address }) => Ok(*address),
+        Some(gimli::Location::Value { value }) => value
+            .to_u64(u64::MAX)
+            .map_err(|error| Error::Other(format!("UNWIND: Invalid CFI expression: {error}"))),
+        other => Err(Error::Other(format!(
+            "UNWIND: The CFI expression has no usable result: {other:?}"
+        ))),
+    }
 }
 
 fn required_cfa(unwind_cfa: Option<u64>) -> Result<u64, Error> {
@@ -1014,7 +1171,9 @@ fn add_to_address(address: u64, offset: i64, address_size_in_bytes: usize) -> u6
 
 #[cfg(test)]
 mod test {
-    use gimli::RegisterRule;
+    use std::sync::Arc;
+
+    use gimli::{DebugFrame, RegisterRule, RunTimeEndian, UnwindExpression};
     use probe_rs::{
         CoreRegisters, InstructionSet, RegisterRole, RegisterValue, Xlen,
         architecture::{
@@ -1031,9 +1190,12 @@ mod test {
         test::MockMemory,
     };
 
-    use super::{DwarfUnwind, unwind_program_counter_register, unwind_register_using_rule};
+    use super::{
+        DwarfUnwind, trap_entry_rule, unwind_program_counter_register, unwind_register_using_rule,
+    };
     use crate::{
         DebugRegister, DebugRegisters,
+        debug_info::DwarfReader,
         exception_handling::{
             UnimplementedExceptionHandler, armv7m::ArmV7MExceptionHandler,
             riscv::RiscvExceptionHandler,
@@ -1064,6 +1226,7 @@ mod test {
             &mut memory,
             rule,
             &ArmV7MExceptionHandler,
+            None,
         )
         .unwrap();
 
@@ -1105,6 +1268,7 @@ mod test {
             &mut memory,
             rule,
             &ArmV7MExceptionHandler,
+            None,
         )
         .unwrap();
 
@@ -1138,6 +1302,7 @@ mod test {
             &mut memory,
             RegisterRule::Undefined,
             &ArmV7MExceptionHandler,
+            None,
         )
         .unwrap();
 
@@ -1191,6 +1356,7 @@ mod test {
             &mut memory,
             RegisterRule::Register(gimli::Register(4929)),
             &RiscvExceptionHandler,
+            None,
         )
         .unwrap();
 
@@ -1227,6 +1393,7 @@ mod test {
             &mut MockMemory::new(),
             RegisterRule::Register(gimli::Register(0x1340)),
             &RiscvExceptionHandler,
+            None,
         )
         .unwrap();
 
@@ -1258,11 +1425,238 @@ mod test {
                 &mut memory,
                 RegisterRule::Offset(8),
                 &RiscvExceptionHandler,
+                None,
             )
             .unwrap();
 
             assert_eq!(value, DwarfUnwind::Value(Some(RegisterValue::U32(0x20))));
         }
+    }
+
+    fn column(registers: &CoreRegisters, role: RegisterRole) -> u16 {
+        registers
+            .all_registers()
+            .find(|register| register.register_has_role(role))
+            .and_then(|register| register.dwarf_id())
+            .unwrap()
+    }
+
+    /// A `.debug_frame` section that contains only `expression`, and that expression's location.
+    fn expression_section(expression: &[u8]) -> (DebugFrame<DwarfReader>, UnwindExpression<usize>) {
+        let section = DebugFrame::from(DwarfReader::new(
+            Arc::from(expression),
+            RunTimeEndian::Little,
+        ));
+        let location = UnwindExpression {
+            offset: 0,
+            length: expression.len(),
+        };
+        (section, location)
+    }
+
+    #[test]
+    fn unwind_register_from_expression_address() {
+        // DW_OP_breg4 (tp) 8
+        let (section, expression) = expression_section(&[0x74, 0x08]);
+        let mut memory = MockMemory::new();
+        memory.add_word_range(0x4080_0108, &[0xcafe]);
+        let tp = column(&RISCV_CORE_REGISTERS, RegisterRole::Other("tp"));
+        let callee_frame_registers =
+            riscv_debug_registers(&RISCV_CORE_REGISTERS, &[(tp, 0x4080_0100)]);
+        let s0 = callee_frame_registers
+            .get_register_by_role(&RegisterRole::FramePointer)
+            .unwrap();
+
+        let value = unwind_register_using_rule(
+            s0.core_register,
+            &callee_frame_registers,
+            Some(0x4080_0000),
+            &mut memory,
+            RegisterRule::Expression(expression),
+            &RiscvExceptionHandler,
+            Some(&section),
+        )
+        .unwrap();
+
+        assert_eq!(value, DwarfUnwind::Value(Some(RegisterValue::U32(0xcafe))));
+    }
+
+    #[test]
+    fn unwind_register_from_value_expression() {
+        // The CFA is pushed first. DW_OP_plus_uconst 16
+        let (section, expression) = expression_section(&[0x23, 0x10]);
+        let callee_frame_registers = riscv_debug_registers(&RISCV_CORE_REGISTERS, &[]);
+        let s0 = callee_frame_registers
+            .get_register_by_role(&RegisterRole::FramePointer)
+            .unwrap();
+
+        let value = unwind_register_using_rule(
+            s0.core_register,
+            &callee_frame_registers,
+            Some(0x4080_0000),
+            &mut MockMemory::new(),
+            RegisterRule::ValExpression(expression),
+            &RiscvExceptionHandler,
+            Some(&section),
+        )
+        .unwrap();
+
+        assert_eq!(
+            value,
+            DwarfUnwind::Value(Some(RegisterValue::U32(0x4080_0010)))
+        );
+    }
+
+    #[test]
+    fn trap_entry_keeps_undefined_registers_except_sp() {
+        let registers = riscv_debug_registers(&RISCV_CORE_REGISTERS, &[]);
+        let register = |role| registers.get_register_by_role(&role).unwrap().core_register;
+        let s0 = register(RegisterRole::FramePointer);
+        let sp = register(RegisterRole::StackPointer);
+
+        assert_eq!(
+            trap_entry_rule(RegisterRule::Undefined, s0),
+            RegisterRule::SameValue
+        );
+        assert_eq!(
+            trap_entry_rule(RegisterRule::Undefined, sp),
+            RegisterRule::Undefined
+        );
+        assert_eq!(
+            trap_entry_rule(RegisterRule::Offset(8), s0),
+            RegisterRule::Offset(8)
+        );
+    }
+
+    #[test]
+    fn unwind_register_from_call_frame_cfa() {
+        // DW_OP_call_frame_cfa; DW_OP_plus_uconst 4
+        let (section, expression) = expression_section(&[0x9c, 0x23, 0x04]);
+        let callee_frame_registers = riscv_debug_registers(&RISCV_CORE_REGISTERS, &[]);
+        let s0 = callee_frame_registers
+            .get_register_by_role(&RegisterRole::FramePointer)
+            .unwrap();
+
+        let value = unwind_register_using_rule(
+            s0.core_register,
+            &callee_frame_registers,
+            Some(0x4080_0000),
+            &mut MockMemory::new(),
+            RegisterRule::ValExpression(expression),
+            &RiscvExceptionHandler,
+            Some(&section),
+        )
+        .unwrap();
+
+        assert_eq!(
+            value,
+            DwarfUnwind::Value(Some(RegisterValue::U32(0x4080_0004)))
+        );
+    }
+
+    #[test]
+    fn unwind_register_from_address_operand() {
+        // DW_OP_addr 0x4080_2000
+        let (section, expression) = expression_section(&[0x03, 0x00, 0x20, 0x80, 0x40]);
+        let callee_frame_registers = riscv_debug_registers(&RISCV_CORE_REGISTERS, &[]);
+        let s0 = callee_frame_registers
+            .get_register_by_role(&RegisterRole::FramePointer)
+            .unwrap();
+
+        let value = unwind_register_using_rule(
+            s0.core_register,
+            &callee_frame_registers,
+            Some(0x4080_0000),
+            &mut MockMemory::new(),
+            RegisterRule::ValExpression(expression),
+            &RiscvExceptionHandler,
+            Some(&section),
+        )
+        .unwrap();
+
+        assert_eq!(
+            value,
+            DwarfUnwind::Value(Some(RegisterValue::U32(0x4080_2000)))
+        );
+    }
+
+    #[test]
+    fn unwind_expression_that_loops_forever_fails() {
+        // DW_OP_skip -3, back to itself
+        let (section, expression) = expression_section(&[0x2f, 0xfd, 0xff]);
+        let callee_frame_registers = riscv_debug_registers(&RISCV_CORE_REGISTERS, &[]);
+        let s0 = callee_frame_registers
+            .get_register_by_role(&RegisterRole::FramePointer)
+            .unwrap();
+
+        let result = unwind_register_using_rule(
+            s0.core_register,
+            &callee_frame_registers,
+            Some(0x4080_0000),
+            &mut MockMemory::new(),
+            RegisterRule::ValExpression(expression),
+            &RiscvExceptionHandler,
+            Some(&section),
+        );
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn unwind_expression_with_unknown_register_is_unknown() {
+        // DW_OP_breg4 (tp) 8
+        let (section, expression) = expression_section(&[0x74, 0x08]);
+        let tp = column(&RISCV_CORE_REGISTERS, RegisterRole::Other("tp"));
+        let mut callee_frame_registers = riscv_debug_registers(&RISCV_CORE_REGISTERS, &[]);
+        for register in &mut callee_frame_registers.0 {
+            if register.dwarf_id == Some(tp) {
+                register.value = None;
+            }
+        }
+        let s0 = callee_frame_registers
+            .get_register_by_role(&RegisterRole::FramePointer)
+            .unwrap();
+
+        let value = unwind_register_using_rule(
+            s0.core_register,
+            &callee_frame_registers,
+            Some(0x4080_0000),
+            &mut MockMemory::new(),
+            RegisterRule::Expression(expression),
+            &RiscvExceptionHandler,
+            Some(&section),
+        )
+        .unwrap();
+
+        assert_eq!(value, DwarfUnwind::Value(None));
+    }
+
+    #[test]
+    fn unwind_expression_reads_memory() {
+        // DW_OP_breg2 (sp) 4; DW_OP_deref
+        let (section, expression) = expression_section(&[0x72, 0x04, 0x06]);
+        let mut memory = MockMemory::new();
+        memory.add_word_range(0x4080_0004, &[0x4080_2000]);
+        memory.add_word_range(0x4080_2000, &[0xcafe]);
+        let sp = column(&RISCV_CORE_REGISTERS, RegisterRole::StackPointer);
+        let callee_frame_registers =
+            riscv_debug_registers(&RISCV_CORE_REGISTERS, &[(sp, 0x4080_0000)]);
+        let s0 = callee_frame_registers
+            .get_register_by_role(&RegisterRole::FramePointer)
+            .unwrap();
+
+        let value = unwind_register_using_rule(
+            s0.core_register,
+            &callee_frame_registers,
+            Some(0x4080_0000),
+            &mut memory,
+            RegisterRule::Expression(expression),
+            &RiscvExceptionHandler,
+            Some(&section),
+        )
+        .unwrap();
+
+        assert_eq!(value, DwarfUnwind::Value(Some(RegisterValue::U32(0xcafe))));
     }
 
     #[test]
@@ -1310,6 +1704,7 @@ mod test {
             &mut memory,
             RegisterRule::Constant(0xcafe),
             &ArmV7MExceptionHandler,
+            None,
         )
         .unwrap();
 
@@ -1333,6 +1728,7 @@ mod test {
             &mut MockMemory::new(),
             RegisterRule::Undefined,
             &UnimplementedExceptionHandler,
+            None,
         )
         .unwrap();
 
@@ -1359,6 +1755,7 @@ mod test {
                 &mut MockMemory::new(),
                 RegisterRule::Undefined,
                 &UnimplementedExceptionHandler,
+                None,
             )
             .unwrap()
         };
@@ -1376,6 +1773,7 @@ mod test {
             &mut memory,
             RegisterRule::Offset(-8),
             &UnimplementedExceptionHandler,
+            None,
         )
         .unwrap();
 
