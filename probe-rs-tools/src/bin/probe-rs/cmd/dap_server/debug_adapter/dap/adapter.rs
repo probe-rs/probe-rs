@@ -22,8 +22,8 @@ use base64::{Engine as _, engine::general_purpose as base64_engine};
 use dap_types::*;
 use parse_int::parse;
 use probe_rs::{
-    Architecture, CoreInformation, CoreRegister, CoreStatus, HaltReason, RegisterDataType,
-    RegisterRole, RegisterValue, UnwindRule,
+    Architecture, BreakpointCause, CoreInformation, CoreRegister, CoreStatus, HaltReason,
+    RegisterDataType, RegisterRole, RegisterValue, UnwindRule,
 };
 use probe_rs_debug::{
     ColumnType, ObjectRef, SourceLocation, SteppingMode, VerifiedBreakpoint,
@@ -843,6 +843,14 @@ impl DebugAdapter {
                     hit_breakpoint_ids: None,
                 });
                 self.send_event("stopped", event_body)?;
+                // The poll loop reports any status that differs from this one, and handles a
+                // semihosting call.
+                if !matches!(
+                    current_core_status,
+                    CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Semihosting(_)))
+                ) {
+                    session_data.core_data_mut(core_index)?.last_known_status = current_core_status;
+                }
             } else {
                 tracing::debug!(
                     "Core is halted, but not due to a breakpoint and halt_after_reset is not set. Continuing."
@@ -1542,6 +1550,13 @@ impl DebugAdapter {
             )
             .await?;
 
+        // The poll loop reports any status that differs from this one. Before
+        // configurationDone, it expects Unknown.
+        if self.configuration_is_done() {
+            let status = session_data.backend.status(core_index).await?;
+            session_data.core_data_mut(core_index)?.last_known_status = status;
+        }
+
         if let Some(request) = request {
             if !self.halt_after_reset {
                 self.continue_impl_async(
@@ -1898,12 +1913,18 @@ impl DebugAdapter {
             );
         }
 
-        // Override the halt reason: stepping uses breakpoints, which would
-        // otherwise surface as a "BreakPoint" halt reason.
-        core_data.last_known_status = CoreStatus::Halted(HaltReason::Step);
+        // The poll loop reports any status that differs from this one, and handles a
+        // semihosting call. The event below says "step", although the core may report the
+        // breakpoint that the step used.
+        core_data.last_known_status = match new_status {
+            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Semihosting(_))) => {
+                CoreStatus::Halted(HaltReason::Step)
+            }
+            CoreStatus::Halted(_) => new_status,
+            _ => CoreStatus::Halted(HaltReason::Step),
+        };
         if matches!(new_status, CoreStatus::Halted(_)) {
-            let reason = core_data
-                .last_known_status
+            let reason = CoreStatus::Halted(HaltReason::Step)
                 .short_long_status(backend, None, false)
                 .await
                 .0
