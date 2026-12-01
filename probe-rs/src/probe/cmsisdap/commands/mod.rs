@@ -179,6 +179,9 @@ pub enum RequestError {
     /// {protocol:?} initialization failed
     InitFailed { protocol: Option<WireProtocol> },
 
+    /// The debug probe's default protocol failed to initialize target. Try specifying a protocol explicitly (e.g. `--protocol swd`).
+    DefaultProtocolFailed,
+
     /// Setting the host status on the debug probe failed with request {request:?}
     HostStatus { request: HostStatusRequest },
 }

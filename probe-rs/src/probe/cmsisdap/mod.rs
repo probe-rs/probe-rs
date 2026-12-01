@@ -848,9 +848,11 @@ impl CmsisDap {
                 ConnectResponse::SuccessfulInitForSWD => Ok(WireProtocol::Swd),
                 ConnectResponse::SuccessfulInitForJTAG => Ok(WireProtocol::Jtag),
                 ConnectResponse::InitFailed => {
-                    Err(CmsisDapError::ErrorResponse(RequestError::InitFailed {
-                        protocol: self.protocol,
-                    }))
+                    let error = match self.protocol {
+                        None => RequestError::DefaultProtocolFailed,
+                        protocol => RequestError::InitFailed { protocol },
+                    };
+                    Err(CmsisDapError::ErrorResponse(error))
                 }
             })?;
 
