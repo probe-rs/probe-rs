@@ -699,11 +699,13 @@ mod tests {
 
     /// An MSPM0 seen through its debug ports.
     ///
-    /// Its AHB-AP answers once `FORCEACTIVE` is set if `ap_returns`, and answers FAULT if
+    /// Its AHB-AP reads as zero while nRESET is low and for the first `booting` reads after. Past
+    /// that, it answers once `FORCEACTIVE` is set if `ap_returns`, and answers FAULT if
     /// `locked_up` or fails on the wire if `wire_error`. Its core sleeps in `WFI` if `asleep`, and
     /// its halt requests are lost if `halt_lost`, as a write the next transfer's WAIT catches can
-    /// be while the bus is slow. Its boot ROM answers with `answer`, as `RXCTL` and `RXDATA`, when
-    /// nRESET is pulsed with a command staged in the mailbox.
+    /// be while the bus is slow. When nRESET is pulsed with a command staged in the mailbox, its
+    /// boot ROM answers it, refusing it if `rom_refuses`, and a factory reset it serves opens the
+    /// AHB-AP if `factory_reset_opens`.
     #[derive(Default)]
     struct SleepingMspm0 {
         ap_returns: bool,
@@ -717,14 +719,42 @@ mod tests {
         tar: u32,
         halted: bool,
         halts: usize,
-        answer: (u32, u32),
+        rom_refuses: bool,
         sec_ap_writes: Vec<(u64, u32)>,
         reset_low: bool,
         resets: usize,
         serviced: bool,
+        factory_reset_opens: bool,
+        booting: usize,
     }
 
     impl SleepingMspm0 {
+        fn ahb_ap_idr(&mut self) -> Result<u32, ArmError> {
+            if self.reset_low {
+                return Ok(0);
+            }
+            if self.booting > 0 {
+                self.booting -= 1;
+                return Ok(0);
+            }
+            if self.locked_up {
+                return Err(ArmError::Dap(DapError::FaultResponse));
+            }
+            if self.wire_error {
+                return Err(ArmError::Dap(DapError::NoAcknowledge));
+            }
+            let open = self.ap_returns && self.dprec0 & DPREC0_FORCEACTIVE != 0;
+            Ok(if open { 0x0477_0031 } else { 0 })
+        }
+
+        /// The command staged in the mailbox, if any.
+        fn staged(&self) -> Option<u32> {
+            self.sec_ap_writes
+                .iter()
+                .find(|&&(addr, _)| addr == TXCTL)
+                .map(|&(_, command)| command)
+        }
+
         /// Whether a DRW access reaches DHCSR: TAR points at it and CSW selects word accesses.
         fn dhcsr_selected(&self) -> bool {
             u64::from(self.tar) == Dhcsr::get_mmio_address() && self.csw & 0b111 == 0b010
@@ -761,18 +791,13 @@ mod tests {
         ) -> Result<u32, ArmError> {
             let answered = self.serviced && !self.reset_low;
             Ok(match (ap.ap_v1()?, addr) {
-                (0, IDR::ADDRESS) if self.locked_up => {
-                    return Err(ArmError::Dap(DapError::FaultResponse));
-                }
-                (0, IDR::ADDRESS) if self.wire_error => {
-                    return Err(ArmError::Dap(DapError::NoAcknowledge));
-                }
+                (0, IDR::ADDRESS) => return self.ahb_ap_idr(),
                 (4, DPREC0) => self.dprec0,
-                (0, IDR::ADDRESS) if self.ap_returns && self.dprec0 & DPREC0_FORCEACTIVE != 0 => {
-                    0x0477_0031
+                (2, RXCTL) if answered => {
+                    self.staged().unwrap_or_default() & RXCTL_COMMAND | RXCTL_RX_VALID
                 }
-                (2, RXCTL) if answered => self.answer.0,
-                (2, RXDATA) if answered => self.answer.1,
+                (2, RXDATA) if answered && self.rom_refuses => 0x0001_0203,
+                (2, RXDATA) if answered => 0x0001_0003,
                 (0, CSW::ADDRESS) => self.csw,
                 (0, TAR::ADDRESS) => self.tar,
                 // S_HALT is bit 17, S_SLEEP bit 18.
@@ -866,7 +891,10 @@ mod tests {
                 } else if self.reset_low {
                     self.reset_low = false;
                     self.resets += 1;
-                    self.serviced = self.sec_ap_writes.iter().any(|&(addr, _)| addr == TXCTL);
+                    self.serviced = self.staged().is_some();
+                    if self.factory_reset_opens && self.staged() == Some(DSSM_FACTORY_RESET) {
+                        self.ap_returns = true;
+                    }
                 }
             }
             Ok(pin_out)
@@ -922,86 +950,62 @@ mod tests {
         }
     }
 
-    /// How the AHB-AP answers a read of its IDR.
-    #[derive(Clone, Copy)]
-    enum AhbAp {
-        Present,
+    /// What `debug_device_unlock` finds.
+    #[derive(Clone, Copy, Debug)]
+    enum Found {
+        Open,
+        /// NONMAIN shuts debug access, and a factory reset opens it.
         Shut,
-        Faults,
-        NoAcknowledge,
+        /// NONMAIN shuts debug access, and puts the factory reset behind a password.
+        ShutForGood,
+        HeldInReset,
+        Booting,
+        LockedUp,
+        /// Locked up, and the boot ROM refuses the mass erase.
+        LockedUpRefused,
+        WireError,
     }
 
     #[test]
-    fn unlock_erases_only_a_locked_up_part_with_permission() {
-        let accepted = (DSSM_MASS_ERASE & 0xFF | RXCTL_RX_VALID, 0x0001_0003);
-        let unexpected_command = (DSSM_MASS_ERASE & 0xFF | RXCTL_RX_VALID, 0x0001_0203);
-        let staged = vec![(TXCTL, DSSM_MASS_ERASE), (TXDATA, 0)];
+    fn unlock_erases_only_a_part_that_needs_it() {
+        const ERASE: Option<u32> = Some(DSSM_MASS_ERASE);
+        const RESET: Option<u32> = Some(DSSM_FACTORY_RESET);
 
-        // (part, AHB-AP, erase permitted, ROM answer) -> (outcome, mailbox writes, nRESET pulses)
-        for (name, ahb_ap, permitted, answer, outcome, writes, resets) in [
+        // (part, found, erase permitted) -> (outcome, mailbox command, nRESET pulses)
+        for (name, found, permitted, outcome, command, resets) in [
+            ("MSPM0L1306", Found::Open, true, "Ok", None, 0),
+            ("MSPM0L1306", Found::WireError, true, "wire", None, 0),
+            ("MSPM0L1306", Found::Shut, false, "shut", None, 0),
+            ("MSPM0L1306", Found::Booting, false, "reattach", None, 0),
+            ("MSPM0L1306", Found::HeldInReset, true, "reattach", None, 1),
+            ("MSPM0C1104", Found::Shut, true, "reattach", RESET, 2),
+            ("MSPM0L1306", Found::ShutForGood, true, "failed", RESET, 2),
+            ("MSPM0L1306", Found::LockedUp, false, "permission", None, 0),
+            ("MSPM0C1104", Found::LockedUp, true, "Ok", None, 0),
+            ("MSPM0L1306", Found::LockedUp, true, "reattach", ERASE, 1),
             (
                 "MSPM0L1306",
-                AhbAp::Present,
+                Found::LockedUpRefused,
                 true,
-                accepted,
-                "Ok",
-                vec![],
-                0,
-            ),
-            (
-                "MSPM0L1306",
-                AhbAp::Shut,
-                false,
-                accepted,
-                "shut",
-                vec![],
-                0,
-            ),
-            (
-                "MSPM0L1306",
-                AhbAp::Faults,
-                false,
-                accepted,
-                "permission",
-                vec![],
-                0,
-            ),
-            (
-                "MSPM0L1306",
-                AhbAp::NoAcknowledge,
-                true,
-                accepted,
-                "wire",
-                vec![],
-                0,
-            ),
-            ("MSPM0C1104", AhbAp::Faults, true, accepted, "Ok", vec![], 0),
-            (
-                "MSPM0L1306",
-                AhbAp::Faults,
-                true,
-                accepted,
-                "reattach",
-                staged.clone(),
-                1,
-            ),
-            (
-                "MSPM0L1306",
-                AhbAp::Faults,
-                true,
-                unexpected_command,
-                "rejected",
-                staged.clone(),
+                "failed",
+                ERASE,
                 1,
             ),
         ] {
             let sequence = MSPM0::create(name.to_string());
             let mut part = SleepingMspm0 {
-                ap_returns: matches!(ahb_ap, AhbAp::Present),
-                locked_up: matches!(ahb_ap, AhbAp::Faults),
-                wire_error: matches!(ahb_ap, AhbAp::NoAcknowledge),
+                ap_returns: matches!(found, Found::Open | Found::HeldInReset | Found::Booting),
+                locked_up: matches!(found, Found::LockedUp | Found::LockedUpRefused),
+                wire_error: matches!(found, Found::WireError),
+                reset_low: matches!(found, Found::HeldInReset),
+                booting: if matches!(found, Found::Booting) {
+                    3
+                } else {
+                    0
+                },
+                factory_reset_opens: matches!(found, Found::Shut),
+                rom_refuses: matches!(found, Found::LockedUpRefused),
                 dprec0: DPREC0_DEBUG_ENABLE,
-                answer,
                 ..SleepingMspm0::default()
             };
             let permissions = if permitted {
@@ -1012,7 +1016,7 @@ mod tests {
 
             let result = sequence.debug_device_unlock(&mut part, &ApSel::Ahb.into(), &permissions);
 
-            let case = format!("{name}, permitted {permitted}");
+            let case = format!("{name}, {found:?}, permitted {permitted}");
             let got = match &result {
                 Ok(()) => "Ok",
                 Err(ArmError::MissingPermissions(_)) => "permission",
@@ -1026,10 +1030,11 @@ mod tests {
                 {
                     "shut"
                 }
-                Err(ArmError::DebugSequence(_)) => "rejected",
+                Err(ArmError::DebugSequence(_)) => "failed",
                 Err(error) => panic!("{case}: unexpected error {error:?}"),
             };
             assert_eq!(got, outcome, "{case}");
+            let writes = command.map_or(vec![], |command| vec![(TXCTL, command), (TXDATA, 0)]);
             assert_eq!(part.sec_ap_writes, writes, "{case}: SEC-AP writes");
             assert_eq!(part.resets, resets, "{case}: nRESET pulses");
         }
