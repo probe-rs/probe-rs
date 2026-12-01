@@ -789,14 +789,15 @@ mod tests {
     /// AHB-AP if `factory_reset_opens`.
     ///
     /// Through its memory interface, a SYSRST sends the core to the boot ROM if `blank_boot`, and
-    /// otherwise to MAIN's reset vector, `reset_vector`; the core stops there if
-    /// `stops_at_reset`. Leaving the bootstrap loader clears `blank_boot` unless MAIN is still
-    /// blank.
+    /// otherwise to MAIN's reset vector, `reset_vector`; the core stops there if `DEMCR` sets the
+    /// reset catch, unless `ignores_catch`. Leaving the bootstrap loader clears `blank_boot` unless
+    /// MAIN is still blank.
     #[derive(Default)]
     struct SleepingMspm0 {
         blank_boot: bool,
         reset_vector: u32,
-        stops_at_reset: bool,
+        demcr: u32,
+        ignores_catch: bool,
         pc: u32,
         dcrsr: u32,
         reset_level: u32,
@@ -831,15 +832,17 @@ mod tests {
             } else {
                 self.reset_vector & !1
             };
-            self.halted = self.stops_at_reset;
+            self.halted = self.demcr & 1 != 0 && !self.ignores_catch;
         }
 
         fn read_memory(&mut self, address: u64) -> u32 {
+            const C_DEBUGEN: u32 = 1 << 0;
             const S_REGRDY: u32 = 1 << 16;
             const S_HALT: u32 = 1 << 17;
             match address {
                 MAIN_RESET_VECTOR => self.reset_vector,
-                0xE000_EDF0 => S_REGRDY | if self.halted { S_HALT } else { 0 },
+                0xE000_EDF0 => C_DEBUGEN | S_REGRDY | if self.halted { S_HALT } else { 0 },
+                0xE000_EDFC => self.demcr,
                 0xE000_EDF8 if self.dcrsr & 0x7F == 15 => self.pc,
                 _ => 0,
             }
@@ -847,7 +850,9 @@ mod tests {
 
         fn write_memory(&mut self, address: u64, value: u32) -> Result<(), ArmError> {
             match address {
+                0xE000_EDF0 if value >> 16 == 0xA05F => self.halted = Dhcsr(value).c_halt(),
                 0xE000_EDF4 => self.dcrsr = value,
+                0xE000_EDFC => self.demcr = value,
                 SYSCTL_RESETLEVEL => self.reset_level = value,
                 SYSCTL_RESETCMD if value == RESETCMD_GO => {
                     if self.reset_level == RESETLEVEL_BOOTLOADER_EXIT {
@@ -1161,20 +1166,22 @@ mod tests {
     }
 
     #[test]
-    fn reset_leaves_the_bootstrap_loader_only_when_it_kept_the_core() {
-        // (last boot saw MAIN blank, MAIN's reset vector, core stops at reset)
-        //     -> (bootloader exits, PC after the reset)
-        for (blank_boot, reset_vector, stops_at_reset, exits, pc) in [
-            (true, 0x10d, true, 1, 0x10c),
-            (false, 0x10d, true, 0, 0x10c),
-            (true, 0xFFFF_FFFF, true, 0, BOOT_ROM_ENTRY),
-            (true, 0x10d, false, 0, BOOT_ROM_ENTRY),
+    fn reset_runs_or_stops_the_image_after_a_blank_boot() {
+        // (last boot saw MAIN blank, MAIN's reset vector, caller sets the catch, core ignores it)
+        //     -> (bootloader exits, PC after the reset, core left stopped)
+        for (blank_boot, reset_vector, caller_catches, ignores_catch, exits, pc, stopped) in [
+            (true, 0x10d, true, false, 1, 0x10c, true),
+            (true, 0x10d, false, false, 1, 0x10c, false),
+            (false, 0x10d, true, false, 0, 0x10c, true),
+            (true, 0xFFFF_FFFF, false, false, 0, BOOT_ROM_ENTRY, false),
+            (true, 0x10d, false, true, 0, BOOT_ROM_ENTRY, false),
         ] {
             let sequence = MSPM0::create("MSPM0L1306".to_string());
             let mut part = SleepingMspm0 {
                 blank_boot,
                 reset_vector,
-                stops_at_reset,
+                demcr: if caller_catches { 1 } else { 0 },
+                ignores_catch,
                 ..SleepingMspm0::default()
             };
 
@@ -1183,10 +1190,17 @@ mod tests {
                 .expect("reset_system should succeed");
 
             let case = format!(
-                "blank boot {blank_boot}, reset vector {reset_vector:#x}, stops {stops_at_reset}"
+                "blank boot {blank_boot}, reset vector {reset_vector:#x}, caller catches \
+                 {caller_catches}, ignores catch {ignores_catch}"
             );
             assert_eq!(part.bootloader_exits, exits, "{case}: bootloader exits");
             assert_eq!(part.pc, pc, "{case}: PC after the reset");
+            assert_eq!(part.halted, stopped, "{case}: core left stopped");
+            assert_eq!(
+                part.demcr & 1 != 0,
+                caller_catches,
+                "{case}: catch left set"
+            );
         }
     }
 
