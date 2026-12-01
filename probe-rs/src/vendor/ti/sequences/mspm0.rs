@@ -109,11 +109,12 @@ const RXCTL_RX_VALID: u32 = 1 << 0;
 const RXCTL_COMMAND: u32 = 0xFE;
 
 /// DSSM "Mass Erase": erases MAIN and leaves NONMAIN, and so the debug access policy, alone
-/// (SLAAEO5 table 4-1).
-///
-/// The alternative, "Factory Reset" (`0x020A`), also erases NONMAIN and restores TI's defaults.
-/// That is a bigger hammer than an unreachable AHB-AP warrants.
+/// (SLAAEO5 section 4.1.2).
 const DSSM_MASS_ERASE: u32 = 0x020C;
+/// DSSM "Factory Reset": erases MAIN and rewrites NONMAIN with TI's defaults, which open debug
+/// access (SLAAEO5 section 4.1.1). The boot code serves it even when NONMAIN fails its CRC check
+/// (SLAU847 section 1.4.1.1).
+const DSSM_FACTORY_RESET: u32 = 0x020A;
 /// `RXDATA` bits 31:8 once the boot ROM has accepted a command, TI's `DSSM_CMD_RECEIVED`.
 const DSSM_CMD_RECEIVED: u32 = 0x0100;
 
@@ -121,16 +122,30 @@ const DSSM_CMD_RECEIVED: u32 = 0x0100;
 const DSSM_STAGE_WAIT: Duration = Duration::from_millis(500);
 /// How long nRESET is held low. Any pulse shorter than a second is a BOOTRST, which runs the boot
 /// code that services the mailbox; held longer, it becomes a POR, which wipes the mailbox.
-const DSSM_RESET_PULSE: Duration = Duration::from_millis(50);
+const BOOT_RESET_PULSE: Duration = Duration::from_millis(50);
 /// How long the boot ROM has to answer after the reset.
 const DSSM_ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long the boot code has to open the AHB-AP once the device is out of reset.
+const BOOT_OPEN_TIMEOUT: Duration = Duration::from_millis(100);
+/// How long the AHB-AP has to open after a factory reset.
+const FACTORY_RESET_OPEN_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// How the AHB-AP answers a read of its IDR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AhbAccess {
+    Open,
+    /// The IDR reads as zero.
+    Shut,
+    /// The AP answers FAULT, because the core has locked up.
+    Faults,
+}
 
 /// Why an MSPM0 refuses debug access.
 #[derive(Debug, thiserror::Error, docsplay::Display)]
 #[non_exhaustive]
 pub enum Mspm0Error {
-    /// Debug access is shut by the device's NONMAIN configuration: it requires a password, or
-    /// disables debug.
+    /// Debug access is shut by the device's NONMAIN configuration, or because nRESET is held. With
+    /// the 'erase_all' permission, probe-rs can factory-reset a device that NONMAIN shuts.
     DebugAccessShut,
 }
 
@@ -335,16 +350,21 @@ impl MSPM0 {
         Ok(())
     }
 
-    /// Erase MAIN through the boot ROM's mailbox, recovering a device whose AHB-AP is gone.
+    /// Have the boot ROM run a mailbox command, named `what` in errors.
     ///
     /// The boot code reads the mailbox only out of a BOOTRST, so the command is staged before the
     /// reset rather than issued after it. A system reset through the PWR-AP is a lower reset level
     /// and does not run the boot code, which leaves the reset pin as the only way in from here
     /// (SLAAEO5 section 4.1).
-    fn dssm_mass_erase(&self, interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
+    fn dssm_command(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+        command: u32,
+        what: &str,
+    ) -> Result<(), ArmError> {
         let sec_ap: FullyQualifiedApAddress = ApSel::Sec.into();
 
-        interface.write_raw_ap_register(&sec_ap, TXCTL, DSSM_MASS_ERASE)?;
+        interface.write_raw_ap_register(&sec_ap, TXCTL, command)?;
         interface.write_raw_ap_register(&sec_ap, TXDATA, 0)?;
 
         // Drain anything an earlier command left in the receive side, or its answer will be
@@ -354,11 +374,7 @@ impl MSPM0 {
         let _ = interface.flush();
         thread::sleep(DSSM_STAGE_WAIT);
 
-        let mut pins = Pins(0);
-        pins.set_nreset(true);
-        interface.swj_pins(0, pins.0 as u32, 0)?;
-        thread::sleep(DSSM_RESET_PULSE);
-        interface.swj_pins(pins.0 as u32, pins.0 as u32, 0)?;
+        Self::boot_reset(interface)?;
 
         // An access can fail while the device comes out of reset, so a failed read counts as no
         // answer yet.
@@ -369,9 +385,9 @@ impl MSPM0 {
                 break rxctl;
             }
             if start.elapsed() > DSSM_ANSWER_TIMEOUT {
-                return Err(ArmDebugSequenceError::custom(
-                    "MSPM0: the boot ROM did not answer the mass erase command",
-                )
+                return Err(ArmDebugSequenceError::custom(format!(
+                    "MSPM0: the boot ROM did not answer the {what} command"
+                ))
                 .into());
             }
             thread::sleep(Duration::from_millis(1));
@@ -382,20 +398,85 @@ impl MSPM0 {
             self.name
         );
 
-        if (rxctl & RXCTL_COMMAND) != (DSSM_MASS_ERASE & RXCTL_COMMAND)
+        if (rxctl & RXCTL_COMMAND) != (command & RXCTL_COMMAND)
             || response >> 8 != DSSM_CMD_RECEIVED
         {
             return Err(ArmDebugSequenceError::custom(format!(
-                "MSPM0: mass erase rejected, RXCTL {rxctl:#010x} RXDATA {response:#010x}"
+                "MSPM0: {what} rejected, RXCTL {rxctl:#010x} RXDATA {response:#010x}"
             ))
             .into());
         }
 
-        // Warn rather than inform: the default stderr filter is `WARN`, so an `info!` here is
-        // invisible next to the warnings before it and the recovery reads as a failure.
-        tracing::warn!("{}: main flash erased, device recovered.", self.name);
+        Ok(())
+    }
+
+    /// Reset NONMAIN to TI's defaults through the boot ROM's mailbox, which also erases MAIN.
+    fn dssm_factory_reset(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+        default_ap: &FullyQualifiedApAddress,
+    ) -> Result<(), ArmError> {
+        self.dssm_command(interface, DSSM_FACTORY_RESET, "factory reset")?;
+
+        // A command that NONMAIN puts behind a password does nothing until the password follows
+        // (SLAAEO5 section 4.1). TI's defaults open debug access in the same boot, so the AHB-AP
+        // answering is what shows the reset happened.
+        if Self::wait_while_shut(interface, default_ap, FACTORY_RESET_OPEN_TIMEOUT)?
+            != AhbAccess::Open
+        {
+            return Err(ArmDebugSequenceError::custom(
+                "MSPM0: debug access stayed shut after the factory reset; NONMAIN may require a \
+                 password for it",
+            )
+            .into());
+        }
+
+        tracing::warn!(
+            "{}: NONMAIN reset to TI's defaults and main flash erased.",
+            self.name
+        );
 
         Ok(())
+    }
+
+    /// Pulse nRESET for a BOOTRST, which runs the boot code. This also releases a reset that an
+    /// attach under reset holds.
+    fn boot_reset(interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
+        let mut pins = Pins(0);
+        pins.set_nreset(true);
+        interface.swj_pins(0, pins.0 as u32, 0)?;
+        thread::sleep(BOOT_RESET_PULSE);
+        interface.swj_pins(pins.0 as u32, pins.0 as u32, 0)?;
+        Ok(())
+    }
+
+    /// Read the AHB-AP's IDR. Any error other than FAULT is the wire's.
+    fn ahb_ap_access(
+        interface: &mut dyn DapAccess,
+        ap: &FullyQualifiedApAddress,
+    ) -> Result<AhbAccess, ArmError> {
+        match interface.read_raw_ap_register(ap, IDR::ADDRESS) {
+            Ok(0) => Ok(AhbAccess::Shut),
+            Ok(_) => Ok(AhbAccess::Open),
+            Err(ArmError::Dap(DapError::FaultResponse)) => Ok(AhbAccess::Faults),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Read the AHB-AP until it stops reading as shut, for up to `timeout`.
+    fn wait_while_shut(
+        interface: &mut dyn DapAccess,
+        ap: &FullyQualifiedApAddress,
+        timeout: Duration,
+    ) -> Result<AhbAccess, ArmError> {
+        let start = Instant::now();
+        loop {
+            let access = Self::ahb_ap_access(interface, ap)?;
+            if access != AhbAccess::Shut || start.elapsed() > timeout {
+                return Ok(access);
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 }
 
@@ -463,20 +544,40 @@ impl ArmDebugSequence for MSPM0 {
         default_ap: &FullyQualifiedApAddress,
         permissions: &crate::Permissions,
     ) -> Result<(), ArmError> {
-        // Everything past this point needs the AHB-AP. Its IDR reads as zero while the debug policy
-        // in NONMAIN shuts debug access, which a mass erase leaves as it is. A core that has locked
-        // up makes the AP answer FAULT instead. Any other error is the wire's, and erasing the
-        // device would not fix it.
-        match interface.read_raw_ap_register(default_ap, IDR::ADDRESS) {
-            Ok(0) => {
+        // Everything past this point needs the AHB-AP, and erasing the device does not fix a
+        // wire error.
+        let mut access = Self::ahb_ap_access(interface, default_ap)?;
+        if access == AhbAccess::Open {
+            return Ok(());
+        }
+
+        if access == AhbAccess::Shut {
+            // The AHB-AP also reads as shut while nRESET is held and while the boot code runs. The
+            // DPREC0 write in debug_port_start does not take then, so a device that opens is
+            // attached again.
+            access = Self::wait_while_shut(interface, default_ap, BOOT_OPEN_TIMEOUT)?;
+        }
+
+        if access == AhbAccess::Shut {
+            if permissions.erase_all().is_err() {
                 return Err(ArmDebugSequenceError::SequenceSpecific(Box::new(
                     Mspm0Error::DebugAccessShut,
                 ))
                 .into());
             }
-            Ok(_) => return Ok(()),
-            Err(ArmError::Dap(DapError::FaultResponse)) => {}
-            Err(error) => return Err(error),
+
+            // A factory reset rewrites NONMAIN, so first release any reset an attach under reset
+            // holds. Only a device that NONMAIN shuts stays shut after it boots.
+            Self::boot_reset(interface)?;
+            access = Self::wait_while_shut(interface, default_ap, BOOT_OPEN_TIMEOUT)?;
+            if access == AhbAccess::Shut {
+                self.dssm_factory_reset(interface, default_ap)?;
+                return Err(ArmError::ReAttachRequired);
+            }
+        }
+
+        if access == AhbAccess::Open {
+            return Err(ArmError::ReAttachRequired);
         }
 
         tracing::warn!(
@@ -499,7 +600,11 @@ impl ArmDebugSequence for MSPM0 {
             .erase_all()
             .map_err(|MissingPermissions(desc)| ArmError::MissingPermissions(desc))?;
 
-        self.dssm_mass_erase(interface)?;
+        self.dssm_command(interface, DSSM_MASS_ERASE, "mass erase")?;
+
+        // Warn rather than inform: the default stderr filter is `WARN`, so an `info!` here is
+        // invisible next to the warnings before it and the recovery reads as a failure.
+        tracing::warn!("{}: main flash erased, device recovered.", self.name);
 
         Err(ArmError::ReAttachRequired)
     }
@@ -594,11 +699,13 @@ mod tests {
 
     /// An MSPM0 seen through its debug ports.
     ///
-    /// Its AHB-AP answers once `FORCEACTIVE` is set if `ap_returns`, and answers FAULT if
+    /// Its AHB-AP reads as zero while nRESET is low and for the first `booting` reads after. Past
+    /// that, it answers once `FORCEACTIVE` is set if `ap_returns`, and answers FAULT if
     /// `locked_up` or fails on the wire if `wire_error`. Its core sleeps in `WFI` if `asleep`, and
     /// its halt requests are lost if `halt_lost`, as a write the next transfer's WAIT catches can
-    /// be while the bus is slow. Its boot ROM answers with `answer`, as `RXCTL` and `RXDATA`, when
-    /// nRESET is pulsed with a command staged in the mailbox.
+    /// be while the bus is slow. When nRESET is pulsed with a command staged in the mailbox, its
+    /// boot ROM answers it, refusing it if `rom_refuses`, and a factory reset it serves opens the
+    /// AHB-AP if `factory_reset_opens`.
     #[derive(Default)]
     struct SleepingMspm0 {
         ap_returns: bool,
@@ -612,14 +719,42 @@ mod tests {
         tar: u32,
         halted: bool,
         halts: usize,
-        answer: (u32, u32),
+        rom_refuses: bool,
         sec_ap_writes: Vec<(u64, u32)>,
         reset_low: bool,
         resets: usize,
         serviced: bool,
+        factory_reset_opens: bool,
+        booting: usize,
     }
 
     impl SleepingMspm0 {
+        fn ahb_ap_idr(&mut self) -> Result<u32, ArmError> {
+            if self.reset_low {
+                return Ok(0);
+            }
+            if self.booting > 0 {
+                self.booting -= 1;
+                return Ok(0);
+            }
+            if self.locked_up {
+                return Err(ArmError::Dap(DapError::FaultResponse));
+            }
+            if self.wire_error {
+                return Err(ArmError::Dap(DapError::NoAcknowledge));
+            }
+            let open = self.ap_returns && self.dprec0 & DPREC0_FORCEACTIVE != 0;
+            Ok(if open { 0x0477_0031 } else { 0 })
+        }
+
+        /// The command staged in the mailbox, if any.
+        fn staged(&self) -> Option<u32> {
+            self.sec_ap_writes
+                .iter()
+                .find(|&&(addr, _)| addr == TXCTL)
+                .map(|&(_, command)| command)
+        }
+
         /// Whether a DRW access reaches DHCSR: TAR points at it and CSW selects word accesses.
         fn dhcsr_selected(&self) -> bool {
             u64::from(self.tar) == Dhcsr::get_mmio_address() && self.csw & 0b111 == 0b010
@@ -656,18 +791,13 @@ mod tests {
         ) -> Result<u32, ArmError> {
             let answered = self.serviced && !self.reset_low;
             Ok(match (ap.ap_v1()?, addr) {
-                (0, IDR::ADDRESS) if self.locked_up => {
-                    return Err(ArmError::Dap(DapError::FaultResponse));
-                }
-                (0, IDR::ADDRESS) if self.wire_error => {
-                    return Err(ArmError::Dap(DapError::NoAcknowledge));
-                }
+                (0, IDR::ADDRESS) => return self.ahb_ap_idr(),
                 (4, DPREC0) => self.dprec0,
-                (0, IDR::ADDRESS) if self.ap_returns && self.dprec0 & DPREC0_FORCEACTIVE != 0 => {
-                    0x0477_0031
+                (2, RXCTL) if answered => {
+                    self.staged().unwrap_or_default() & RXCTL_COMMAND | RXCTL_RX_VALID
                 }
-                (2, RXCTL) if answered => self.answer.0,
-                (2, RXDATA) if answered => self.answer.1,
+                (2, RXDATA) if answered && self.rom_refuses => 0x0001_0203,
+                (2, RXDATA) if answered => 0x0001_0003,
                 (0, CSW::ADDRESS) => self.csw,
                 (0, TAR::ADDRESS) => self.tar,
                 // S_HALT is bit 17, S_SLEEP bit 18.
@@ -761,7 +891,10 @@ mod tests {
                 } else if self.reset_low {
                     self.reset_low = false;
                     self.resets += 1;
-                    self.serviced = self.sec_ap_writes.iter().any(|&(addr, _)| addr == TXCTL);
+                    self.serviced = self.staged().is_some();
+                    if self.factory_reset_opens && self.staged() == Some(DSSM_FACTORY_RESET) {
+                        self.ap_returns = true;
+                    }
                 }
             }
             Ok(pin_out)
@@ -817,78 +950,62 @@ mod tests {
         }
     }
 
-    /// How the AHB-AP answers a read of its IDR.
-    #[derive(Clone, Copy)]
-    enum AhbAp {
-        Present,
+    /// What `debug_device_unlock` finds.
+    #[derive(Clone, Copy, Debug)]
+    enum Found {
+        Open,
+        /// NONMAIN shuts debug access, and a factory reset opens it.
         Shut,
-        Faults,
-        NoAcknowledge,
+        /// NONMAIN shuts debug access, and puts the factory reset behind a password.
+        ShutForGood,
+        HeldInReset,
+        Booting,
+        LockedUp,
+        /// Locked up, and the boot ROM refuses the mass erase.
+        LockedUpRefused,
+        WireError,
     }
 
     #[test]
-    fn unlock_erases_only_a_locked_up_part_with_permission() {
-        let accepted = (DSSM_MASS_ERASE & 0xFF | RXCTL_RX_VALID, 0x0001_0003);
-        let unexpected_command = (DSSM_MASS_ERASE & 0xFF | RXCTL_RX_VALID, 0x0001_0203);
-        let staged = vec![(TXCTL, DSSM_MASS_ERASE), (TXDATA, 0)];
+    fn unlock_erases_only_a_part_that_needs_it() {
+        const ERASE: Option<u32> = Some(DSSM_MASS_ERASE);
+        const RESET: Option<u32> = Some(DSSM_FACTORY_RESET);
 
-        // (part, AHB-AP, erase permitted, ROM answer) -> (outcome, mailbox writes, nRESET pulses)
-        for (name, ahb_ap, permitted, answer, outcome, writes, resets) in [
+        // (part, found, erase permitted) -> (outcome, mailbox command, nRESET pulses)
+        for (name, found, permitted, outcome, command, resets) in [
+            ("MSPM0L1306", Found::Open, true, "Ok", None, 0),
+            ("MSPM0L1306", Found::WireError, true, "wire", None, 0),
+            ("MSPM0L1306", Found::Shut, false, "shut", None, 0),
+            ("MSPM0L1306", Found::Booting, false, "reattach", None, 0),
+            ("MSPM0L1306", Found::HeldInReset, true, "reattach", None, 1),
+            ("MSPM0C1104", Found::Shut, true, "reattach", RESET, 2),
+            ("MSPM0L1306", Found::ShutForGood, true, "failed", RESET, 2),
+            ("MSPM0L1306", Found::LockedUp, false, "permission", None, 0),
+            ("MSPM0C1104", Found::LockedUp, true, "Ok", None, 0),
+            ("MSPM0L1306", Found::LockedUp, true, "reattach", ERASE, 1),
             (
                 "MSPM0L1306",
-                AhbAp::Present,
+                Found::LockedUpRefused,
                 true,
-                accepted,
-                "Ok",
-                vec![],
-                0,
-            ),
-            ("MSPM0L1306", AhbAp::Shut, true, accepted, "shut", vec![], 0),
-            (
-                "MSPM0L1306",
-                AhbAp::Faults,
-                false,
-                accepted,
-                "permission",
-                vec![],
-                0,
-            ),
-            (
-                "MSPM0L1306",
-                AhbAp::NoAcknowledge,
-                true,
-                accepted,
-                "wire",
-                vec![],
-                0,
-            ),
-            ("MSPM0C1104", AhbAp::Faults, true, accepted, "Ok", vec![], 0),
-            (
-                "MSPM0L1306",
-                AhbAp::Faults,
-                true,
-                accepted,
-                "reattach",
-                staged.clone(),
-                1,
-            ),
-            (
-                "MSPM0L1306",
-                AhbAp::Faults,
-                true,
-                unexpected_command,
-                "rejected",
-                staged.clone(),
+                "failed",
+                ERASE,
                 1,
             ),
         ] {
             let sequence = MSPM0::create(name.to_string());
             let mut part = SleepingMspm0 {
-                ap_returns: matches!(ahb_ap, AhbAp::Present),
-                locked_up: matches!(ahb_ap, AhbAp::Faults),
-                wire_error: matches!(ahb_ap, AhbAp::NoAcknowledge),
+                ap_returns: matches!(found, Found::Open | Found::HeldInReset | Found::Booting),
+                locked_up: matches!(found, Found::LockedUp | Found::LockedUpRefused),
+                wire_error: matches!(found, Found::WireError),
+                reset_low: matches!(found, Found::HeldInReset),
+                booting: if matches!(found, Found::Booting) {
+                    3
+                } else {
+                    0
+                },
+                factory_reset_opens: matches!(found, Found::Shut),
+                rom_refuses: matches!(found, Found::LockedUpRefused),
                 dprec0: DPREC0_DEBUG_ENABLE,
-                answer,
                 ..SleepingMspm0::default()
             };
             let permissions = if permitted {
@@ -899,7 +1016,7 @@ mod tests {
 
             let result = sequence.debug_device_unlock(&mut part, &ApSel::Ahb.into(), &permissions);
 
-            let case = format!("{name}, permitted {permitted}");
+            let case = format!("{name}, {found:?}, permitted {permitted}");
             let got = match &result {
                 Ok(()) => "Ok",
                 Err(ArmError::MissingPermissions(_)) => "permission",
@@ -913,10 +1030,11 @@ mod tests {
                 {
                     "shut"
                 }
-                Err(ArmError::DebugSequence(_)) => "rejected",
+                Err(ArmError::DebugSequence(_)) => "failed",
                 Err(error) => panic!("{case}: unexpected error {error:?}"),
             };
             assert_eq!(got, outcome, "{case}");
+            let writes = command.map_or(vec![], |command| vec![(TXCTL, command), (TXDATA, 0)]);
             assert_eq!(part.sec_ap_writes, writes, "{case}: SEC-AP writes");
             assert_eq!(part.resets, resets, "{case}: nRESET pulses");
         }
