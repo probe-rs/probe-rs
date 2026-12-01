@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use crate::MemoryMappedRegister;
 use crate::architecture::arm::ap::{AddressIncrement, ApRegister, CSW, DRW, DataSize, IDR, TAR};
-use crate::architecture::arm::core::armv6m::Dhcsr;
+use crate::architecture::arm::core::armv6m::{Demcr, Dhcsr};
 use crate::architecture::arm::core::cortex_m;
 use crate::architecture::arm::core::registers::cortex_m::PC;
 use crate::architecture::arm::dp::DpAddress;
@@ -65,8 +65,6 @@ const SPREC: u64 = 0xF0;
 
 /// `DPREC0.FORCEACTIVE` — force the device out of a low-power state.
 const DPREC0_FORCEACTIVE: u32 = 1 << 3;
-/// `DPREC0.RST CTL` (bits 16:14) set to `100b`, selecting halt-on-reset.
-const DPREC0_HALT_ON_RESET: u32 = 0b100 << 14;
 /// `DPREC0.DEBUGPOWER`.
 ///
 /// Documented as Reserved in SLAAEO5 table 3-3, but set by both of TI's toolchain patches.
@@ -80,9 +78,12 @@ const DPREC0_INHIBITSLEEP: u32 = 1 << 20;
 /// them is set, so we do the same.
 const DPREC0_STICKY: u32 = 0x00E0_0000;
 
-/// The steady-state value TI's patches write to `DPREC0`.
-const DPREC0_DEBUG_ENABLE: u32 =
-    DPREC0_FORCEACTIVE | DPREC0_HALT_ON_RESET | DPREC0_DEBUGPOWER | DPREC0_INHIBITSLEEP;
+/// The steady-state value written to `DPREC0`.
+///
+/// TI's patches also set `RST CTL` (bits 16:14) to `100b`, halt on reset, which stops the core at
+/// every reset while the debugger is attached, the application's own included (SLAAEO5 section
+/// 3.2.2). `RST CTL` stays `000b` here: a reset catch comes from `DEMCR` instead.
+const DPREC0_DEBUG_ENABLE: u32 = DPREC0_FORCEACTIVE | DPREC0_DEBUGPOWER | DPREC0_INHIBITSLEEP;
 
 /// `SPREC.SYS RST`.
 const SPREC_SYS_RST: u32 = 1 << 0;
@@ -457,18 +458,26 @@ impl MSPM0 {
         Ok(())
     }
 
-    /// Whether a SYSRST left the core in the boot ROM rather than at MAIN's reset vector.
-    ///
-    /// A boot that finds MAIN's stack pointer and reset vector unprogrammed starts the bootstrap
-    /// loader (datasheet SLASEX0 section 8.27), and the resets after it go back to the boot ROM,
-    /// even once an image has been programmed. The core stops at the first instruction of a reset,
-    /// so its PC shows where the reset went. A core that did not stop is left alone.
-    fn boot_rom_kept_core(&self, interface: &mut dyn ArmMemoryInterface) -> Result<bool, ArmError> {
+    /// Whether the core has stopped at the reset catch.
+    fn stopped_at_reset(interface: &mut dyn ArmMemoryInterface) -> Result<bool, ArmError> {
         let start = Instant::now();
         while !Dhcsr(interface.read_word_32(Dhcsr::get_mmio_address())?).s_halt() {
             if start.elapsed() > RESET_HALT_TIMEOUT {
                 return Ok(false);
             }
+        }
+        Ok(true)
+    }
+
+    /// Whether a SYSRST left the core in the boot ROM rather than at MAIN's reset vector.
+    ///
+    /// A boot that finds MAIN's stack pointer and reset vector unprogrammed starts the bootstrap
+    /// loader (datasheet SLASEX0 section 8.27), and the resets after it go back to the boot ROM,
+    /// even once an image has been programmed. With the reset catch set, the core's PC shows where
+    /// the reset went. A core that did not stop is left alone.
+    fn boot_rom_kept_core(&self, interface: &mut dyn ArmMemoryInterface) -> Result<bool, ArmError> {
+        if !Self::stopped_at_reset(interface)? {
+            return Ok(false);
         }
 
         let reset_vector = interface.read_word_32(MAIN_RESET_VECTOR)?;
@@ -652,9 +661,17 @@ impl ArmDebugSequence for MSPM0 {
     fn reset_system(
         &self,
         interface: &mut dyn ArmMemoryInterface,
-        _core_type: CoreType,
-        _debug_base: Option<u64>,
+        core_type: CoreType,
+        debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        // Where the reset goes only shows once the core stops at its first instruction. A caller
+        // that wants the core halted has set the catch already.
+        let caller_catches =
+            Demcr(interface.read_word_32(Demcr::get_mmio_address())?).vc_corereset();
+        if !caller_catches {
+            self.reset_catch_set(interface, core_type, debug_base)?;
+        }
+
         // SLAAE05 generally suggests one of two methods to perform a SYSRST:
         // 1. Write SYSCTL.RESETLEVEL and SYSCTL.RESETCMD.
         // 2. Write to SPREC.RST_CTL.
@@ -666,8 +683,6 @@ impl ArmDebugSequence for MSPM0 {
         let dap_interface = interface
             .get_arm_debug_interface()
             .expect("MSPM0 is always ARM");
-
-        // Do not write to DPREC0.RST_CTL because ResetCatchSet will set the catch address.
 
         // Write SPREC.SYS_RST to do a SYSRST.
         self.write_sprec(dap_interface, SPREC_SYS_RST)?;
@@ -690,6 +705,16 @@ impl ArmDebugSequence for MSPM0 {
             cortex_m_wait_for_reset(interface)?;
         }
 
+        if !caller_catches {
+            self.reset_catch_clear(interface, core_type, debug_base)?;
+            if Self::stopped_at_reset(interface)? {
+                let mut run = Dhcsr(0);
+                run.set_c_debugen(true);
+                run.enable_write();
+                interface.write_word_32(Dhcsr::get_mmio_address(), run.into())?;
+            }
+        }
+
         Ok(())
     }
 }
@@ -699,12 +724,12 @@ mod tests {
     use super::*;
     use crate::architecture::arm::dp::{Ctrl, DPIDR, DpRegister, DpRegisterAddress};
 
-    /// The values TI's Keil packs and IAR macros write, pinned so a change to the bit definitions
-    /// above cannot silently alter what goes on the wire.
+    /// TI's Keil packs and IAR macros write 0x0019_0008 and 0x00F9_0008, which add halt on reset;
+    /// pinned so a change to the bit definitions above cannot silently alter what goes on the wire.
     #[test]
-    fn dprec0_values_match_ti_patches() {
-        assert_eq!(DPREC0_DEBUG_ENABLE, 0x0019_0008);
-        assert_eq!(DPREC0_DEBUG_ENABLE | DPREC0_STICKY, 0x00F9_0008);
+    fn dprec0_values_match_ti_patches_without_halt_on_reset() {
+        assert_eq!(DPREC0_DEBUG_ENABLE, 0x0018_0008);
+        assert_eq!(DPREC0_DEBUG_ENABLE | DPREC0_STICKY, 0x00F8_0008);
         assert_eq!(DPREC0_FORCEACTIVE, 0x0000_0008);
     }
 
