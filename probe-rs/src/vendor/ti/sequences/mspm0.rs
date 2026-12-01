@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 use crate::MemoryMappedRegister;
 use crate::architecture::arm::ap::{AddressIncrement, ApRegister, CSW, DRW, DataSize, IDR, TAR};
 use crate::architecture::arm::core::armv6m::Dhcsr;
+use crate::architecture::arm::core::cortex_m;
+use crate::architecture::arm::core::registers::cortex_m::PC;
 use crate::architecture::arm::dp::DpAddress;
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{
@@ -129,6 +131,22 @@ const DSSM_ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 const BOOT_OPEN_TIMEOUT: Duration = Duration::from_millis(100);
 /// How long the AHB-AP has to open after a factory reset.
 const FACTORY_RESET_OPEN_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// MAIN's reset vector, the second word of its vector table.
+const MAIN_RESET_VECTOR: u64 = 0x4;
+/// How long the core has to stop at the first instruction once a reset is over.
+const RESET_HALT_TIMEOUT: Duration = Duration::from_millis(10);
+/// `SYSCTL.RESETLEVEL`, the reset a `RESETCMD` issues. The same address on every MSPM0 family in
+/// TI's SDK.
+const SYSCTL_RESETLEVEL: u64 = 0x400B_0300;
+/// `SYSCTL.RESETCMD`.
+const SYSCTL_RESETCMD: u64 = 0x400B_0304;
+/// A SYSRST that leaves the bootstrap loader and starts the application, how TI's own bootstrap
+/// loader starts it. TI's SDK calls it `BOOTLOADEREXIT`; the TRM's table 2-8 lists levels 0 to 3
+/// only.
+const RESETLEVEL_BOOTLOADER_EXIT: u32 = 4;
+/// `RESETCMD.KEY` and `RESETCMD.GO`.
+const RESETCMD_GO: u32 = 0xE400_0001;
 
 /// How the AHB-AP answers a read of its IDR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -439,6 +457,28 @@ impl MSPM0 {
         Ok(())
     }
 
+    /// Whether a SYSRST left the core in the boot ROM rather than at MAIN's reset vector.
+    ///
+    /// A boot that finds MAIN's stack pointer and reset vector unprogrammed starts the bootstrap
+    /// loader (datasheet SLASEX0 section 8.27), and the resets after it go back to the boot ROM,
+    /// even once an image has been programmed. The core stops at the first instruction of a reset,
+    /// so its PC shows where the reset went. A core that did not stop is left alone.
+    fn boot_rom_kept_core(&self, interface: &mut dyn ArmMemoryInterface) -> Result<bool, ArmError> {
+        let start = Instant::now();
+        while !Dhcsr(interface.read_word_32(Dhcsr::get_mmio_address())?).s_halt() {
+            if start.elapsed() > RESET_HALT_TIMEOUT {
+                return Ok(false);
+            }
+        }
+
+        let reset_vector = interface.read_word_32(MAIN_RESET_VECTOR)?;
+        if reset_vector == 0xFFFF_FFFF {
+            return Ok(false);
+        }
+        let pc = cortex_m::read_core_reg(interface, PC.id())?;
+        Ok(pc != reset_vector & !1)
+    }
+
     /// Pulse nRESET for a BOOTRST, which runs the boot code. This also releases a reset that an
     /// attach under reset holds.
     fn boot_reset(interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
@@ -634,7 +674,23 @@ impl ArmDebugSequence for MSPM0 {
 
         // SYSRST resets both the peripherals and CPU.
         // Need to wait for the CPU to reset.
-        cortex_m_wait_for_reset(interface)
+        cortex_m_wait_for_reset(interface)?;
+
+        // Leaving the bootstrap loader starts the image without the BOOTRST that would shut a
+        // device unlocked with its password again.
+        if self.boot_rom_kept_core(interface)? {
+            tracing::debug!(
+                "{}: the reset went to the boot ROM, not to MAIN's reset vector; leaving the \
+                 bootstrap loader",
+                self.name
+            );
+            interface.write_word_32(SYSCTL_RESETLEVEL, RESETLEVEL_BOOTLOADER_EXIT)?;
+            // The device resets before the write completes, so the access fails.
+            let _ = interface.write_word_32(SYSCTL_RESETCMD, RESETCMD_GO);
+            cortex_m_wait_for_reset(interface)?;
+        }
+
+        Ok(())
     }
 }
 
