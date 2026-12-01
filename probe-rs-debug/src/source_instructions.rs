@@ -176,6 +176,74 @@ impl VerifiedBreakpoint {
     }
 }
 
+/// The address ranges that a step through the source line at `address` single-steps. They hold
+/// the rows of the line, and the rows that are neither a halt location nor in the prologue whose
+/// next halt location is on the line, so that the step does not end on the line again. Adjacent
+/// ranges are merged.
+pub(crate) fn line_address_ranges(
+    debug_info: &DebugInfo,
+    address: u64,
+) -> Result<Vec<Range<u64>>, DebugError> {
+    let instruction_sequence = InstructionSequence::from_address(debug_info, address)?;
+    let instructions = &instruction_sequence.instructions;
+
+    // Several rows can start at the same address. The last one describes the instruction.
+    let Some(current) = instructions.iter().rfind(|row| row.address <= address) else {
+        return Err(DebugError::WarnAndContinue {
+            message: format!("No line information for the instruction at {address:#010x}."),
+        });
+    };
+    let stepped = rows_in_line_step(instructions, current);
+
+    let row_ends = instructions
+        .iter()
+        .skip(1)
+        .map(|row| row.address)
+        .chain([instruction_sequence.address_range.end]);
+    let row_ranges = instructions
+        .iter()
+        .zip(row_ends)
+        .zip(stepped)
+        .filter(|(_, stepped)| *stepped)
+        .map(|((row, end), _)| row.address..end);
+    Ok(merge_adjacent(row_ranges))
+}
+
+/// Whether a step through the line of `current` single-steps each of the `instructions`.
+fn rows_in_line_step(
+    instructions: &[InstructionLocation],
+    current: &InstructionLocation,
+) -> Vec<bool> {
+    let on_line = |row: &InstructionLocation| {
+        (row.file_index, row.line) == (current.file_index, current.line)
+    };
+
+    // The rows are in address order, so the next halt location of a row is the first halt
+    // location row from it on.
+    let mut next_halt_on_line = false;
+    let mut stepped = vec![false; instructions.len()];
+    for (row, stepped) in instructions.iter().zip(&mut stepped).rev() {
+        if row.instruction_type == InstructionType::HaltLocation {
+            next_halt_on_line = on_line(row);
+        }
+        *stepped = on_line(row)
+            || (row.instruction_type == InstructionType::Unspecified && next_halt_on_line);
+    }
+    stepped
+}
+
+/// `ranges` without the empty ones, with adjacent ones merged.
+fn merge_adjacent(ranges: impl Iterator<Item = Range<u64>>) -> Vec<Range<u64>> {
+    let mut merged: Vec<Range<u64>> = Vec::new();
+    for range in ranges.filter(|range| !range.is_empty()) {
+        match merged.last_mut() {
+            Some(last) if last.end == range.start => last.end = range.end,
+            _ => merged.push(range),
+        }
+    }
+    merged
+}
+
 /// Find the valid halt instruction location that is equal to, or greater than, the address.
 fn match_address(
     instruction_sequence: &InstructionSequence<'_>,
