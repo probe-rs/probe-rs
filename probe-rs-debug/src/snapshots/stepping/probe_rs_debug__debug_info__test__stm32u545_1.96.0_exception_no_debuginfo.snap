@@ -1,0 +1,35 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 <unknown function @ 0x08000830> @ 0x08000830
+  over error: No function DIE's at address 0x8000830.
+  into error: No debug information available for the instruction at 0x08000830. Please consider using instruction level stepping.
+  out  error: No function DIE's at address 0x8000830.
+
+#1 SVC @ 0x08000a28
+  exception entry
+
+#2 read_volatile<u32> (inlined) @ 0x08000a28
+     at core/src/ptr/mod.rs:2095:9
+  out  0x08000a2e firmware/stm32u545/tests/cases.rs:164:2
+         164 | }
+
+#3 no_tail_call<6> (inlined) @ 0x08000a22
+     at firmware/stm32u545/tests/cases.rs:77:14
+          77 |     unsafe { read_volatile(&ID as *const u32) };
+  out  0x08000a2e firmware/stm32u545/tests/cases.rs:164:2
+         164 | }
+  into 0x08000a22 core/src/ptr/mod.rs:2095:9
+
+#4 nodbg_b @ 0x08000a22
+     at firmware/stm32u545/tests/cases.rs:163:5
+         163 |     no_tail_call::<6>();
+  out  0x08000a12 core/src/ptr/mod.rs:2095:9
+  into 0x08000a22 core/src/ptr/mod.rs:2095:9
+
+#5 nodbg_a @ 0x08000a10
+     at firmware/stm32u545/tests/cases.rs:155:5
+         155 |     nodbg_b();
+  out  error: The stack has no caller frame to step out to.
+  into 0x08000a22 core/src/ptr/mod.rs:2095:9

@@ -1,0 +1,28 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 print_const_pointers @ 0x00001474
+     at C:/_Hobby/probe-rs-test-c-firmware/main.c:80:5
+  over 0x00001476 C:/_Hobby/probe-rs-test-c-firmware/main.c:81:1
+  into steps through 0x00001474..0x00001476
+  out  0x000014dc C:/_Hobby/probe-rs-test-c-firmware/main.c:94:1
+
+#1 print_pointers @ 0x000014da
+     at C:/_Hobby/probe-rs-test-c-firmware/main.c:93:5
+  out  0x0000153a C:/_Hobby/probe-rs-test-c-firmware/main.c:111:9
+  into 0x00001438 C:/_Hobby/probe-rs-test-c-firmware/main.c:74:5
+
+#2 main @ 0x00001538
+     at C:/_Hobby/probe-rs-test-c-firmware/main.c:110:9
+  out  0x0000097a C:/_Hobby/probe-rs-test-c-firmware/Atmel/Device_Startup/startup_samd51.c:536:15
+  into 0x0000149c C:/_Hobby/probe-rs-test-c-firmware/main.c:87:5
+
+#3 Reset_Handler @ 0x00000978
+     at C:/_Hobby/probe-rs-test-c-firmware/Atmel/Device_Startup/startup_samd51.c:533:9
+  out  error: No debug information available for the instruction at 0x00000002. Please consider using instruction level stepping.
+  into 0x00001504 C:/_Hobby/probe-rs-test-c-firmware/main.c:100:5
+
+#4 Reset @ 0x00000000
+  out  error: No function DIE's at address 0x0.
+  into 0x00000906 C:/_Hobby/probe-rs-test-c-firmware/Atmel/Device_Startup/startup_samd51.c:504:14

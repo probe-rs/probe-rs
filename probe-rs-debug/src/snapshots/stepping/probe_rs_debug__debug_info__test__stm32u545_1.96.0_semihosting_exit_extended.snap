@@ -1,0 +1,46 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 semihosting_exit_extended @ 0x08000a7c
+     at firmware/stm32u545/tests/cases.rs:243:18
+         243 |         unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x20u32, in("r1") parameters.as_ptr()) };
+  over 0x08000a7e firmware/stm32u545/tests/cases.rs:242:5
+         242 |     loop {
+  into steps through 0x08000a7c..0x08000a7e
+  out  error: Function "semihosting_exit_extended" is marked as `noreturn`. Cannot step out of this function.
+
+#1 semihosting_exit_extended @ 0x08000960
+     at firmware/stm32u545/tests/cases.rs:283:9
+         283 |         super::semihosting_exit_extended();
+  out  0x08000996 firmware/stm32u545/tests/cases.rs:133:5
+         133 |     fp_level_b();
+  into 0x08000a70 firmware/stm32u545/tests/cases.rs:241:32
+         241 |     let parameters: [u32; 2] = [0x2_0026, 3];
+
+#2 __semihosting_exit_extended_entrypoint @ 0x08000990
+     at firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+  out  error: Function "__semihosting_exit_extended_entrypoint" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0800095e firmware/stm32u545/tests/cases.rs:283:9
+         283 |         super::semihosting_exit_extended();
+
+#3 __embedded_test_start @ 0x08000f7e
+     at embedded-test-0.7.3/src/export.rs:88:13
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0800098e firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+
+#4 ensure_linker_file_was_added_to_rustflags @ 0x08000c84
+     at embedded-test-0.7.3/src/export.rs:54:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000e6c embedded-test-0.7.3/src/semihosting.rs:14:14
+
+#5 __embedded_test_entry @ 0x0800100a
+     at embedded-test-0.7.3/src/export.rs:43:5
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000c82 embedded-test-0.7.3/src/export.rs:54:14
+
+#6 Reset @ 0x080007fa
+  out  error: No function DIE's at address 0x80007fa.
+  into 0x08001008 embedded-test-0.7.3/src/export.rs:43:5

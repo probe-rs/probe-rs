@@ -1,0 +1,45 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 semihosting_exit_internal_error @ 0x08000a8c
+     at firmware/stm32u545/tests/cases.rs:233:18
+         233 |         unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x18u32, in("r1") 0x2_0024u32) };
+  over error: Function "semihosting_exit_internal_error" is marked as `noreturn`. Cannot step out of this function.
+  into steps through 0x08000a8c..0x08000a90
+  out  error: Function "semihosting_exit_internal_error" is marked as `noreturn`. Cannot step out of this function.
+
+#1 semihosting_exit @ 0x080008e4
+     at firmware/stm32u545/tests/cases.rs:278:9
+         278 |         semihosting_exit_internal_error();
+  out  0x08000976 firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+  into 0x08000a8c firmware/stm32u545/tests/cases.rs:233:18
+         233 |         unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x18u32, in("r1") 0x2_0024u32) };
+
+#2 __semihosting_exit_entrypoint @ 0x08000970
+     at firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+  out  error: Function "__semihosting_exit_entrypoint" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080008e2 firmware/stm32u545/tests/cases.rs:278:9
+         278 |         semihosting_exit_internal_error();
+
+#3 __embedded_test_start @ 0x08000f7e
+     at embedded-test-0.7.3/src/export.rs:88:13
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0800096e firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+
+#4 ensure_linker_file_was_added_to_rustflags @ 0x08000c84
+     at embedded-test-0.7.3/src/export.rs:54:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000e6c embedded-test-0.7.3/src/semihosting.rs:14:14
+
+#5 __embedded_test_entry @ 0x0800100a
+     at embedded-test-0.7.3/src/export.rs:43:5
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000c82 embedded-test-0.7.3/src/export.rs:54:14
+
+#6 Reset @ 0x080007fa
+  out  error: No function DIE's at address 0x80007fa.
+  into 0x08001008 embedded-test-0.7.3/src/export.rs:43:5

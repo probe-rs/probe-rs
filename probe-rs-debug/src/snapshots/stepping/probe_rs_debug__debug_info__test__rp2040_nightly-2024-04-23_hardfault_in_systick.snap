@@ -1,0 +1,114 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 software_breakpoint (inlined) @ 0x1000be76
+     at firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+  over 0x1000be78 firmware/rp2040/tests/cases.rs:71:9
+          71 |         software_breakpoint();
+  into steps through 0x1000be76..0x1000be78
+  out  0x1000be78 firmware/rp2040/tests/cases.rs:71:9
+          71 |         software_breakpoint();
+
+#1 __cortex_m_rt_HardFault @ 0x1000be76
+     at firmware/rp2040/tests/cases.rs:71:9
+          71 |         software_breakpoint();
+  out  error: Function "__cortex_m_rt_HardFault" is marked as `noreturn`. Cannot step out of this function.
+  into 0x1000be76 firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+
+#2 HardFault @ 0x100084a8
+  exception entry
+
+#3 read_volatile<u32> @ 0x100084a8
+     at core/src/ptr/mod.rs:1678:9
+  out  0x10002de6 firmware/rp2040/tests/cases.rs:28:2
+          28 | }
+
+#4 trigger_hardfault_from_busfault @ 0x10002de4
+     at firmware/rp2040/tests/cases.rs:26:9
+          26 |         core::ptr::read_volatile(0x3FFF_FFFC as *const u32);
+  out  error: Could not identify a valid breakpoint for address: 0x10002ec8. Please consider using instruction level stepping.
+  into 0x1000849a core/src/ptr/mod.rs:1670:9
+
+#5 __cortex_m_rt_SysTick @ 0x10002ec6
+     at firmware/rp2040/tests/cases.rs:60:9
+          60 |         trigger_hardfault_from_busfault();
+  out  0x10002ea0 firmware/rp2040/tests/cases.rs:57:13
+          57 | #[exception]
+  into 0x10002de2 firmware/rp2040/tests/cases.rs:26:9
+          26 |         core::ptr::read_volatile(0x3FFF_FFFC as *const u32);
+
+#6 __cortex_m_rt_SysTick_trampoline @ 0x10002e9e
+     at firmware/rp2040/tests/cases.rs:57:1
+          57 | #[exception]
+  out  0x10002b0e cortex-m-0.7.7/src/../asm/inline.rs:62:5
+  into 0x10002eae firmware/rp2040/tests/cases.rs:59:30
+          59 |     if FAULT_IN_SYSTICK.load(Ordering::Relaxed) {
+
+#7 SysTick @ 0x10002b0f
+  exception entry
+
+#8 __delay (inlined) @ 0x10002b0f
+     at cortex-m-0.7.7/src/../asm/inline.rs:62:5
+  out  0x10002b12 cortex-m-0.7.7/src/asm.rs:30:2
+
+#9 delay @ 0x10002af6
+     at cortex-m-0.7.7/src/asm.rs:29:5
+  out  error: Could not identify a valid breakpoint for address: 0x10002e52. Please consider using instruction level stepping.
+  into 0x10002af6 cortex-m-0.7.7/src/../asm/inline.rs:61:24
+
+#10 enable_systick @ 0x10002e50
+     at firmware/rp2040/tests/cases.rs:53:9
+          53 |         cortex_m::asm::delay(1_000_000);
+  out  error: Function "enable_systick" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10002af6 cortex-m-0.7.7/src/../asm/inline.rs:61:24
+
+#11 hardfault_in_systick @ 0x10001bdc
+     at firmware/rp2040/tests/cases.rs:138:9
+         138 |         enable_systick();
+  out  error: Could not identify a valid breakpoint for address: 0x10001f2a. Please consider using instruction level stepping.
+  into 0x10002e02 firmware/rp2040/tests/cases.rs:44:20
+          44 |     let mut syst = cortex_m::Peripherals::take().unwrap().SYST;
+
+#12 __embedded_test_start::{closure#5} @ 0x10001f28
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start::{closure#5}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10001bce firmware/rp2040/tests/cases.rs:137:38
+         137 |         FAULT_IN_SYSTICK.store(true, Ordering::Relaxed);
+
+#13 call_once<__embedded_test_start::{closure_env#5}, ()> @ 0x10000d84
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#5}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10001f24 firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+
+#14 run_tests<795> @ 0x10000bcc
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10000d82 core/src/ops/function.rs:250:5
+
+#15 __embedded_test_start @ 0x10001aa2
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10000a40 embedded-test-0.6.2/src/export.rs:57:17
+
+#16 ensure_linker_file_was_added_to_rustflags @ 0x100035e6
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x1000183a firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+
+#17 __embedded_test_entry @ 0x1000182e
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x100035e4 embedded-test-0.6.2/src/export.rs:15:14
+
+#18 Reset @ 0x100001e4
+  out  error: No function DIE's at address 0x100001e4.
+  into 0x1000182c firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]

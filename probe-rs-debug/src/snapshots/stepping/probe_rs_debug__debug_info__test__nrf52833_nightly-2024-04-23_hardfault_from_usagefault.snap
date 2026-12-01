@@ -1,0 +1,86 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 software_breakpoint (inlined) @ 0x0000c35e
+     at firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+  over 0x0000c360 firmware/nrf52833/tests/cases.rs:65:9
+          65 |         software_breakpoint();
+  into steps through 0x0000c35e..0x0000c360
+  out  0x0000c360 firmware/nrf52833/tests/cases.rs:65:9
+          65 |         software_breakpoint();
+
+#1 __cortex_m_rt_HardFault @ 0x0000c35e
+     at firmware/nrf52833/tests/cases.rs:65:9
+          65 |         software_breakpoint();
+  out  error: Function "__cortex_m_rt_HardFault" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0000c35e firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+
+#2 HardFault <Cause: Escalated UsageFault <Cause: Undefined instruction>> @ 0x00001a98
+  exception entry
+
+#3 __udf (inlined) @ 0x00001a98
+     at cortex-m-0.7.7/src/../asm/inline.rs:181:5
+  out  error: Function "__udf" is marked as `noreturn`. Cannot step out of this function.
+
+#4 udf @ 0x00001a98
+     at cortex-m-0.7.7/src/asm.rs:43:5
+  out  error: Function "udf" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00001a98 cortex-m-0.7.7/src/../asm/inline.rs:181:5
+
+#5 trigger_hardfault_from_usagefault @ 0x00002f22
+     at firmware/nrf52833/tests/cases.rs:26:5
+          26 |     cortex_m::asm::udf();
+  out  0x0000366c firmware/nrf52833/tests/cases.rs:122:6
+         122 |     }
+  into 0x00001a98 cortex-m-0.7.7/src/../asm/inline.rs:181:5
+
+#6 hardfault_from_usagefault @ 0x0000366a
+     at firmware/nrf52833/tests/cases.rs:121:9
+         121 |         trigger_hardfault_from_usagefault();
+  out  error: Could not identify a valid breakpoint for address: 0x00002b68. Please consider using instruction level stepping.
+  into 0x00002f20 firmware/nrf52833/tests/cases.rs:26:5
+          26 |     cortex_m::asm::udf();
+
+#7 __embedded_test_start::{closure#3} @ 0x00002b66
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start::{closure#3}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00003668 firmware/nrf52833/tests/cases.rs:121:9
+         121 |         trigger_hardfault_from_usagefault();
+
+#8 call_once<__embedded_test_start::{closure_env#3}, ()> @ 0x00002bf6
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#3}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00002b62 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+
+#9 run_tests<795> @ 0x00002070
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00002bf4 core/src/ops/function.rs:250:5
+
+#10 __embedded_test_start @ 0x00003592
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00001e60 embedded-test-0.6.2/src/export.rs:57:17
+
+#11 ensure_linker_file_was_added_to_rustflags @ 0x000038f0
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00003204 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+
+#12 __embedded_test_entry @ 0x000031f8
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x000038ee embedded-test-0.6.2/src/export.rs:15:14
+
+#13 Reset (unwinding stopped due to an error) @ 0x0000043a
+  out  error: No function DIE's at address 0x43a.
+  into 0x000031f6 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]

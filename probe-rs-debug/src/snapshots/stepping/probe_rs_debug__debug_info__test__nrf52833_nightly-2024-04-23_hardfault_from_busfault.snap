@@ -1,0 +1,82 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 software_breakpoint (inlined) @ 0x0000c35e
+     at firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+  over 0x0000c360 firmware/nrf52833/tests/cases.rs:65:9
+          65 |         software_breakpoint();
+  into steps through 0x0000c35e..0x0000c360
+  out  0x0000c360 firmware/nrf52833/tests/cases.rs:65:9
+          65 |         software_breakpoint();
+
+#1 __cortex_m_rt_HardFault @ 0x0000c35e
+     at firmware/nrf52833/tests/cases.rs:65:9
+          65 |         software_breakpoint();
+  out  error: Function "__cortex_m_rt_HardFault" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0000c35e firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+
+#2 HardFault <Cause: Escalated BusFault <Cause: Precise data access error at location: 0x3ffffffc>> @ 0x0000886a
+  exception entry
+
+#3 read_volatile<u32> @ 0x0000886a
+     at core/src/ptr/mod.rs:1678:9
+  out  0x00002f1a firmware/nrf52833/tests/cases.rs:22:2
+          22 | }
+
+#4 trigger_hardfault_from_busfault @ 0x00002f18
+     at firmware/nrf52833/tests/cases.rs:20:9
+          20 |         core::ptr::read_volatile(0x3FFF_FFFC as *const u32);
+  out  0x00003676 firmware/nrf52833/tests/cases.rs:127:6
+         127 |     }
+  into 0x0000885c core/src/ptr/mod.rs:1670:9
+
+#5 hardfault_from_busfault @ 0x00003674
+     at firmware/nrf52833/tests/cases.rs:126:9
+         126 |         trigger_hardfault_from_busfault();
+  out  error: Could not identify a valid breakpoint for address: 0x00002b78. Please consider using instruction level stepping.
+  into 0x00002f16 firmware/nrf52833/tests/cases.rs:20:9
+          20 |         core::ptr::read_volatile(0x3FFF_FFFC as *const u32);
+
+#6 __embedded_test_start::{closure#4} @ 0x00002b76
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start::{closure#4}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00003672 firmware/nrf52833/tests/cases.rs:126:9
+         126 |         trigger_hardfault_from_busfault();
+
+#7 call_once<__embedded_test_start::{closure_env#4}, ()> @ 0x00002c2e
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#4}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00002b72 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+
+#8 run_tests<795> @ 0x00002070
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00002c2c core/src/ops/function.rs:250:5
+
+#9 __embedded_test_start @ 0x00003592
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00001e60 embedded-test-0.6.2/src/export.rs:57:17
+
+#10 ensure_linker_file_was_added_to_rustflags @ 0x000038f0
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00003204 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+
+#11 __embedded_test_entry @ 0x000031f8
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x000038ee embedded-test-0.6.2/src/export.rs:15:14
+
+#12 Reset (unwinding stopped due to an error) @ 0x0000043a
+  out  error: No function DIE's at address 0x43a.
+  into 0x000031f6 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]

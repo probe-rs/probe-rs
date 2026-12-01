@@ -1,0 +1,73 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 semihosting_call (inlined) @ 0x42015e26
+     at firmware/esp-common/common.rs:61:9
+          61 |         asm!(
+  over 0x42015e2e firmware/esp-common/common.rs:99:9
+          99 |         semihosting_call(0x20, parameters.as_ptr() as usize);
+  into steps through 0x42015e04..0x42015e2e
+  out  0x42015e2e firmware/esp-common/common.rs:99:9
+          99 |         semihosting_call(0x20, parameters.as_ptr() as usize);
+
+#1 semihosting_exit_extended @ 0x42015e1e
+     at firmware/esp-common/common.rs:99:9
+          99 |         semihosting_call(0x20, parameters.as_ptr() as usize);
+  out  error: Function "semihosting_exit_extended" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42015e20 firmware/esp-common/common.rs:61:9
+          61 |         asm!(
+
+#2 semihosting_exit_extended @ 0x420179de
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:134:9
+         134 |         super::common::semihosting_exit_extended();
+  out  error: Could not identify a valid breakpoint for address: 0x420170cc. Please consider using instruction level stepping.
+  into 0x42015df8 firmware/esp-common/common.rs:97:32
+          97 |     let parameters: [u32; 2] = [0x2_0026, 3];
+
+#3 __embedded_test_start::{closure#6} @ 0x420170ca
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_start::{closure#6}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420179d8 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:134:9
+         134 |         super::common::semihosting_exit_extended();
+
+#4 call_once<__embedded_test_start::{closure_env#6}, ()> @ 0x42017bea
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#6}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420170bc firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#5 run_tests<709> @ 0x420133a8
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<709>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42017be4 core/src/ops/function.rs:250:5
+
+#6 __embedded_test_start @ 0x420178f2
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420130ac embedded-test-0.6.2/src/export.rs:57:17
+
+#7 ensure_linker_file_was_added_to_rustflags @ 0x42019148
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420173cc firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#8 __embedded_test_entry @ 0x420173b4
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42019142 embedded-test-0.6.2/src/export.rs:15:14
+
+#9 hal_main @ 0x4201a050
+     at esp-hal-1.0.0-beta.1/src/lib.rs:544:9
+  out  error: Function "hal_main" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420173ae firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#10 start_rust @ 0x42010134
+     at esp-riscv-rt-0.11.0/src/lib.rs:71:9
+  out  error: Function "start_rust" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4201a03a core/src/ptr/mod.rs:1832:9

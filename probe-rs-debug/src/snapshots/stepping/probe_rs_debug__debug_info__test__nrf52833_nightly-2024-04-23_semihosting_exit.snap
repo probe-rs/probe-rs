@@ -1,0 +1,58 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 semihosting_exit_internal_error @ 0x00002fa4
+     at firmware/nrf52833/tests/cases.rs:82:18
+          82 |         unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x18u32, in("r1") 0x2_0024u32) };
+  over error: Function "semihosting_exit_internal_error" is marked as `noreturn`. Cannot step out of this function.
+  into steps through 0x00002f9c..0x00002fa8
+  out  error: Function "semihosting_exit_internal_error" is marked as `noreturn`. Cannot step out of this function.
+
+#1 semihosting_exit @ 0x000036a0
+     at firmware/nrf52833/tests/cases.rs:137:9
+         137 |         semihosting_exit_internal_error();
+  out  error: Could not identify a valid breakpoint for address: 0x00002b98. Please consider using instruction level stepping.
+  into 0x00002f9a firmware/nrf52833/tests/cases.rs:81:5
+          81 |     loop {
+
+#2 __embedded_test_start::{closure#6} @ 0x00002b96
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start::{closure#6}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0000369e firmware/nrf52833/tests/cases.rs:137:9
+         137 |         semihosting_exit_internal_error();
+
+#3 call_once<__embedded_test_start::{closure_env#6}, ()> @ 0x00002bd2
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#6}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00002b92 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+
+#4 run_tests<795> @ 0x00002070
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00002bd0 core/src/ops/function.rs:250:5
+
+#5 __embedded_test_start @ 0x00003592
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00001e60 embedded-test-0.6.2/src/export.rs:57:17
+
+#6 ensure_linker_file_was_added_to_rustflags @ 0x000038f0
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00003204 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+
+#7 __embedded_test_entry @ 0x000031f8
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x000038ee embedded-test-0.6.2/src/export.rs:15:14
+
+#8 Reset (unwinding stopped due to an error) @ 0x0000043a
+  out  error: No function DIE's at address 0x43a.
+  into 0x000031f6 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]

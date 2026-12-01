@@ -1502,15 +1502,15 @@ mod test {
                 STEP_STACK_FRAMES,
             )
             .unwrap();
-        insta::assert_snapshot!(
-            format!("{snapshot_name}_stepping"),
-            stepping_report(
-                &debug_info,
-                &step_frames,
-                &stack_frames,
-                Some(instruction_set)
-            )
+        let report = stepping_report(
+            &debug_info,
+            &step_frames,
+            &stack_frames,
+            Some(instruction_set),
         );
+        insta::with_settings!({ snapshot_path => "snapshots/stepping" }, {
+            insta::assert_snapshot!(snapshot_name, report);
+        });
 
         // Expand and validate the static and local variables for each stack frame.
         for i in 0..stack_frames.len() {

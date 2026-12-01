@@ -1,0 +1,124 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 syscall_readonly (inlined) @ 0x4201958d
+     at semihosting-0.1.25/src/sys/arm_compat/syscall/xtensa.rs:35:9
+  over 0x4201959a semihosting-0.1.25/src/sys/arm_compat/syscall/xtensa.rs:111:9
+  into steps through 0x4201958d..0x42019592
+  out  0x4201959a semihosting-0.1.25/src/sys/arm_compat/syscall/xtensa.rs:111:9
+
+#1 sys_exit_extended (inlined) @ 0x4201958d
+     at semihosting-0.1.25/src/sys/arm_compat/mod.rs:287:9
+  out  0x4201959a semihosting-0.1.25/src/sys/arm_compat/syscall/xtensa.rs:111:9
+  into 0x4201958d semihosting-0.1.25/src/sys/arm_compat/syscall/xtensa.rs:35:9
+
+#2 exit @ 0x42019581
+     at semihosting-0.1.25/src/sys/arm_compat/mod.rs:257:9
+  out  error: Function "exit" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42019581 semihosting-0.1.25/src/sys/arm_compat/mod.rs:275:17
+
+#3 exit @ 0x42019530
+     at semihosting-0.1.25/src/process.rs:73:5
+  out  error: Function "exit" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42019581 semihosting-0.1.25/src/sys/arm_compat/mod.rs:275:17
+
+#4 abort @ 0x4201953d
+     at semihosting-0.1.25/src/process.rs:83:5
+  out  error: Function "abort" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4201952e semihosting-0.1.25/src/process.rs:73:5
+
+#5 panic @ 0x42018e1a
+     at embedded-test-0.6.2/src/lib.rs:18:5
+  out  error: Function "panic" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4201953d semihosting-0.1.25/src/process.rs:83:5
+
+#6 panic_fmt @ 0x4201dc02
+     at core/src/panicking.rs:75:14
+  out  error: Function "panic_fmt" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42018e1a embedded-test-0.6.2/src/lib.rs:18:5
+
+#7 __default_user_exception @ 0x40378f67
+     at xtensa-lx-rt-0.19.0/src/exception/context.rs:148:5
+  out  0x40378ea9 xtensa-lx-rt-0.19.0/src/exception/context.rs:135:2
+  into 0x4201dbf5 core/src/panic/panic_info.rs:40:9
+
+#8 __default_exception @ 0x40378ea6
+     at xtensa-lx-rt-0.19.0/src/exception/context.rs:134:14
+  out  error: No debug information available for the instruction at 0x40378c63. Please consider using instruction level stepping.
+  into 0x40378eac xtensa-lx-rt-0.19.0/src/exception/context.rs:139
+
+#9 __naked_user_exception @ 0x40378c60
+  out  error: No function DIE's at address 0x40378c60.
+  into 0x40378ea2 xtensa-lx-rt-0.19.0/src/exception/context.rs:134:14
+
+#10 Exception <Cause: Illegal instruction> @ 0x42017bfb
+  exception entry
+
+#11 exception_level_b @ 0x42017bfb
+     at firmware/esp-common/common.rs:219:9
+         219 |         asm!("ill")
+  out  0x42017bf3 firmware/esp-common/common.rs:12:14
+          12 |     unsafe { read_volatile(&ID as *const u32) };
+
+#12 exception_level_a @ 0x42017bea
+     at firmware/esp-common/common.rs:206:5
+         206 |     exception_level_b();
+  out  0x42015d49 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:103:6
+         103 |     }
+  into 0x42017bf8 firmware/esp-common/common.rs:219:9
+         219 |         asm!("ill")
+
+#13 exception_in_call_chain @ 0x42015d46
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:102:9
+         102 |         super::common::exception_level_a();
+  out  error: Could not identify a valid breakpoint for address: 0x4201219d. Please consider using instruction level stepping.
+  into 0x42017bea firmware/esp-common/common.rs:206:5
+         206 |     exception_level_b();
+
+#14 __embedded_test_start::{closure#2} @ 0x4201219a
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_start::{closure#2}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42015d46 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:102:9
+         102 |         super::common::exception_level_a();
+
+#15 call_once<__embedded_test_start::{closure_env#2}, ()> @ 0x42016e01
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#2}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42012194 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#16 run_tests<801> @ 0x42016b3a
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<801>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42016e01 core/src/ops/function.rs:250:5
+
+#17 __embedded_test_start @ 0x42015cfe
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42016892 embedded-test-0.6.2/src/export.rs:57:17
+
+#18 ensure_linker_file_was_added_to_rustflags @ 0x42018e72
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42015863 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#19 __embedded_test_entry @ 0x42015852
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42018e72 embedded-test-0.6.2/src/export.rs:15:14
+
+#20 Reset @ 0x4201c5cb
+     at xtensa-lx-rt-0.19.0/src/lib.rs:83:9
+  out  error: Function "Reset" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42015852 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#21 ESP32Reset @ 0x4037860a
+     at esp-hal-1.0.0-beta.1/src/soc/esp32s3/mod.rs:174:14
+  out  error: Function "ESP32Reset" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4201c57e xtensa-lx-rt-0.19.0/src/lib.rs:62:9
