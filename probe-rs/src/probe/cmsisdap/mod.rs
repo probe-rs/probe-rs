@@ -26,18 +26,18 @@ use crate::{
         },
     },
     probe::{
-        DebugProbe, DebugProbeError, DebugProbeSelector, JtagChain, JtagChainAccess,
-        JtagChainState, ProbeFactory, ResetLine, WireProtocol,
+        CjtagActivation, DebugProbe, DebugProbeError, DebugProbeSelector, JtagChain,
+        JtagChainAccess, JtagChainState, ProbeFactory, ResetLine, WireProtocol,
         cmsisdap::{
             arm::CmsisDapTransport,
             commands::{
                 CmsisDapError, RequestError, SendError,
                 general::info::{
-                    CapabilitiesCommand, FirmwareVersionCommand, PacketCountCommand,
-                    PacketSizeCommand, ProductFirmwareVersionCommand, ProductIdCommand,
-                    SWOTraceBufferSizeCommand, SerialNumberCommand, TargetBoardNameCommand,
-                    TargetBoardVendorCommand, TargetDeviceNameCommand, TargetDeviceVendorCommand,
-                    VendorCommand,
+                    CapabilitiesCommand, CherryDapCjtagCommand, FirmwareVersionCommand,
+                    PacketCountCommand, PacketSizeCommand, ProductFirmwareVersionCommand,
+                    ProductIdCommand, SWOTraceBufferSizeCommand, SerialNumberCommand,
+                    TargetBoardNameCommand, TargetBoardVendorCommand, TargetDeviceNameCommand,
+                    TargetDeviceVendorCommand, VendorCommand,
                 },
             },
         },
@@ -107,16 +107,19 @@ impl ProbeFactory for CmsisDapFactory {
         };
 
         let mut dap = CmsisDap::new_from_device(device)?;
-        if let Some(product) = product
-            && tools::loses_pipelined_replies(&product)
+        if let Some(product) = &product
+            && tools::loses_pipelined_replies(product)
         {
-            if tools::firmware_update_helps(&product) {
+            if tools::firmware_update_helps(product) {
                 tracing::warn!(
                     "{product}: this firmware loses replies to parallel requests. \
                      probe-rs sends one request at a time. Update the firmware for faster transfers."
                 );
             }
             dap.packet_count = 1;
+        }
+        if let Some(product) = &product {
+            dap.detect_cjtag(product)?;
         }
 
         Ok(DebugProbe::into_probe(Box::new(dap)))
@@ -190,6 +193,8 @@ pub struct CmsisDap {
     packet_size: u16,
     packet_count: u8,
     capabilities: Capabilities,
+    /// Whether `DAP_Connect` takes the cJTAG port. See [`Self::detect_cjtag`].
+    cjtag_implemented: bool,
     swo_buffer_size: Option<usize>,
     swo_active: bool,
     swo_streaming: bool,
@@ -279,6 +284,7 @@ impl CmsisDap {
             packet_count,
             packet_size,
             capabilities: caps,
+            cjtag_implemented: false,
             swo_buffer_size,
             swo_active: false,
             swo_streaming: false,
@@ -326,6 +332,16 @@ impl CmsisDap {
             capabilities,
             swo_buffer_size,
         })
+    }
+
+    /// Finds out whether the probe takes cJTAG, which is not part of CMSIS-DAP.
+    ///
+    /// The CherryDAP firmware announces it in a capability bit that CMSIS-DAP reserves. The bit
+    /// counts only on a probe whose USB product string is the one of that firmware.
+    fn detect_cjtag(&mut self, usb_product: &str) -> Result<(), CmsisDapError> {
+        self.cjtag_implemented = tools::is_cherrydap(usb_product)
+            && commands::send_command(&mut self.device, &CherryDapCjtagCommand {})?;
+        Ok(())
     }
 
     /// Set maximum JTAG/SWD clock frequency to use, in Hz.
@@ -638,7 +654,7 @@ impl CmsisDap {
     }
 
     fn write_abort(&mut self, abort: Abort) -> Result<(), ArmError> {
-        if self.protocol == Some(WireProtocol::Jtag) {
+        if self.protocol.is_some_and(WireProtocol::is_jtag) {
             // A JTAG-DP has only DAPABORT, and clears its sticky flags through CTRL/STAT. The
             // abort goes first, because CTRL/STAT answers WAIT while an AP transaction is stuck.
             let value = u32::from(abort);
@@ -833,20 +849,20 @@ impl CmsisDap {
             return Ok(());
         }
 
-        let protocol: ConnectRequest = if let Some(protocol) = self.protocol {
-            if protocol.is_jtag() {
-                ConnectRequest::Jtag
-            } else {
-                ConnectRequest::Swd
-            }
-        } else {
-            ConnectRequest::DefaultPort
+        let protocol: ConnectRequest = match self.protocol {
+            Some(WireProtocol::CJtag(_)) => ConnectRequest::CJtag,
+            Some(WireProtocol::Jtag) => ConnectRequest::Jtag,
+            Some(WireProtocol::Swd) => ConnectRequest::Swd,
+            None => ConnectRequest::DefaultPort,
         };
 
         let used_protocol =
             commands::send_command(&mut self.device, &protocol).and_then(|v| match v {
                 ConnectResponse::SuccessfulInitForSWD => Ok(WireProtocol::Swd),
                 ConnectResponse::SuccessfulInitForJTAG => Ok(WireProtocol::Jtag),
+                ConnectResponse::SuccessfulInitForCJTAG => {
+                    Ok(WireProtocol::CJtag(CjtagActivation::Long))
+                }
                 ConnectResponse::InitFailed => {
                     Err(CmsisDapError::ErrorResponse(RequestError::InitFailed {
                         protocol: self.protocol,
@@ -1071,7 +1087,7 @@ impl DebugProbe for CmsisDap {
             match_retry: 0,
         })?;
 
-        if self.active_protocol() == Some(WireProtocol::Jtag) {
+        if self.active_protocol().is_some_and(WireProtocol::is_jtag) {
             // no-op: we configure JTAG in debug_port_setup,
             // because that is where we execute the SWJ-DP Switch Sequence
             // to ensure the debug port is ready for JTAG signals,
@@ -1117,6 +1133,12 @@ impl DebugProbe for CmsisDap {
         match protocol {
             WireProtocol::Jtag if self.capabilities.jtag_implemented => {
                 self.protocol = Some(WireProtocol::Jtag);
+                Ok(())
+            }
+            // The probe activates the target when it connects, with the one sequence that its
+            // firmware has, and translates the JTAG commands to OScan1 from then on.
+            WireProtocol::CJtag(CjtagActivation::Long) if self.cjtag_implemented => {
+                self.protocol = Some(protocol);
                 Ok(())
             }
             WireProtocol::Swd if self.capabilities.swd_implemented => {
@@ -1204,7 +1226,7 @@ impl DebugProbe for CmsisDap {
 
     fn try_as_swd_probe(self: Box<Self>) -> Result<Box<dyn SwdProbe>, Box<dyn DebugProbe>> {
         match self.protocol {
-            Some(WireProtocol::Jtag) => Err(self.into_probe()),
+            Some(protocol) if protocol.is_jtag() => Err(self.into_probe()),
             _ => Ok(self),
         }
     }
@@ -1380,7 +1402,7 @@ mod tcp_address_tests {
 #[cfg(test)]
 mod tests {
     use std::sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     };
 
@@ -1394,7 +1416,7 @@ mod tests {
         CapabilitiesCommand, CmsisDap, DapInfo, HostStatusResponse, PacketCountCommand,
         VendorCommandId,
     };
-    use crate::probe::DebugProbeError;
+    use crate::probe::{CjtagActivation, DebugProbe, DebugProbeError, WireProtocol};
 
     const VENDOR_COMMAND: VendorCommandId = VendorCommandId::new(0x8F).unwrap();
 
@@ -1639,5 +1661,63 @@ mod tests {
                 product_firmware_version: id("9"),
             }
         );
+    }
+
+    const CJTAG: WireProtocol = WireProtocol::CJtag(CjtagActivation::Long);
+
+    /// The USB product string of the CherryDAP firmware.
+    const CHERRYDAP: &str = "CherryUSB CMSIS-DAP";
+
+    /// A probe with this USB product string that reports SWD and JTAG, and `info1` as its second
+    /// capability byte. It takes any port.
+    fn dap_with(usb_product: &str, info1: u8) -> (CmsisDap, Arc<Mutex<FakeProbe>>) {
+        let probe = FakeProbe::shared(64, move |command| match command {
+            [0x00, 0xF0, ..] => Reply::Now(vec![0x00, 0x02, 0x03, info1]),
+            [0x02, port, ..] => Reply::Now(vec![0x02, *port]),
+            [id @ (0x04 | 0x11), ..] => Reply::Now(vec![*id, 0x00]),
+            _ => standard_reply(command, 64, 4),
+        });
+        let mut dap = CmsisDap::new_from_device(CmsisDapDevice::Fake(probe.clone())).unwrap();
+        dap.detect_cjtag(usb_product).unwrap();
+        (dap, probe)
+    }
+
+    #[test]
+    fn cjtag_is_selected_only_on_a_cherrydap_probe_that_announces_it() {
+        // CMSIS-DAP reserves the bit, so it says nothing on other firmware. CherryDAP leaves it
+        // clear when it is built without cJTAG.
+        for (usb_product, info1) in [("DAPLink CMSIS-DAP", 0x02), (CHERRYDAP, 0x01)] {
+            let (mut dap, _) = dap_with(usb_product, info1);
+            assert!(matches!(
+                DebugProbe::select_protocol(&mut dap, CJTAG),
+                Err(DebugProbeError::UnsupportedProtocol(CJTAG))
+            ));
+        }
+
+        let (mut dap, _) = dap_with(CHERRYDAP, 0x02);
+        // The firmware has one activation sequence.
+        let short = WireProtocol::CJtag(CjtagActivation::Short);
+        assert!(DebugProbe::select_protocol(&mut dap, short).is_err());
+        DebugProbe::select_protocol(&mut dap, CJTAG).unwrap();
+    }
+
+    #[test]
+    fn a_cjtag_probe_connects_to_the_cjtag_port_and_is_not_set_up_for_swd() {
+        let (mut dap, probe) = dap_with(CHERRYDAP, 0x02);
+        DebugProbe::select_protocol(&mut dap, CJTAG).unwrap();
+        DebugProbe::attach(&mut dap).unwrap();
+        assert_eq!(dap.protocol, Some(CJTAG));
+
+        let ids = |id| {
+            let sent = &probe.lock().unwrap().sent;
+            sent.iter()
+                .filter(|c| c[0] == id)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert!(matches!(ids(0x02).as_slice(), [connect] if connect[1] == 0x03));
+        // No `DAP_SWD_Configure`.
+        assert!(ids(0x13).is_empty());
+        assert!(Box::new(dap).try_as_swd_probe().is_err());
     }
 }

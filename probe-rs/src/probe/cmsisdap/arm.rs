@@ -33,7 +33,7 @@ impl CmsisDap {
     ///
     /// Each read writes one word to `values`, in the order of the reads.
     fn transfer(&mut self, accesses: &[Access], values: &mut [u32]) -> Result<(), ArmError> {
-        let jtag = self.protocol == Some(WireProtocol::Jtag);
+        let jtag = self.protocol.is_some_and(WireProtocol::is_jtag);
         if jtag && !self.jtag_configured {
             self.track_select(accesses);
             // The probe does not know the scan chain yet, so the accesses run as JTAG scans.
@@ -512,6 +512,15 @@ mod tests {
     }
 
     #[test]
+    fn a_cjtag_abort_is_one_for_a_jtag_dp() {
+        let (mut dap, probe) = jtag_dap(0);
+        dap.protocol = Some(WireProtocol::CJtag(crate::probe::CjtagActivation::Long));
+
+        dap.transfer(&[(Port::Dp, 0, Some(0x1f))], &mut []).unwrap();
+        assert_eq!(sent(&probe, 0x08), [[0x08, 0, 1, 0, 0, 0]]);
+    }
+
+    #[test]
     fn an_abort_sends_only_dapabort() {
         let (mut dap, probe) = jtag_dap(0);
 
@@ -600,7 +609,8 @@ mod tests {
     const DPV3: u32 = 0x2BA0_3477;
 
     /// Answers each `DAP_Transfer` and `DAP_TransferBlock` request as a powered-up DP with
-    /// `dpidr`, and connects over `port` (1 is SWD, 2 is JTAG). `answer` can replace a reply.
+    /// `dpidr`, and connects over `port` (1 is SWD, 2 is JTAG, 3 is cJTAG). `answer` can replace a
+    /// reply.
     fn firmware_dap(
         port: u8,
         dpidr: u32,
@@ -687,9 +697,11 @@ mod tests {
     ) -> (Box<dyn ArmDebugInterface>, Arc<Mutex<FakeProbe>>) {
         let port = match protocol {
             WireProtocol::Swd => 1,
-            WireProtocol::Jtag | WireProtocol::CJtag(_) => 2,
+            WireProtocol::Jtag => 2,
+            WireProtocol::CJtag(_) => 3,
         };
         let (mut dap, probe) = firmware_dap(port, dpidr, answer);
+        dap.cjtag_implemented = protocol.is_cjtag();
         let sequence: Arc<dyn ArmDebugSequence> = match protocol {
             WireProtocol::Swd => crate::architecture::arm::sequences::DefaultArmSequence::create(),
             WireProtocol::Jtag | WireProtocol::CJtag(_) => Arc::new(KnownChain),
@@ -763,12 +775,15 @@ mod tests {
 
     #[test]
     fn jtag_ap_accesses_run_in_the_probe_firmware() {
-        let commands = ap_access_commands(WireProtocol::Jtag);
-        assert!(
-            commands.iter().all(|id| [0x05, 0x06].contains(id)),
-            "{commands:x?}"
-        );
-        assert!(commands.contains(&0x06), "{commands:x?}");
+        let cjtag = WireProtocol::CJtag(crate::probe::CjtagActivation::Long);
+        for protocol in [WireProtocol::Jtag, cjtag] {
+            let commands = ap_access_commands(protocol);
+            assert!(
+                commands.iter().all(|id| [0x05, 0x06].contains(id)),
+                "{protocol}: {commands:x?}"
+            );
+            assert!(commands.contains(&0x06), "{protocol}: {commands:x?}");
+        }
     }
 
     #[test]

@@ -5,6 +5,9 @@ pub enum ConnectRequest {
     DefaultPort = 0x00,
     Swd = 0x01,
     Jtag = 0x02,
+    /// Not part of CMSIS-DAP. The CherryDAP firmware takes this port and activates the target in
+    /// the OScan1 scan format.
+    CJtag = 0x03,
 }
 
 impl Request for ConnectRequest {
@@ -24,6 +27,7 @@ impl Request for ConnectRequest {
             0 => Ok(ConnectResponse::InitFailed),
             1 => Ok(ConnectResponse::SuccessfulInitForSWD),
             2 => Ok(ConnectResponse::SuccessfulInitForJTAG),
+            3 => Ok(ConnectResponse::SuccessfulInitForCJTAG),
             other => Err(SendError::ConnectResponseError(other)),
         }
     }
@@ -34,4 +38,5 @@ pub enum ConnectResponse {
     InitFailed = 0x00,
     SuccessfulInitForSWD = 0x01,
     SuccessfulInitForJTAG = 0x02,
+    SuccessfulInitForCJTAG = 0x03,
 }
