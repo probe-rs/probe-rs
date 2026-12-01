@@ -20,6 +20,7 @@ mod stack_frame;
 mod unwind;
 
 use unwind::FdeIndex;
+pub(crate) use unwind::call_return_offset;
 pub use unwind::{get_unwind_info, unwind_pc_without_debuginfo, unwind_program_counter_register};
 
 pub(crate) type GimliReader = gimli::EndianReader<RunTimeEndian, std::sync::Arc<[u8]>>;
@@ -752,6 +753,7 @@ pub(crate) fn path_matches(full_path: TypedPath, partial_path: TypedPath) -> boo
 mod test {
     use crate::{
         DebugInfo, DebugRegister, DebugRegisters, ObjectRef, VariableCache,
+        debug_step::{STEP_STACK_FRAMES, test::stepping_report},
         exception_handling::{
             armv6m::ArmV6MExceptionHandler, armv7m::ArmV7MExceptionHandler,
             exception_handler_for_core,
@@ -1488,6 +1490,26 @@ mod test {
                 1000,
             )
             .unwrap();
+
+        let step_registers = DebugRegisters::from_coredump(&adapter);
+        let step_frames = debug_info
+            .unwind(
+                &mut adapter,
+                step_registers,
+                exception_handler.as_ref(),
+                Some(instruction_set),
+                STEP_STACK_FRAMES,
+            )
+            .unwrap();
+        insta::assert_snapshot!(
+            format!("{snapshot_name}_stepping"),
+            stepping_report(
+                &debug_info,
+                &step_frames,
+                &stack_frames,
+                Some(instruction_set)
+            )
+        );
 
         // Expand and validate the static and local variables for each stack frame.
         for i in 0..stack_frames.len() {
