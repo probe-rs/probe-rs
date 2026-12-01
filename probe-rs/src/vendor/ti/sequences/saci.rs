@@ -80,10 +80,10 @@ bitfield! {
     #[derive(Copy, Clone)]
     struct TxCtrlRegister(pub u32);
     impl Debug;
-    /// TX data register is full; wait before writing another word.
+    /// TX data register is full. A word written now replaces the waiting word.
     ///
     /// 0: TXD ready for a new word.
-    /// 1: TXD full, poll until clear.
+    /// 1: TXD full.
     pub txd_full, _: 0;
     /// Command Start bit. Must be set before the first word of each new command.
     pub cmd_start, set_cmd_start: 1;
@@ -278,12 +278,13 @@ pub fn send_command(interface: &mut dyn DapAccess, command: u32) -> Result<(), A
 
 /// Send a multi-word SACI command sequence.
 ///
-/// Follows the OpenOCD cc_lpf3_saci_send_cmd protocol:
+/// Follows the host protocol in the TRM:
 ///   1. Poll TXD_FULL clear.
 ///   2. Set CMD_START in TX_CTRL, write words\[0\].
-///   3. Clear CMD_START.
-///   4. For each subsequent word: poll TXD_FULL clear, write word.
-///   5. Final poll to confirm the last word was consumed.
+///   3. Poll TXD_FULL clear, clear CMD_START.
+///   4. Write words\[1\], and poll TXD_FULL clear.
+///   5. Write the other words in one block, without a poll between them.
+///   6. Final poll to confirm the last word was consumed.
 pub fn send_words(
     interface: &mut dyn DapAccess,
     words: &[u32],
@@ -310,9 +311,14 @@ pub fn send_words(
         poll_tx_ctrl(interface, timeout)?;
         interface.write_raw_ap_register(&sec_ap, regs::TX_CTRL, 0)?;
 
-        for &word in &words[1..] {
+        interface.write_raw_ap_register(&sec_ap, regs::TX_DATA, words[1])?;
+
+        if words.len() > 2 {
+            // The ROM reads each later word before the next one arrives, so the TRM needs no poll
+            // between them. A word written while TXD is full replaces the waiting word. The ROM
+            // then gets too few words and does not respond.
             poll_tx_ctrl(interface, timeout)?;
-            interface.write_raw_ap_register(&sec_ap, regs::TX_DATA, word)?;
+            interface.write_raw_ap_register_repeated(&sec_ap, regs::TX_DATA, &words[2..])?;
         }
     }
 
