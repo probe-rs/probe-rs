@@ -1,0 +1,104 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 halt<3> (inlined) @ 0x080009b8
+     at firmware/stm32u545/tests/cases.rs:55:18
+          55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+  over error: Function "halt<3>" is marked as `noreturn`. Cannot step out of this function.
+  into steps through 0x080009b8..0x080009bc
+  out  error: Function "halt<3>" is marked as `noreturn`. Cannot step out of this function.
+
+#1 hf_inner @ 0x080009b8
+     at firmware/stm32u545/tests/cases.rs:124:5
+         124 |     halt::<3>()
+  out  error: Function "hf_inner" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080009b8 firmware/stm32u545/tests/cases.rs:55:18
+          55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+
+#2 nested_hardfault @ 0x080009fc
+     at firmware/stm32u545/tests/cases.rs:118:5
+         118 |     hf_inner()
+  out  error: Function "nested_hardfault" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080009b8 firmware/stm32u545/tests/cases.rs:55:18
+          55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+
+#3 HardFault <Cause: Escalated BusFault (Precise data access error) at location: 0xfffffff0> @ 0x08000aa0
+  exception entry
+
+#4 write_volatile<u32> (inlined) @ 0x08000aa0
+     at core/src/ptr/mod.rs:2182:9
+  out  0x08000aa2 core/src/ptr/mod.rs:2095:9
+
+#5 fault (inlined) @ 0x08000aa0
+     at firmware/stm32u545/tests/cases.rs:70:14
+          70 |     unsafe { write_volatile(0xFFFF_FFF0 as *mut u32, 0xDEAD_BEEF) };
+  out  0x08000aa2 core/src/ptr/mod.rs:2095:9
+  into 0x08000aa0 core/src/ptr/mod.rs:2182:9
+
+#6 svc_inner @ 0x08000aa0
+     at firmware/stm32u545/tests/cases.rs:112:5
+         112 |     fault();
+  out  0x080009ee core/src/ptr/mod.rs:2095:9
+  into 0x08000aa0 core/src/ptr/mod.rs:2182:9
+
+#7 SVC @ 0x080009ee
+  exception entry
+
+#8 read_volatile<u32> (inlined) @ 0x080009ee
+     at core/src/ptr/mod.rs:2095:9
+  out  0x080009f4 firmware/stm32u545/tests/cases.rs:102:2
+         102 | }
+
+#9 no_tail_call<3> (inlined) @ 0x080009e8
+     at firmware/stm32u545/tests/cases.rs:77:14
+          77 |     unsafe { read_volatile(&ID as *const u32) };
+  out  0x080009f4 firmware/stm32u545/tests/cases.rs:102:2
+         102 | }
+  into 0x080009e8 core/src/ptr/mod.rs:2095:9
+
+#10 level_c @ 0x080009e8
+     at firmware/stm32u545/tests/cases.rs:101:5
+         101 |     no_tail_call::<3>();
+  out  0x080009d8 core/src/ptr/mod.rs:2095:9
+  into 0x080009e8 core/src/ptr/mod.rs:2095:9
+
+#11 level_b @ 0x080009d6
+     at firmware/stm32u545/tests/cases.rs:93:5
+          93 |     level_c();
+  out  0x080009c4 core/src/ptr/mod.rs:2095:9
+  into 0x080009e8 core/src/ptr/mod.rs:2095:9
+
+#12 level_a @ 0x080009c2
+     at firmware/stm32u545/tests/cases.rs:86:5
+          86 |     level_b();
+  out  error: Could not identify a valid breakpoint for address: 0x0800097a. Please consider using instruction level stepping.
+  into 0x080009d4 firmware/stm32u545/tests/cases.rs:93:5
+          93 |     level_c();
+
+#13 __nested_exceptions_entrypoint @ 0x08000978
+     at firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+  out  error: Function "__nested_exceptions_entrypoint" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080009c0 firmware/stm32u545/tests/cases.rs:86:5
+          86 |     level_b();
+
+#14 __embedded_test_start @ 0x08000f7e
+     at embedded-test-0.7.3/src/export.rs:88:13
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000976 firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+
+#15 ensure_linker_file_was_added_to_rustflags @ 0x08000c84
+     at embedded-test-0.7.3/src/export.rs:54:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000e6c embedded-test-0.7.3/src/semihosting.rs:14:14
+
+#16 __embedded_test_entry @ 0x0800100a
+     at embedded-test-0.7.3/src/export.rs:43:5
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000c82 embedded-test-0.7.3/src/export.rs:54:14
+
+#17 Reset @ 0x080007fa
+  out  error: No function DIE's at address 0x80007fa.
+  into 0x08001008 embedded-test-0.7.3/src/export.rs:43:5

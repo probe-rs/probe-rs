@@ -1,0 +1,86 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 software_breakpoint (inlined) @ 0x1000be76
+     at firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+  over 0x1000be78 firmware/rp2040/tests/cases.rs:71:9
+          71 |         software_breakpoint();
+  into steps through 0x1000be76..0x1000be78
+  out  0x1000be78 firmware/rp2040/tests/cases.rs:71:9
+          71 |         software_breakpoint();
+
+#1 __cortex_m_rt_HardFault @ 0x1000be76
+     at firmware/rp2040/tests/cases.rs:71:9
+          71 |         software_breakpoint();
+  out  error: Function "__cortex_m_rt_HardFault" is marked as `noreturn`. Cannot step out of this function.
+  into 0x1000be76 firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+
+#2 HardFault @ 0x10002ae8
+  exception entry
+
+#3 __udf (inlined) @ 0x10002ae8
+     at cortex-m-0.7.7/src/../asm/inline.rs:181:5
+  out  error: Function "__udf" is marked as `noreturn`. Cannot step out of this function.
+
+#4 udf @ 0x10002ae8
+     at cortex-m-0.7.7/src/asm.rs:43:5
+  out  error: Function "udf" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10002ae8 cortex-m-0.7.7/src/../asm/inline.rs:181:5
+
+#5 trigger_hardfault_from_usagefault @ 0x10002df2
+     at firmware/rp2040/tests/cases.rs:32:5
+          32 |     cortex_m::asm::udf();
+  out  0x10001bb6 firmware/rp2040/tests/cases.rs:128:6
+         128 |     }
+  into 0x10002ae8 cortex-m-0.7.7/src/../asm/inline.rs:181:5
+
+#6 hardfault_from_usagefault @ 0x10001bb4
+     at firmware/rp2040/tests/cases.rs:127:9
+         127 |         trigger_hardfault_from_usagefault();
+  out  error: Could not identify a valid breakpoint for address: 0x10001f0a. Please consider using instruction level stepping.
+  into 0x10002df0 firmware/rp2040/tests/cases.rs:32:5
+          32 |     cortex_m::asm::udf();
+
+#7 __embedded_test_start::{closure#3} @ 0x10001f08
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start::{closure#3}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10001bb2 firmware/rp2040/tests/cases.rs:127:9
+         127 |         trigger_hardfault_from_usagefault();
+
+#8 call_once<__embedded_test_start::{closure_env#3}, ()> @ 0x10000dd2
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#3}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10001f04 firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+
+#9 run_tests<795> @ 0x10000bcc
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10000dd0 core/src/ops/function.rs:250:5
+
+#10 __embedded_test_start @ 0x10001aa2
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10000a40 embedded-test-0.6.2/src/export.rs:57:17
+
+#11 ensure_linker_file_was_added_to_rustflags @ 0x100035e6
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x1000183a firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+
+#12 __embedded_test_entry @ 0x1000182e
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x100035e4 embedded-test-0.6.2/src/export.rs:15:14
+
+#13 Reset @ 0x100001e4
+  out  error: No function DIE's at address 0x100001e4.
+  into 0x1000182c firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]

@@ -1,0 +1,85 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 software_breakpoint (inlined) @ 0x10002ede
+     at firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+  over 0x10002ee0 firmware/rp2040/tests/cases.rs:78:2
+          78 | }
+  into steps through 0x10002ede..0x10002ee0
+  out  0x10002ee0 firmware/rp2040/tests/cases.rs:78:2
+          78 | }
+
+#1 __cortex_m_rt_SVCall @ 0x10002ede
+     at firmware/rp2040/tests/cases.rs:77:5
+          77 |     software_breakpoint();
+  out  0x10002ed8 firmware/rp2040/tests/cases.rs:75:13
+          75 | #[exception]
+  into 0x10002ede firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+
+#2 __cortex_m_rt_SVCall_trampoline @ 0x10002ed6
+     at firmware/rp2040/tests/cases.rs:75:1
+          75 | #[exception]
+  out  0x10002df8 firmware/rp2040/tests/cases.rs:38:9
+          38 |         core::arch::asm!("svc 0");
+  into 0x10002ede firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+
+#3 SVC @ 0x10002df9
+  exception entry
+
+#4 trigger_supervisor_call @ 0x10002df9
+     at firmware/rp2040/tests/cases.rs:38:9
+          38 |         core::arch::asm!("svc 0");
+  out  0x10001bac firmware/rp2040/tests/cases.rs:123:6
+         123 |     }
+
+#5 svcall @ 0x10001baa
+     at firmware/rp2040/tests/cases.rs:122:9
+         122 |         trigger_supervisor_call();
+  out  error: Could not identify a valid breakpoint for address: 0x10001efa. Please consider using instruction level stepping.
+  into 0x10002df8 firmware/rp2040/tests/cases.rs:38:9
+          38 |         core::arch::asm!("svc 0");
+
+#6 __embedded_test_start::{closure#2} @ 0x10001ef8
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start::{closure#2}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10001ba8 firmware/rp2040/tests/cases.rs:122:9
+         122 |         trigger_supervisor_call();
+
+#7 call_once<__embedded_test_start::{closure_env#2}, ()> @ 0x10000d68
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#2}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10001ef4 firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+
+#8 run_tests<795> @ 0x10000bcc
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10000d66 core/src/ops/function.rs:250:5
+
+#9 __embedded_test_start @ 0x10001aa2
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10000a40 embedded-test-0.6.2/src/export.rs:57:17
+
+#10 ensure_linker_file_was_added_to_rustflags @ 0x100035e6
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x1000183a firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+
+#11 __embedded_test_entry @ 0x1000182e
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x100035e4 embedded-test-0.6.2/src/export.rs:15:14
+
+#12 Reset @ 0x100001e4
+  out  error: No function DIE's at address 0x100001e4.
+  into 0x1000182c firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]

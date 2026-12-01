@@ -1,0 +1,69 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 panic_handler @ 0x4200124e
+     at C:/_Espressif/esp-coredump/src/lib.rs:31:9
+  over 0x42001252 C:/_Espressif/esp-coredump/src/lib.rs:20:5
+  into steps through 0x4200124e..0x42001252
+  out  error: Function "panic_handler" is marked as `noreturn`. Cannot step out of this function.
+
+#1 panic_fmt @ 0x420054f2
+     at core/src/panicking.rs:75:14
+  out  error: Function "panic_fmt" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420011ac core/src/fmt/mod.rs:602:9
+
+#2 async embassy_main_task (inlined) @ 0x42000202
+     at C:/_Espressif/_Demos/coredump-c6/src/bin/main.rs:26:9
+  out  0x42000212 esp-hal-embassy-0.7.0/src/executor/thread.rs:103:9
+  into 0x420054dc core/src/panic/panic_info.rs:40:9
+
+#3 TaskStorage<async embassy_main_task>::poll @ 0x4200015a
+     at embassy-executor-0.7.0/src/raw/mod.rs:214:15
+  out  0x420052f2 embassy-executor-0.7.0/src/raw/run_queue_atomics.rs:78:19
+  into 0x4200015a esp-hal-1.0.0-beta.0/src/lib.rs:448:32
+
+#4 Option<unsafe fn(TaskRef)>::unwrap_unchecked (inlined) @ 0x420052ec
+     at core/src/option.rs:1084:9
+  out  0x420052ee embassy-executor-0.7.0/src/raw/mod.rs:430:13
+  into 0x42000148 embassy-executor-0.7.0/src/raw/mod.rs:209:22
+
+#5 {impl#9}::poll::{closure#0} (inlined) @ 0x420052ec
+     at embassy-executor-0.7.0/src/raw/mod.rs:430:13
+  out  0x420052f2 embassy-executor-0.7.0/src/raw/run_queue_atomics.rs:78:19
+  into 0x420052ec core/src/option.rs:1084:9
+
+#6 RunQueue::dequeue_all<{impl#9}::poll::{closure_env#0}> (inlined) @ 0x420052ea
+     at embassy-executor-0.7.0/src/raw/run_queue_atomics.rs:85:13
+  out  0x420052fc embassy-executor-0.7.0/src/raw/mod.rs:534:6
+  into 0x420052ea embassy-executor-0.7.0/src/raw/util.rs:55:9
+
+#7 SyncExecutor::poll (inlined) @ 0x420052d8
+     at embassy-executor-0.7.0/src/raw/mod.rs:423:9
+  out  0x420052fc embassy-executor-0.7.0/src/raw/mod.rs:534:6
+  into 0x420052d8 core/src/sync/atomic.rs:3750:23
+
+#8 Executor::poll @ 0x420052d8
+     at embassy-executor-0.7.0/src/raw/mod.rs:533:9
+  out  0x42000248 esp-hal-embassy-0.7.0/src/executor/thread.rs:114:13
+  into 0x420052d8 core/src/sync/atomic.rs:3750:23
+
+#9 Executor::run<__risc_v_rt__main::{closure_env#0}> @ 0x42000244
+     at esp-hal-embassy-0.7.0/src/executor/thread.rs:111:22
+  out  error: Function "Executor::run<__risc_v_rt__main::{closure_env#0}>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420052d8 core/src/sync/atomic.rs:3750:23
+
+#10 __risc_v_rt__main @ 0x42000510
+     at C:/_Espressif/_Demos/coredump-c6/src/bin/main.rs:10:1
+  out  error: Function "__risc_v_rt__main" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42000212 esp-hal-embassy-0.7.0/src/executor/thread.rs:103:9
+
+#11 hal_main @ 0x4200438c
+     at esp-hal-1.0.0-beta.0/src/lib.rs:423:9
+  out  error: Function "hal_main" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420004fc C:/_Espressif/_Demos/coredump-c6/src/bin/main.rs:10:1
+
+#12 start_rust @ 0x42000132
+     at esp-riscv-rt-0.10.0/src/lib.rs:70:5
+  out  error: Function "start_rust" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42004378 core/src/ptr/mod.rs:1832:9

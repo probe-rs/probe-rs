@@ -1,0 +1,58 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 semihosting_exit_extended @ 0x10002e8e
+     at firmware/rp2040/tests/cases.rs:98:18
+          98 |         unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x20u32, in("r1") parameters.as_ptr()) };
+  over error: Function "semihosting_exit_extended" is marked as `noreturn`. Cannot step out of this function.
+  into steps through 0x10002e84..0x10002e98
+  out  error: Function "semihosting_exit_extended" is marked as `noreturn`. Cannot step out of this function.
+
+#1 semihosting_exit_extended @ 0x10001bf2
+     at firmware/rp2040/tests/cases.rs:148:9
+         148 |         super::semihosting_exit_extended();
+  out  error: Could not identify a valid breakpoint for address: 0x10001f4a. Please consider using instruction level stepping.
+  into 0x10002e7c firmware/rp2040/tests/cases.rs:96:32
+          96 |     let parameters: [u32; 2] = [0x2_0026, 3];
+
+#2 __embedded_test_start::{closure#7} @ 0x10001f48
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start::{closure#7}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10001bf0 firmware/rp2040/tests/cases.rs:148:9
+         148 |         super::semihosting_exit_extended();
+
+#3 call_once<__embedded_test_start::{closure_env#7}, ()> @ 0x10000d92
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#7}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10001f44 firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+
+#4 run_tests<795> @ 0x10000bcc
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10000d90 core/src/ops/function.rs:250:5
+
+#5 __embedded_test_start @ 0x10001aa2
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x10000a40 embedded-test-0.6.2/src/export.rs:57:17
+
+#6 ensure_linker_file_was_added_to_rustflags @ 0x100035e6
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x1000183a firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+
+#7 __embedded_test_entry @ 0x1000182e
+     at firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x100035e4 embedded-test-0.6.2/src/export.rs:15:14
+
+#8 Reset @ 0x100001e4
+  out  error: No function DIE's at address 0x100001e4.
+  into 0x1000182c firmware/rp2040/tests/cases.rs:103:1
+         103 | #[embedded_test::tests]
