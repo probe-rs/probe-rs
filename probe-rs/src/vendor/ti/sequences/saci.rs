@@ -80,10 +80,10 @@ bitfield! {
     #[derive(Copy, Clone)]
     struct TxCtrlRegister(pub u32);
     impl Debug;
-    /// TX data register is full; wait before writing another word.
+    /// TX data register is full. A word written now replaces the waiting word.
     ///
     /// 0: TXD ready for a new word.
-    /// 1: TXD full, poll until clear.
+    /// 1: TXD full.
     pub txd_full, _: 0;
     /// Command Start bit. Must be set before the first word of each new command.
     pub cmd_start, set_cmd_start: 1;
@@ -310,12 +310,13 @@ pub fn send_command(interface: &mut dyn DapAccess, command: u32) -> Result<(), A
 
 /// Send a multi-word SACI command sequence.
 ///
-/// Follows the OpenOCD cc_lpf3_saci_send_cmd protocol:
+/// Follows the host protocol in the TRM:
 ///   1. Poll TXD_FULL clear.
 ///   2. Set CMD_START in TX_CTRL, write words\[0\].
-///   3. Clear CMD_START.
-///   4. For each subsequent word: poll TXD_FULL clear, write word.
-///   5. Final poll to confirm the last word was consumed.
+///   3. Poll TXD_FULL clear, clear CMD_START.
+///   4. Write words\[1\], and poll TXD_FULL clear.
+///   5. Write the other words in one block, without a poll between them.
+///   6. Final poll to confirm the last word was consumed.
 pub fn send_words(
     interface: &mut dyn DapAccess,
     words: &[u32],
@@ -347,6 +348,9 @@ pub fn send_words(
 }
 
 /// Send more words of the current SACI command, after [`send_words`] started it.
+///
+/// Writes the first word, polls TXD_FULL clear, then writes the other words in one block, without
+/// a poll between them. The caller must have seen TXD_FULL clear: only the host sets it.
 fn send_more_words(
     interface: &mut dyn DapAccess,
     words: &[u32],
@@ -354,9 +358,16 @@ fn send_more_words(
 ) -> Result<(), ArmError> {
     let sec_ap: FullyQualifiedApAddress = ApSel::SecAp.into();
 
-    for &word in words {
-        poll_tx_ctrl(interface, timeout)?;
-        interface.write_raw_ap_register(&sec_ap, regs::TX_DATA, word)?;
+    if let Some((&first, rest)) = words.split_first() {
+        interface.write_raw_ap_register(&sec_ap, regs::TX_DATA, first)?;
+
+        if !rest.is_empty() {
+            // The ROM reads each later word before the next one arrives, so the TRM needs no poll
+            // between them. A word written while TXD is full replaces the waiting word. The ROM
+            // then gets too few words and does not respond.
+            poll_tx_ctrl(interface, timeout)?;
+            interface.write_raw_ap_register_repeated(&sec_ap, regs::TX_DATA, rest)?;
+        }
     }
 
     // Final poll to confirm the last word has been consumed.
