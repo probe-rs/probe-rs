@@ -4,7 +4,7 @@ expression: report
 ---
 #0 record @ 0x08000112
      at ././main.cpp:81:17
-  over 0x08000114 ././main.cpp:75:9
+  over steps through 0x08000112..0x08000114
   into steps through 0x08000112..0x08000114
   out  0x08000158 ././main.cpp:90:5
 
@@ -12,17 +12,21 @@ expression: report
      at ././main.cpp:89:21
   out  0x080000b4 ././main.cpp:99:5
   into 0x080000ca ././main.cpp:73:13
+  over returns to 0x08000158
 
 #2 main @ 0x080000b2
      at ././main.cpp:98:23
   out  0x0800008a ././main.cpp:35:5
   into 0x08000140 ././main.cpp:87:21
+  over returns to 0x080000b4
 
 #3 Reset_Handler @ 0x08000088
      at ././main.cpp:34:15
   out  error: No debug information available for the instruction at 0x00000002. Please consider using instruction level stepping.
   into 0x080000a0 ././main.cpp:96:23
+  over returns to 0x0800008a
 
 #4 Reset @ 0x00000000
   out  error: No function DIE's at address 0x0.
   into 0x08000046 ././main.cpp:24:33
+  over error: No debug information available for the instruction at 0x00000000. Please consider using instruction level stepping.
