@@ -762,8 +762,20 @@ mod tests {
     /// be while the bus is slow. When nRESET is pulsed with a command staged in the mailbox, its
     /// boot ROM answers it, refusing it if `rom_refuses`, and a factory reset it serves opens the
     /// AHB-AP if `factory_reset_opens`.
+    ///
+    /// Through its memory interface, a SYSRST sends the core to the boot ROM if `blank_boot`, and
+    /// otherwise to MAIN's reset vector, `reset_vector`; the core stops there if
+    /// `stops_at_reset`. Leaving the bootstrap loader clears `blank_boot` unless MAIN is still
+    /// blank.
     #[derive(Default)]
     struct SleepingMspm0 {
+        blank_boot: bool,
+        reset_vector: u32,
+        stops_at_reset: bool,
+        pc: u32,
+        dcrsr: u32,
+        reset_level: u32,
+        bootloader_exits: usize,
         ap_returns: bool,
         locked_up: bool,
         wire_error: bool,
@@ -784,7 +796,47 @@ mod tests {
         booting: usize,
     }
 
+    /// Where a SYSRST that went to the boot ROM leaves the core.
+    const BOOT_ROM_ENTRY: u32 = 0x0100_0004;
+
     impl SleepingMspm0 {
+        fn system_reset(&mut self) {
+            self.pc = if self.blank_boot {
+                BOOT_ROM_ENTRY
+            } else {
+                self.reset_vector & !1
+            };
+            self.halted = self.stops_at_reset;
+        }
+
+        fn read_memory(&mut self, address: u64) -> u32 {
+            const S_REGRDY: u32 = 1 << 16;
+            const S_HALT: u32 = 1 << 17;
+            match address {
+                MAIN_RESET_VECTOR => self.reset_vector,
+                0xE000_EDF0 => S_REGRDY | if self.halted { S_HALT } else { 0 },
+                0xE000_EDF8 if self.dcrsr & 0x7F == 15 => self.pc,
+                _ => 0,
+            }
+        }
+
+        fn write_memory(&mut self, address: u64, value: u32) -> Result<(), ArmError> {
+            match address {
+                0xE000_EDF4 => self.dcrsr = value,
+                SYSCTL_RESETLEVEL => self.reset_level = value,
+                SYSCTL_RESETCMD if value == RESETCMD_GO => {
+                    if self.reset_level == RESETLEVEL_BOOTLOADER_EXIT {
+                        self.bootloader_exits += 1;
+                        self.blank_boot = self.reset_vector == 0xFFFF_FFFF;
+                    }
+                    self.system_reset();
+                    return Err(ArmError::Dap(DapError::FaultResponse));
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+
         fn ahb_ap_idr(&mut self) -> Result<u32, ArmError> {
             if self.reset_low {
                 return Ok(0);
@@ -872,7 +924,12 @@ mod tests {
         ) -> Result<(), ArmError> {
             match (ap.ap_v1()?, addr) {
                 (4, DPREC0) => self.dprec0 = value,
-                (4, SPREC) => self.sprec_writes.push(value),
+                (4, SPREC) => {
+                    self.sprec_writes.push(value);
+                    if value & SPREC_SYS_RST != 0 {
+                        self.system_reset();
+                    }
+                }
                 (2, _) => self.sec_ap_writes.push((addr, value)),
                 (0, CSW::ADDRESS) => self.csw = value,
                 (0, TAR::ADDRESS) => self.tar = value,
@@ -1003,6 +1060,108 @@ mod tests {
             _access_port_address: &FullyQualifiedApAddress,
         ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
             unimplemented!()
+        }
+    }
+
+    impl crate::MemoryInterface<ArmError> for SleepingMspm0 {
+        fn supports_native_64bit_access(&mut self) -> bool {
+            false
+        }
+
+        fn read_64(&mut self, _address: u64, _data: &mut [u64]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn read_32(&mut self, address: u64, data: &mut [u32]) -> Result<(), ArmError> {
+            for (word, address) in data.iter_mut().zip((address..).step_by(4)) {
+                *word = self.read_memory(address);
+            }
+            Ok(())
+        }
+
+        fn read_16(&mut self, _address: u64, _data: &mut [u16]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn read_8(&mut self, _address: u64, _data: &mut [u8]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn write_64(&mut self, _address: u64, _data: &[u64]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn write_32(&mut self, address: u64, data: &[u32]) -> Result<(), ArmError> {
+            for (&word, address) in data.iter().zip((address..).step_by(4)) {
+                self.write_memory(address, word)?;
+            }
+            Ok(())
+        }
+
+        fn write_16(&mut self, _address: u64, _data: &[u16]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn write_8(&mut self, _address: u64, _data: &[u8]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn supports_8bit_transfers(&self) -> Result<bool, ArmError> {
+            Ok(true)
+        }
+
+        fn flush(&mut self) -> Result<(), ArmError> {
+            Ok(())
+        }
+    }
+
+    impl ArmMemoryInterface for SleepingMspm0 {
+        fn fully_qualified_address(&self) -> FullyQualifiedApAddress {
+            ApSel::Ahb.into()
+        }
+
+        fn base_address(&mut self) -> Result<u64, ArmError> {
+            unimplemented!()
+        }
+
+        fn get_arm_debug_interface(
+            &mut self,
+        ) -> Result<&mut dyn ArmDebugInterface, crate::probe::DebugProbeError> {
+            Ok(self)
+        }
+
+        fn generic_status(&mut self) -> Result<CSW, ArmError> {
+            unimplemented!()
+        }
+    }
+
+    #[test]
+    fn reset_leaves_the_bootstrap_loader_only_when_it_kept_the_core() {
+        // (last boot saw MAIN blank, MAIN's reset vector, core stops at reset)
+        //     -> (bootloader exits, PC after the reset)
+        for (blank_boot, reset_vector, stops_at_reset, exits, pc) in [
+            (true, 0x10d, true, 1, 0x10c),
+            (false, 0x10d, true, 0, 0x10c),
+            (true, 0xFFFF_FFFF, true, 0, BOOT_ROM_ENTRY),
+            (true, 0x10d, false, 0, BOOT_ROM_ENTRY),
+        ] {
+            let sequence = MSPM0::create("MSPM0L1306".to_string());
+            let mut part = SleepingMspm0 {
+                blank_boot,
+                reset_vector,
+                stops_at_reset,
+                ..SleepingMspm0::default()
+            };
+
+            sequence
+                .reset_system(&mut part, CoreType::Armv6m, None)
+                .expect("reset_system should succeed");
+
+            let case = format!(
+                "blank boot {blank_boot}, reset vector {reset_vector:#x}, stops {stops_at_reset}"
+            );
+            assert_eq!(part.bootloader_exits, exits, "{case}: bootloader exits");
+            assert_eq!(part.pc, pc, "{case}: PC after the reset");
         }
     }
 
