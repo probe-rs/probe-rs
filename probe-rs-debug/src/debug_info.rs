@@ -1779,4 +1779,145 @@ mod test {
     fn path_matches_mixed_flavours(full_path: TypedPath, partial_path: TypedPath, expected: bool) {
         assert_eq!(path_matches(full_path, partial_path), expected);
     }
+
+    fn elf_with_sections(sections: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut shstrtab = vec![0u8];
+        let mut name_offsets = Vec::with_capacity(sections.len() + 1);
+        for (name, _) in sections {
+            name_offsets.push(shstrtab.len() as u32);
+            shstrtab.extend_from_slice(name.as_bytes());
+            shstrtab.push(0);
+        }
+        let shstr_name = shstrtab.len() as u32;
+        shstrtab.extend_from_slice(b".shstrtab\0");
+
+        let mut data = vec![0u8; 52];
+        data[0..4].copy_from_slice(&[0x7f, b'E', b'L', b'F']);
+        data[4] = 1; // ELFCLASS32
+        data[5] = 1; // ELFDATA2LSB
+        data[6] = 1; // EV_CURRENT
+        data[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+        data[18..20].copy_from_slice(&40u16.to_le_bytes()); // EM_ARM
+        data[20..24].copy_from_slice(&1u32.to_le_bytes());
+        data[40..42].copy_from_slice(&52u16.to_le_bytes()); // e_ehsize
+        data[46..48].copy_from_slice(&40u16.to_le_bytes()); // e_shentsize
+        let shnum = (sections.len() + 2) as u16;
+        data[48..50].copy_from_slice(&shnum.to_le_bytes());
+        data[50..52].copy_from_slice(&1u16.to_le_bytes()); // e_shstrndx = 1
+
+        let mut headers = vec![[0u8; 40]; shnum as usize];
+        let mut push_section = |idx: usize, name_off: u32, sh_type: u32, bytes: &[u8]| {
+            let offset = data.len() as u32;
+            data.extend_from_slice(bytes);
+            let h = &mut headers[idx];
+            h[0..4].copy_from_slice(&name_off.to_le_bytes());
+            h[4..8].copy_from_slice(&sh_type.to_le_bytes());
+            h[16..20].copy_from_slice(&offset.to_le_bytes());
+            h[20..24].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+        };
+        push_section(1, shstr_name, 3, &shstrtab);
+        for (i, (_, bytes)) in sections.iter().enumerate() {
+            push_section(i + 2, name_offsets[i], 1, bytes);
+        }
+
+        let shoff = data.len() as u32;
+        data[32..36].copy_from_slice(&shoff.to_le_bytes());
+        for h in headers {
+            data.extend_from_slice(&h);
+        }
+        data
+    }
+
+    #[test]
+    fn cpp_class_static_variable_expands_members_and_reads_bool() {
+        let abbrev: &[u8] = &[
+            1, 0x11, 1, 0x13, 0x05, 0, 0, // CU: DW_AT_language (data2)
+            2, 0x24, 0, 0x03, 0x08, 0x3e, 0x0b, 0x0b, 0x0b, 0,
+            0, // base_type: name, encoding, byte_size
+            3, 0x02, 1, 0x03, 0x08, 0x0b, 0x0b, 0, 0, // class_type: name, byte_size
+            4, 0x0d, 0, 0x03, 0x08, 0x49, 0x13, 0x38, 0x0b, 0,
+            0, // member: name, type(ref4), loc(data1)
+            5, 0x34, 0, 0x03, 0x08, 0x49, 0x13, 0x02, 0x18, 0,
+            0, // variable: name, type(ref4), loc(exprloc)
+            0,
+        ];
+
+        let mut info = vec![0u8; 11]; // placeholder for CU header
+        info[4..6].copy_from_slice(&4u16.to_le_bytes()); // DWARF 4
+        info[10] = 4; // address_size
+        info.push(1);
+        info.extend_from_slice(&0x001au16.to_le_bytes()); // DW_LANG_C_plus_plus_14
+
+        let bool_off = info.len() as u32;
+        info.push(2);
+        info.extend_from_slice(b"bool\0");
+        info.extend_from_slice(&[0x02, 1]); // DW_ATE_boolean, size 1
+
+        let uint_off = info.len() as u32;
+        info.push(2);
+        info.extend_from_slice(b"unsigned int\0");
+        info.extend_from_slice(&[0x07, 4]); // DW_ATE_unsigned, size 4
+
+        let class_off = info.len() as u32;
+        info.push(3);
+        info.extend_from_slice(b"Sensor\0");
+        info.push(8);
+        info.push(4);
+        info.extend_from_slice(b"ready\0");
+        info.extend_from_slice(&bool_off.to_le_bytes());
+        info.push(0);
+        info.push(4);
+        info.extend_from_slice(b"count\0");
+        info.extend_from_slice(&uint_off.to_le_bytes());
+        info.push(4);
+        info.push(0); // end Sensor children
+
+        info.push(5);
+        info.extend_from_slice(b"g_sensor\0");
+        info.extend_from_slice(&class_off.to_le_bytes());
+        info.push(5); // exprloc length
+        info.push(0x03); // DW_OP_addr
+        info.extend_from_slice(&0x2000_0000u32.to_le_bytes());
+        info.push(0); // end CU children
+
+        let unit_len = (info.len() - 4) as u32;
+        info[0..4].copy_from_slice(&unit_len.to_le_bytes());
+
+        let elf = elf_with_sections(&[(".debug_abbrev", abbrev), (".debug_info", &info)]);
+        let debug_info = DebugInfo::from_raw(&elf).unwrap();
+
+        let mut memory = MockMemory::new();
+        memory.add_range(0x2000_0000, vec![1, 0, 0, 0, 42, 0, 0, 0]);
+        let frame_info = StackFrameInfo {
+            registers: &DebugRegisters::default(),
+            frame_base: None,
+            canonical_frame_address: None,
+            caller: None,
+        };
+
+        let mut cache = debug_info.create_static_scope_cache();
+        let mut root = cache.root_variable().clone();
+        debug_info
+            .cache_deferred_variables(&mut cache, &mut memory, &mut root, &frame_info)
+            .unwrap();
+
+        let mut sensor = cache
+            .get_variable_by_name(&crate::VariableName::Named("g_sensor".to_string()))
+            .expect("g_sensor variable");
+        assert_eq!(sensor.type_name(), "Sensor");
+
+        debug_info
+            .cache_deferred_variables(&mut cache, &mut memory, &mut sensor, &frame_info)
+            .unwrap();
+        let mut children = cache.get_children(sensor.variable_key);
+        let ready = children
+            .clone()
+            .find(|v| v.name == crate::VariableName::Named("ready".to_string()))
+            .expect("ready member");
+        let count = children
+            .find(|v| v.name == crate::VariableName::Named("count".to_string()))
+            .expect("count member");
+        assert_eq!(ready.to_string(&cache), "1");
+        assert_eq!(count.to_string(&cache), "42");
+    }
 }

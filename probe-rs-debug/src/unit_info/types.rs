@@ -244,7 +244,7 @@ impl UnitInfo {
             self.language.as_ref(),
         );
         match node.tag() {
-            gimli::DW_TAG_structure_type => VariableType::Struct(named),
+            gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type => VariableType::Struct(named),
             gimli::DW_TAG_enumeration_type => VariableType::Enum(named),
             gimli::DW_TAG_base_type => VariableType::Base(named.ident.to_string()),
             gimli::DW_TAG_pointer_type => self.pointer_from_name(Some(named.ident.to_string())),
@@ -265,12 +265,14 @@ impl UnitInfo {
                 self.parse_or_base(name.unwrap_or_else(|| "<unnamed base type>".to_string()))
             }
             gimli::DW_TAG_pointer_type => self.pointer_from_name(name),
-            gimli::DW_TAG_structure_type => VariableType::Struct(self.extract_named_type(
-                debug_info,
-                node,
-                name.unwrap_or_else(|| "<unnamed struct>".to_string()),
-                visiting,
-            )),
+            gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type => {
+                VariableType::Struct(self.extract_named_type(
+                    debug_info,
+                    node,
+                    name.unwrap_or_else(|| "<unnamed struct>".to_string()),
+                    visiting,
+                ))
+            }
             gimli::DW_TAG_enumeration_type => VariableType::Enum(self.extract_named_type(
                 debug_info,
                 node,

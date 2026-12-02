@@ -661,6 +661,7 @@ impl<'a> Walker<'a> {
                 | gimli::DW_TAG_base_type
                 | gimli::DW_TAG_pointer_type
                 | gimli::DW_TAG_structure_type
+                | gimli::DW_TAG_class_type
                 | gimli::DW_TAG_enumeration_type
                 | gimli::DW_TAG_array_type
                 | gimli::DW_TAG_subroutine_type
@@ -1347,7 +1348,7 @@ impl<'a> Walker<'a> {
             gimli::DW_TAG_pointer_type => {
                 self.extract_pointer_type(unit, node, parent_variable, child_variable, type_name)?
             }
-            gimli::DW_TAG_structure_type => {
+            gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type => {
                 self.extract_struct(unit, type_name, node, parent_variable, child_variable)?
             }
             gimli::DW_TAG_enumeration_type => {
