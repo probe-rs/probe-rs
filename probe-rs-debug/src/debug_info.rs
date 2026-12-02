@@ -2015,4 +2015,127 @@ mod test {
             .expect("ready member");
         assert_eq!(ready.to_string(&cache), "1");
     }
+
+    #[test]
+    fn cpp_method_preserves_artificial_this_pointer_and_hides_other_artificials() {
+        let abbrev: &[u8] = &[
+            1, 0x11, 1, 0x13, 0x05, 0, 0, // CU: DW_AT_language (data2)
+            2, 0x24, 0, 0x03, 0x08, 0x3e, 0x0b, 0x0b, 0x0b, 0,
+            0, // base_type: name, encoding, byte_size
+            3, 0x02, 1, 0x03, 0x08, 0x0b, 0x0b, 0, 0, // class_type: name, byte_size
+            4, 0x0d, 0, 0x03, 0x08, 0x49, 0x13, 0x38, 0x0b, 0,
+            0, // member: name, type(ref4), loc(data1)
+            5, 0x0f, 0, 0x0b, 0x0b, 0x49, 0x13, 0, 0, // pointer_type: byte_size, type(ref4)
+            6, 0x26, 0, 0x49, 0x13, 0, 0, // const_type: type(ref4)
+            7, 0x2e, 1, 0x03, 0x08, 0x11, 0x01, 0x12, 0x06, 0,
+            0, // subprogram: name, low_pc(addr), high_pc(data4)
+            8, 0x05, 0, 0x03, 0x08, 0x49, 0x13, 0x34, 0x19, 0x02, 0x18, 0,
+            0, // formal_parameter: name, type(ref4), artificial(flag_present), loc(exprloc)
+            9, 0x34, 0, 0x03, 0x08, 0x49, 0x13, 0x34, 0x19, 0x02, 0x18, 0,
+            0, // variable: name, type(ref4), artificial(flag_present), loc(exprloc)
+            0,
+        ];
+
+        let mut info = vec![0u8; 11]; // placeholder for CU header
+        info[4..6].copy_from_slice(&4u16.to_le_bytes()); // DWARF 4
+        info[10] = 4; // address_size
+        info.push(1);
+        info.extend_from_slice(&0x001au16.to_le_bytes()); // DW_LANG_C_plus_plus_14
+
+        let bool_off = info.len() as u32;
+        info.push(2);
+        info.extend_from_slice(b"bool\0");
+        info.extend_from_slice(&[0x02, 1]); // DW_ATE_boolean, size 1
+
+        let class_off = info.len() as u32;
+        info.push(3);
+        info.extend_from_slice(b"Sensor\0");
+        info.push(4);
+        info.push(4);
+        info.extend_from_slice(b"ready\0");
+        info.extend_from_slice(&bool_off.to_le_bytes());
+        info.push(0);
+        info.push(0); // end Sensor children
+
+        let ptr_off = info.len() as u32;
+        info.push(5);
+        info.push(4); // byte_size
+        info.extend_from_slice(&class_off.to_le_bytes());
+
+        let const_ptr_off = info.len() as u32;
+        info.push(6);
+        info.extend_from_slice(&ptr_off.to_le_bytes());
+
+        info.push(7); // subprogram "poll"
+        info.extend_from_slice(b"poll\0");
+        info.extend_from_slice(&0x0800_1000u32.to_le_bytes());
+        info.extend_from_slice(&0x20u32.to_le_bytes());
+
+        info.push(8); // artificial formal_parameter "this"
+        info.extend_from_slice(b"this\0");
+        info.extend_from_slice(&const_ptr_off.to_le_bytes());
+        info.push(5); // exprloc length
+        info.push(0x03); // DW_OP_addr
+        info.extend_from_slice(&0x2000_0000u32.to_le_bytes());
+
+        info.push(9); // artificial local "__for_range" should remain hidden
+        info.extend_from_slice(b"__for_range\0");
+        info.extend_from_slice(&bool_off.to_le_bytes());
+        info.push(5);
+        info.push(0x03); // DW_OP_addr
+        info.extend_from_slice(&0x2000_0004u32.to_le_bytes());
+
+        info.push(0); // end subprogram children
+        info.push(0); // end CU children
+
+        let unit_len = (info.len() - 4) as u32;
+        info[0..4].copy_from_slice(&unit_len.to_le_bytes());
+
+        let elf = elf_with_sections(&[(".debug_abbrev", abbrev), (".debug_info", &info)]);
+        let debug_info = DebugInfo::from_raw(&elf).unwrap();
+
+        let mut memory = MockMemory::new();
+        memory.add_range(0x2000_0000, vec![0x00, 0x01, 0x00, 0x20, 1, 0, 0, 0]);
+        memory.add_range(0x2000_0100, vec![1, 0, 0, 0]);
+        let frame_info = StackFrameInfo {
+            registers: &DebugRegisters::default(),
+            frame_base: None,
+            canonical_frame_address: None,
+            caller: None,
+        };
+
+        let (unit_info, funcs) = debug_info.get_function_dies(0x0800_1004).unwrap();
+        let mut cache = debug_info
+            .create_function_scope_cache(&funcs[0], unit_info)
+            .unwrap();
+        let mut root = cache.root_variable().clone();
+        debug_info
+            .cache_deferred_variables(&mut cache, &mut memory, &mut root, &frame_info)
+            .unwrap();
+
+        assert!(
+            cache
+                .get_variable_by_name(&crate::VariableName::Named("__for_range".to_string()))
+                .is_none(),
+            "non-this artificial local should stay hidden"
+        );
+
+        let mut this_var = cache
+            .get_variable_by_name(&crate::VariableName::Named("this".to_string()))
+            .expect("this parameter");
+        assert!(
+            this_var.to_string(&cache).contains("0x20000100"),
+            "unexpected this value: {}",
+            this_var.to_string(&cache)
+        );
+        debug_info
+            .cache_deferred_variables(&mut cache, &mut memory, &mut this_var, &frame_info)
+            .unwrap();
+
+        let ready = cache
+            .get_children(this_var.variable_key)
+            .find(|v| v.name == crate::VariableName::Named("ready".to_string()))
+            .expect("ready member");
+        assert_eq!(ready.to_string(&cache), "1");
+    }
 }
