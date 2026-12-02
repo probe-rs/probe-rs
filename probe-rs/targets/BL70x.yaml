@@ -8,6 +8,13 @@ variants:
     type: riscv
     core_access_options: !Riscv
       hart_id: 0
+      # System-bus reads of GLB GPIO registers can leave sbbusy stuck after
+      # firmware clock initialization; CPU program-buffer access works.
+      memory_access:
+      - range:
+          start: 0x40000000
+          end: 0x40001000
+        method: program_buffer
   jtag:
     scan_chain:
     - ir_len: 5
@@ -50,6 +57,13 @@ variants:
     type: riscv
     core_access_options: !Riscv
       hart_id: 0
+      # System-bus reads of GLB GPIO registers can leave sbbusy stuck after
+      # firmware clock initialization; CPU program-buffer access works.
+      memory_access:
+      - range:
+          start: 0x40000000
+          end: 0x40001000
+        method: program_buffer
   jtag:
     scan_chain:
     - ir_len: 5
@@ -92,6 +106,13 @@ variants:
     type: riscv
     core_access_options: !Riscv
       hart_id: 0
+      # System-bus reads of GLB GPIO registers can leave sbbusy stuck after
+      # firmware clock initialization; CPU program-buffer access works.
+      memory_access:
+      - range:
+          start: 0x40000000
+          end: 0x40001000
+        method: program_buffer
   jtag:
     scan_chain:
     - ir_len: 5
