@@ -1,0 +1,448 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: static_variables
+---
+Child Variables:
+  name: StaticScopeRoot
+  type_name: Unknown
+  value: "<unknown> { const VectorEntry[16] = [void* @ 0x2000A000, void* @ 0x08000047, void* @ 0x08000041, void* @ 0x08000041, void* @ 0x08000041, void* @ 0x08000041, void* @ 0x08000041, void* @ 0x00000000, void* @ 0x00000000, void* @ 0x00000000, ... and 6 more], g_sensor = Sensor @ 0x20000000, g_sensor_ptr = Sensor* @ 0x20000000 }"
+  children:
+    - name:
+        Named: vectors
+      type_name:
+        Modified:
+          - Const
+          - Array:
+              item_type_name:
+                Modified:
+                  - Const
+                  - Modified:
+                      - Typedef: VectorEntry
+                      - Pointer: ~
+              count: 16
+      value: "const VectorEntry[16] = [void* @ 0x2000A000, void* @ 0x08000047, void* @ 0x08000041, void* @ 0x08000041, void* @ 0x08000041, void* @ 0x08000041, void* @ 0x08000041, void* @ 0x00000000, void* @ 0x00000000, void* @ 0x00000000, ... and 6 more]"
+      source_location:
+        path: "././main.cpp"
+        line: 41
+        column:
+          Column: 65
+        address: ~
+      children:
+        - name:
+            Indexed: 0
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x2000A000
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 1
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000047
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 2
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 3
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 4
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 5
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 6
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 7
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x00000000
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 8
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x00000000
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 9
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x00000000
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 10
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x00000000
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 11
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 12
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 13
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x00000000
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 14
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+        - name:
+            Indexed: 15
+          type_name:
+            Modified:
+              - Const
+              - Modified:
+                  - Typedef: VectorEntry
+                  - Pointer: ~
+          value: void* @ 0x08000041
+          source_location:
+            path: "././main.cpp"
+            line: 41
+            column:
+              Column: 65
+            address: ~
+    - name:
+        Named: g_sensor
+      type_name:
+        Struct:
+          ident: Sensor
+          namespace: []
+          args: []
+      value: Sensor @ 0x20000000
+      source_location:
+        path: "././main.cpp"
+        line: 93
+        column:
+          Column: 8
+        address: ~
+      children:
+        - name:
+            Named: ready
+          type_name:
+            Base: bool
+          value: "1"
+          source_location:
+            path: "././main.cpp"
+            line: 67
+            column:
+              Column: 10
+            address: ~
+        - name:
+            Named: calibrating
+          type_name:
+            Base: bool
+          value: "0"
+          source_location:
+            path: "././main.cpp"
+            line: 68
+            column:
+              Column: 10
+            address: ~
+        - name:
+            Named: count
+          type_name:
+            Modified:
+              - Typedef: uint32_t
+              - Base: unsigned int
+          value: "102"
+          source_location:
+            path: "././main.cpp"
+            line: 69
+            column:
+              Column: 14
+            address: ~
+        - name:
+            Named: last
+          type_name:
+            Struct:
+              ident: Reading
+              namespace: []
+              args: []
+          value: Reading @ 0x20000008
+          source_location:
+            path: "././main.cpp"
+            line: 70
+            column:
+              Column: 13
+            address: ~
+          children:
+            - name:
+                Named: sample
+              type_name:
+                Modified:
+                  - Typedef: uint32_t
+                  - Base: unsigned int
+              value: "102"
+              source_location:
+                path: "././main.cpp"
+                line: 61
+                column:
+                  Column: 14
+                address: ~
+            - name:
+                Named: valid
+              type_name:
+                Base: bool
+              value: "1"
+              source_location:
+                path: "././main.cpp"
+                line: 62
+                column:
+                  Column: 10
+                address: ~
+    - name:
+        Named: g_sensor_ptr
+      type_name:
+        Modified:
+          - Const
+          - Pointer:
+              Other: Sensor
+      value: Sensor* @ 0x20000000
+      source_location:
+        path: "././main.cpp"
+        line: 94
+        column:
+          Column: 15
+        address: ~
+      children:
+        - name:
+            Named: ready
+          type_name:
+            Base: bool
+          value: "1"
+          source_location:
+            path: "././main.cpp"
+            line: 67
+            column:
+              Column: 10
+            address: ~
+        - name:
+            Named: calibrating
+          type_name:
+            Base: bool
+          value: "0"
+          source_location:
+            path: "././main.cpp"
+            line: 68
+            column:
+              Column: 10
+            address: ~
+        - name:
+            Named: count
+          type_name:
+            Modified:
+              - Typedef: uint32_t
+              - Base: unsigned int
+          value: "102"
+          source_location:
+            path: "././main.cpp"
+            line: 69
+            column:
+              Column: 14
+            address: ~
+        - name:
+            Named: last
+          type_name:
+            Struct:
+              ident: Reading
+              namespace: []
+              args: []
+          value: Reading @ 0x20000008
+          source_location:
+            path: "././main.cpp"
+            line: 70
+            column:
+              Column: 13
+            address: ~
+          children:
+            - name:
+                Named: sample
+              type_name:
+                Modified:
+                  - Typedef: uint32_t
+                  - Base: unsigned int
+              value: "102"
+              source_location:
+                path: "././main.cpp"
+                line: 61
+                column:
+                  Column: 14
+                address: ~
+            - name:
+                Named: valid
+              type_name:
+                Base: bool
+              value: "1"
+              source_location:
+                path: "././main.cpp"
+                line: 62
+                column:
+                  Column: 10
+                address: ~
