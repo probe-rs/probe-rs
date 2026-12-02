@@ -320,6 +320,9 @@ pub struct MemoryAccessConfig {
     /// Describes if the abstract command supports read or write access
     /// at the given `aamsize`.
     aamsize_info: HashMap<RiscvBusAccess, MemoryAbstractCmdSupport>,
+
+    /// Overrides from the target description, kept across [`Self::reset`].
+    target_overrides: Vec<RiscvMemoryAccessOverride>,
 }
 
 impl MemoryAccessConfig {
@@ -339,7 +342,11 @@ impl MemoryAccessConfig {
     }
 
     /// Applies the memory access overrides of a target description to all access widths.
+    ///
+    /// They describe the chip rather than the debug module's state, so they survive
+    /// [`Self::reset`].
     pub(crate) fn set_target_overrides(&mut self, overrides: &[RiscvMemoryAccessOverride]) {
+        self.target_overrides = overrides.to_vec();
         for o in overrides {
             for access in [
                 RiscvBusAccess::A8,
@@ -351,6 +358,13 @@ impl MemoryAccessConfig {
                 self.set_region_override(access, o.range.clone(), o.method.into());
             }
         }
+    }
+
+    /// Forgets everything learned from the debug module, keeping the target's overrides.
+    pub(crate) fn reset(&mut self) {
+        let overrides = std::mem::take(&mut self.target_overrides);
+        *self = Self::default();
+        self.set_target_overrides(&overrides);
     }
 
     /// Installs the cache maintenance implementation of the target.
@@ -948,7 +962,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
         let status: Dmstatus = self.read_dm_register()?;
 
         self.state.invalidate_progbuf_cache();
-        self.state.memory_access_config = MemoryAccessConfig::default();
+        self.state.memory_access_config.reset();
         self.state.debug_version = DebugModuleVersion::from(status.version() as u8);
         self.state.is_halted = status.allhalted();
 
@@ -4213,6 +4227,32 @@ mod tests {
                 MemoryAccessMethod::SystemBus
             );
         }
+    }
+
+    #[test]
+    fn target_overrides_survive_reset() {
+        let mut config = MemoryAccessConfig::default();
+        config.set_target_overrides(&[RiscvMemoryAccessOverride {
+            range: 0x4000_0000..0x4000_1000,
+            method: RiscvMemoryAccessMethod::ProgramBuffer,
+        }]);
+        config.set_region_override(
+            RiscvBusAccess::A32,
+            0x5000_0000..0x5000_1000,
+            MemoryAccessMethod::AbstractCommand,
+        );
+        config.reset();
+        config.set_default_method(RiscvBusAccess::A32, MemoryAccessMethod::SystemBus);
+
+        assert_eq!(
+            config.method(0x4000_0010, RiscvBusAccess::A32),
+            MemoryAccessMethod::ProgramBuffer
+        );
+        // Overrides that did not come from the target description are dropped.
+        assert_eq!(
+            config.method(0x5000_0010, RiscvBusAccess::A32),
+            MemoryAccessMethod::SystemBus
+        );
     }
 
     #[test]
