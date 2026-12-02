@@ -24,7 +24,9 @@ impl ProgrammingLanguage for C {
             _ if variable.memory_location == VariableLocation::Unknown => VariableValue::Empty,
 
             VariableType::Base(name) => match name.as_str() {
-                "_Bool" => UnsignedInt::get_value(variable, None, memory, variable_cache).into(),
+                "_Bool" | "bool" => {
+                    UnsignedInt::get_value(variable, None, memory, variable_cache).into()
+                }
                 "char" => CChar::get_value(variable, memory, variable_cache).into(),
 
                 "unsigned char"
@@ -91,7 +93,7 @@ impl ProgrammingLanguage for C {
     ) -> Result<(), DebugError> {
         match variable.type_name.inner() {
             VariableType::Base(name) => match name.as_str() {
-                "_Bool" => UnsignedInt::update_value(variable, None, memory, new_value),
+                "_Bool" | "bool" => UnsignedInt::update_value(variable, None, memory, new_value),
                 "char" => CChar::update_value(variable, memory, new_value),
                 "unsigned char"
                 | "unsigned int"
@@ -378,5 +380,38 @@ impl From<Result<SignedInt, DebugError>> for VariableValue {
             |err| VariableValue::Error(err.to_string()),
             |value| VariableValue::Valid(value.to_string()),
         )
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use probe_rs::test::MockMemory;
+
+    #[test]
+    fn reads_cpp_bool() {
+        let mut memory = MockMemory::new();
+        memory.add_range(0x2000_0000, vec![0, 0, 0, 0, 1, 0, 0, 0]);
+
+        let mut variable = Variable::new(None);
+        variable.type_name = VariableType::Base("bool".to_string());
+        variable.byte_size = Some(1);
+        variable.memory_location = VariableLocation::Address(0x2000_0000);
+
+        let cache = VariableCache::new_static_cache();
+        assert_eq!(
+            C.read_variable_value(&variable, &mut memory, &cache),
+            VariableValue::Valid("0".to_string())
+        );
+
+        variable.memory_location = VariableLocation::Address(0x2000_0004);
+        assert_eq!(
+            C.read_variable_value(&variable, &mut memory, &cache),
+            VariableValue::Valid("1".to_string())
+        );
+        assert!(
+            C.update_variable(&variable, &mut memory, "not_a_num")
+                .is_err()
+        );
     }
 }

@@ -1439,6 +1439,7 @@ mod test {
     #[test_case("esp32s3_1.86.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit Xtensa using ESP32-S3 and rustc 1.86.0")]
     #[test_case("esp32s3_1.86.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended Xtensa using ESP32-S3 and rustc 1.86.0")]
     #[test_case("esp32s3_1.86.0", "window_spill", CallFrameInfo::Keep; "window_spill Xtensa using ESP32-S3 and rustc 1.86.0")]
+    #[test_case("stm32f303_gcc-13.3.1", "full_unwind", CallFrameInfo::Keep; "full_unwind Armv7-em from C++ source code using STM32F303")]
     fn firmware_unwind(firmware: &str, case: &str, call_frame_info: CallFrameInfo) {
         let elf_file = format!("debug-unwind-tests/{firmware}/firmware.elf");
         let debug_info = match call_frame_info {
@@ -1692,6 +1693,7 @@ mod test {
     #[test_case("esp32c3_1.98.0/firmware.elf", "esp32c3_1.98.0/full_unwind.coredump", "esp32c3_1.98.0_full_unwind"; "RISC-V using ESP32-C3")]
     #[test_case("esp32c6_1.98.0/firmware.elf", "esp32c6_1.98.0/full_unwind.coredump", "esp32c6_1.98.0_full_unwind"; "RISC-V using ESP32-C6")]
     #[test_case("esp32s3_1.98.0/firmware.elf", "esp32s3_1.98.0/full_unwind.coredump", "esp32s3_1.98.0_full_unwind"; "Xtensa using ESP32-S3")]
+    #[test_case("stm32f303_gcc-13.3.1/firmware.elf", "stm32f303_gcc-13.3.1/full_unwind.coredump", "stm32f303_gcc-13.3.1_full_unwind"; "Armv7-em from C++ source code using STM32F303")]
     fn static_variables(elf_file: &str, coredump_file: &str, name: &str) {
         let debug_info = load_test_elf_as_debug_info(&format!("debug-unwind-tests/{elf_file}"));
 

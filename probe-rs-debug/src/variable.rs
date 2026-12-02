@@ -1180,7 +1180,7 @@ impl Variable {
             return;
         }
 
-        if matches!(self.type_name, VariableType::Pointer(_)) {
+        if matches!(self.type_name.inner(), VariableType::Pointer(_)) {
             // The value of a pointer is the address that it holds, not the place that holds the
             // pointer.
             let value = if let Some(location) =

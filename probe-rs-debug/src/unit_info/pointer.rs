@@ -186,7 +186,7 @@ impl UnitInfo {
         if is_variant_pointer || has_pointer_type_name {
             return true;
         }
-        if !matches!(&parent_variable.type_name, VariableType::Pointer(_)) {
+        if !matches!(parent_variable.type_name.inner(), VariableType::Pointer(_)) {
             return false;
         }
 

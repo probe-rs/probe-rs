@@ -661,6 +661,7 @@ impl<'a> Walker<'a> {
                 | gimli::DW_TAG_base_type
                 | gimli::DW_TAG_pointer_type
                 | gimli::DW_TAG_structure_type
+                | gimli::DW_TAG_class_type
                 | gimli::DW_TAG_enumeration_type
                 | gimli::DW_TAG_array_type
                 | gimli::DW_TAG_subroutine_type
@@ -1138,7 +1139,12 @@ impl<'a> Walker<'a> {
                     }
                     gimli::DW_AT_artificial => {
                         // These are references for entries like discriminant values of `VariantParts`.
-                        child_variable.name = VariableName::Artificial;
+                        // Preserve C++'s implicit `this` parameter so member methods can inspect `this`.
+                        let is_cpp_this = attributes_entry.tag() == gimli::DW_TAG_formal_parameter
+                            && matches!(&child_variable.name, VariableName::Named(name) if name == "this");
+                        if !is_cpp_this {
+                            child_variable.name = VariableName::Artificial;
+                        }
                     }
                     gimli::DW_AT_discr => {
                         let mark = self.jobs.len();
@@ -1347,7 +1353,7 @@ impl<'a> Walker<'a> {
             gimli::DW_TAG_pointer_type => {
                 self.extract_pointer_type(unit, node, parent_variable, child_variable, type_name)?
             }
-            gimli::DW_TAG_structure_type => {
+            gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type => {
                 self.extract_struct(unit, type_name, node, parent_variable, child_variable)?
             }
             gimli::DW_TAG_enumeration_type => {
