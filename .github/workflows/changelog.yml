@@ -1,9 +1,10 @@
 # Check that the changelog is updated for all changes.
 #
-# This is only run for PRs.
+# This is only run for PRs. The token is read-only for PRs from forks, so the
+# `Changelog comment` workflow posts the comments.
 
 on:
-  pull_request_target:
+  pull_request:
     # opened, reopened, synchronize are the default types for pull_request.
     # labeled, unlabeled ensure this check is also run if a label is added or removed.
     types: [opened, reopened, labeled, unlabeled, synchronize]
@@ -17,7 +18,7 @@ jobs:
 
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
 
     steps:
       - name: Checkout sources
@@ -28,6 +29,6 @@ jobs:
           cache-on-failure: "true"
 
       - name: Check that fragments are valid
-        run:  cargo xtask check-changelog --pr ${{ github.event.number }} --comment-error
+        run: cargo xtask check-changelog --pr ${{ github.event.pull_request.number }}
         env:
           GH_TOKEN: ${{ github.token }}

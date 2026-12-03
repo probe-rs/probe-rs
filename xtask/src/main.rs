@@ -441,7 +441,7 @@ fn check_changelog(pr_number: Option<u64>, comment_error: bool) -> Result<()> {
 
         println!("Labels for PR: {:?}", info.labels);
 
-        disallow_editing_main_changelog(&info)?;
+        disallow_editing_main_changelog(&info, comment_error)?;
         check_new_changelog_fragments(&mut fragment_list, &info)?;
 
         require_changelog_fragment(&info)?;
@@ -457,7 +457,7 @@ fn check_changelog(pr_number: Option<u64>, comment_error: bool) -> Result<()> {
     Ok(())
 }
 
-fn disallow_editing_main_changelog(info: &PrInfo) -> Result<()> {
+fn disallow_editing_main_changelog(info: &PrInfo, comment_error: bool) -> Result<()> {
     if info.labels.iter().any(|l| l.name == "release") {
         // The release PR is allowed to edit the main changelog.
         return Ok(());
@@ -472,7 +472,9 @@ fn disallow_editing_main_changelog(info: &PrInfo) -> Result<()> {
             "Please do not edit {CHANGELOG_FILE} directly. Take a look at [CONTRIBUTING.md](https://github.com/probe-rs/probe-rs/blob/master/CONTRIBUTING.md) for information on changelog fragments instead."
         );
 
-        write_comment(info.number, &message)?;
+        if comment_error {
+            write_comment(info.number, &message)?;
+        }
         anyhow::bail!("Please do not edit {CHANGELOG_FILE} directly");
     }
 
