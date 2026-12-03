@@ -111,8 +111,9 @@ impl RiscvDebugSequence for ESP32S31 {
 
         interface.halt(timeout)?;
 
-        // Configure system bus for 32-bit access
-        interface.write_dm_register(Sbcs(0x40000))?;
+        // Configure system bus for 32-bit access. The `sbcs` values also clear the sticky
+        // `sbbusyerror` and `sberror`, which block the accesses.
+        interface.write_dm_register(Sbcs(0x447000))?;
 
         // Unstall both HP CPU cores via PMU_CPU_STALL_SW_REG
         interface.write_dm_register(Sbaddress0(PMU_CPU_STALL_SW_REG))?;
@@ -129,11 +130,11 @@ impl RiscvDebugSequence for ESP32S31 {
         // Trigger a full digital-system reset via LP_SYSTEM_REG_SYS_CTRL_REG bit 1.
         // Must read-modify-write to preserve other bits.
         // Configure SB for read-on-addr + 32-bit access
-        interface.write_dm_register(Sbcs(0x140000))?;
+        interface.write_dm_register(Sbcs(0x547000))?;
         interface.write_dm_register(Sbaddress0(LP_SYSTEM_REG_SYS_CTRL_REG))?;
         let reg_val = interface.read_dm_register::<Sbdata0>()?.0;
         // Switch back to write mode and trigger reset
-        interface.write_dm_register(Sbcs(0x40000))?;
+        interface.write_dm_register(Sbcs(0x447000))?;
         interface.write_dm_register(Sbaddress0(LP_SYSTEM_REG_SYS_CTRL_REG))?;
         interface.write_dm_register(Sbdata0(reg_val | LP_SYSTEM_REG_SYS_SW_RST))?;
 
