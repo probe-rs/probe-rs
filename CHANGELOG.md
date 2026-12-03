@@ -11,6 +11,7 @@ Released 2026-07-22
 
 ### Added
 
+test
 - Added chip definition file for Renesas RA4L1, updated algorithm for RA6M5. (#3929) by @inferiorhumanorgans
 - `cargo-embed` now searches for its configuration file at the path specified by `PROBE_RS_EMBED_CONFIG_FILE`. (#4003) by @jr1221
 - Added support for the Silicon Labs EFR32MG26 Mighty Gecko series (Cortex-M33): generated from SiliconLabs.GeckoPlatform_EFR32MG26_DFP 2025.12.1. (#4001) by @andresv
