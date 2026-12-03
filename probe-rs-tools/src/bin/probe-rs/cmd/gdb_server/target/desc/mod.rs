@@ -36,27 +36,39 @@ impl TargetDescriptionXmlOverride for RuntimeTarget {
 }
 
 impl RuntimeTarget {
-    pub(crate) fn load_target_desc(&mut self) -> Result<(), anyhow::Error> {
-        let primary = self
+    pub(crate) fn load_target_desc(&mut self) -> Result<usize, anyhow::Error> {
+        // `cores_status` skips disabled cores and fails on any other error.
+        let cores = self.cores.iter().map(|core| core.index as u32).collect();
+        let enabled = self
+            .block_on(self.session.cores_status(Some(cores)))?
+            .statuses;
+        let position = self
             .cores
-            .first()
-            .ok_or_else(|| anyhow!("GDB stub has no cores"))?;
+            .iter()
+            .position(|core| {
+                enabled
+                    .iter()
+                    .any(|(index, _)| *index as usize == core.index)
+            })
+            .ok_or_else(|| anyhow!("None of the GDB stub's cores is enabled"))?;
+        let metadata = self.core_metadata(position)?;
 
         self.target_desc = build_target_description(
-            primary.registers,
-            primary.core_type,
-            primary.instruction_set,
+            metadata.registers,
+            self.cores[position].core_type,
+            metadata.instruction_set,
         );
-        Ok(())
+        Ok(position)
     }
 
-    pub(crate) fn build_memory_map_xml(&self) -> Result<String, anyhow::Error> {
-        let primary = self
-            .cores
-            .first()
-            .ok_or_else(|| anyhow!("GDB stub has no cores"))?;
+    pub(crate) fn build_memory_map_xml(&self, position: usize) -> Result<String, anyhow::Error> {
+        let core = &self.cores[position];
+        let metadata = core
+            .metadata
+            .ok_or_else(|| anyhow!("Core {} has no metadata", core.index))?;
+        let core_type = core.core_type;
 
-        let address_size = primary
+        let address_size = metadata
             .registers
             .pc()
             .map(|reg| reg.size_in_bits())
@@ -65,7 +77,7 @@ impl RuntimeTarget {
         Ok(gdb_memory_map_from_wire(
             &self.memory_map,
             &self.flash_sectors,
-            primary.core_type,
+            core_type,
             address_size,
         ))
     }
