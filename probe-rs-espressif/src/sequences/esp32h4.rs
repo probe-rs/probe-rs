@@ -99,8 +99,9 @@ impl RiscvDebugSequence for ESP32H4 {
     ) -> Result<(), Error> {
         interface.halt(timeout)?;
 
-        // System reset, ported from OpenOCD.
-        interface.write_dm_register(Sbcs(0x40000))?;
+        // System reset, ported from OpenOCD. The `sbcs` values also clear the sticky
+        // `sbbusyerror` and `sberror`, which block the accesses.
+        interface.write_dm_register(Sbcs(0x447000))?;
 
         interface.write_dm_register(Sbaddress0(LP_AON_CPUCORE_CFG))?;
         interface.write_dm_register(Sbdata0(LP_AON_CPU_UNSTALL))?;
@@ -112,10 +113,10 @@ impl RiscvDebugSequence for ESP32H4 {
         dmcontrol.set_resethaltreq(true);
         interface.write_dm_register(dmcontrol)?;
 
-        interface.write_dm_register(Sbcs(0x140000))?;
+        interface.write_dm_register(Sbcs(0x547000))?;
         interface.write_dm_register(Sbaddress0(LP_AON_SYS_CFG))?;
         let reg_val = interface.read_dm_register::<Sbdata0>()?.0;
-        interface.write_dm_register(Sbcs(0x40000))?;
+        interface.write_dm_register(Sbcs(0x447000))?;
         interface.write_dm_register(Sbaddress0(LP_AON_SYS_CFG))?;
         interface.write_dm_register(Sbdata0(reg_val | LP_AON_HPSYS_SW_RESET))?;
 
