@@ -114,6 +114,8 @@ bitfield! {
     /// 0: RXD empty.
     /// 1: RXD has a word ready to read.
     pub rxd_ready, _: 0;
+    /// The ROM is still processing the command.
+    pub cmd_working, _: 2;
 }
 
 impl RxCtrlRegister {
@@ -158,6 +160,10 @@ pub mod cmd {
     pub const FLASH_ERASE_MAIN_APP: u32 = 0x1C;
     /// No operation.
     pub const MISC_NO_OPERATION: u32 = 0x01;
+    /// Provision or reprogram the HSM firmware (CC27xx only).
+    pub const HSM_FW_PROVISION: u32 = 0x21;
+    /// Read the HSM firmware's system information.
+    pub const HSM_GET_SYS_INFO: u32 = 0x22;
 }
 
 // ---- SEC-AP register offsets ------------------------------------------------
@@ -208,6 +214,14 @@ pub enum SaciResult {
     Crc32Mismatch = 0x87,
     /// Blank check failed (flash not erased).
     BlankCheckFailed = 0x89,
+    /// The HSM failed to boot.
+    HsmBootFailed = 0x8E,
+    /// HSM firmware update failed: invalid header.
+    HsmFwHeaderInvalid = 0x8F,
+    /// HSM firmware update failed: invalid version (anti-rollback).
+    HsmFwVersionInvalid = 0x90,
+    /// HSM firmware update failed: signature verification or decryption.
+    HsmFwCryptoFail = 0x91,
     /// Unrecognised result code.
     Unknown = 0xFF,
 }
@@ -225,6 +239,10 @@ impl From<u8> for SaciResult {
             0x86 => SaciResult::NotAllowed,
             0x87 => SaciResult::Crc32Mismatch,
             0x89 => SaciResult::BlankCheckFailed,
+            0x8E => SaciResult::HsmBootFailed,
+            0x8F => SaciResult::HsmFwHeaderInvalid,
+            0x90 => SaciResult::HsmFwVersionInvalid,
+            0x91 => SaciResult::HsmFwCryptoFail,
             _ => SaciResult::Unknown,
         }
     }
@@ -256,6 +274,20 @@ pub fn poll_rx_ctrl(interface: &mut dyn DapAccess, timeout: Duration) -> Result<
             return Err(ArmError::Timeout);
         }
         thread::sleep(Duration::from_micros(5));
+    }
+}
+
+/// Poll RX_CTRL until the ROM is done with the words it has received, or the timeout elapses.
+fn poll_cmd_working(interface: &mut dyn DapAccess, timeout: Duration) -> Result<(), ArmError> {
+    let start = Instant::now();
+    loop {
+        if !RxCtrlRegister::read(interface)?.cmd_working() {
+            return Ok(());
+        }
+        if start.elapsed() >= timeout {
+            return Err(ArmError::Timeout);
+        }
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -309,17 +341,26 @@ pub fn send_words(
         // sending continuation words.
         poll_tx_ctrl(interface, timeout)?;
         interface.write_raw_ap_register(&sec_ap, regs::TX_CTRL, 0)?;
+    }
 
-        for &word in &words[1..] {
-            poll_tx_ctrl(interface, timeout)?;
-            interface.write_raw_ap_register(&sec_ap, regs::TX_DATA, word)?;
-        }
+    send_more_words(interface, &words[1..], timeout)
+}
+
+/// Send more words of the current SACI command, after [`send_words`] started it.
+fn send_more_words(
+    interface: &mut dyn DapAccess,
+    words: &[u32],
+    timeout: Duration,
+) -> Result<(), ArmError> {
+    let sec_ap: FullyQualifiedApAddress = ApSel::SecAp.into();
+
+    for &word in words {
+        poll_tx_ctrl(interface, timeout)?;
+        interface.write_raw_ap_register(&sec_ap, regs::TX_DATA, word)?;
     }
 
     // Final poll to confirm the last word has been consumed.
-    poll_tx_ctrl(interface, timeout)?;
-
-    Ok(())
+    poll_tx_ctrl(interface, timeout)
 }
 
 /// Read one response word from the device.
@@ -517,6 +558,50 @@ fn ccfg_is_valid(interface: &mut dyn DapAccess) -> Result<bool, ArmError> {
         verify_ccfg(interface, SKIP_USER_RECORD)?,
         SaciResult::Success | SaciResult::NotAllowed
     ))
+}
+
+/// Provisions the HSM firmware with HSM_FW_PROVISION: the command word and the image size in
+/// words, then the image once the ROM has processed them. It must run before the HSM boots, so as
+/// the first command of the SACI session.
+pub fn provision_hsm(interface: &mut dyn DapAccess, image: &[u8]) -> Result<(), ArmError> {
+    tracing::info!(
+        "CC23xx/CC27xx: provisioning {} bytes of HSM firmware",
+        image.len()
+    );
+    let header = [cmd::HSM_FW_PROVISION, (image.len() / 4) as u32];
+    send_words(interface, &header, Duration::from_millis(500))?;
+    poll_cmd_working(interface, Duration::from_secs(10))?;
+    send_more_words(
+        interface,
+        &pack_words(image, 0xFF),
+        Duration::from_millis(500),
+    )?;
+    let response = read_response(interface, Duration::from_secs(30))?;
+    check_result(response, "HSM_FW_PROVISION")
+}
+
+/// Whether the HSM firmware runs, from HSM_GET_SYS_INFO.
+pub fn hsm_runs(interface: &mut dyn DapAccess) -> Result<bool, ArmError> {
+    send_words(
+        interface,
+        &[cmd::HSM_GET_SYS_INFO],
+        Duration::from_millis(200),
+    )?;
+    let response = read_response(interface, Duration::from_secs(5))?;
+    let mut info = Vec::new();
+    for _ in 0..response >> 24 {
+        info.push(read_response(interface, Duration::from_millis(100))?);
+    }
+    match SaciResult::from(((response >> 16) & 0xFF) as u8) {
+        SaciResult::Success => {
+            tracing::info!("CC23xx/CC27xx: HSM system information {info:08x?}");
+            Ok(true)
+        }
+        SaciResult::HsmBootFailed => Ok(false),
+        result => Err(ArmError::Other(format!(
+            "SACI HSM_GET_SYS_INFO failed: {result:?}"
+        ))),
+    }
 }
 
 // ---- Utility functions ------------------------------------------------------
