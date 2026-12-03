@@ -5,7 +5,7 @@ use bitvec::{field::BitField, slice::BitSlice};
 use crate::{
     architecture::arm::{
         ArmError, DapError, RegisterAddress,
-        dp::{Abort, Ctrl, DpRegister, RdBuff},
+        dp::{Abort, Ctrl, DebugPortVersion, DpRegister, RdBuff},
     },
     probe::{
         BitSequence, CommandResult, DebugProbeError, JtagBatch, JtagChain, JtagChainAccess,
@@ -23,9 +23,16 @@ const JTAG_ABORT_IR_VALUE: u32 = 0x8; // A DAP abort, compatible with DPv0
 const JTAG_DEBUG_PORT_IR_VALUE: u32 = 0xA;
 const JTAG_ACCESS_PORT_IR_VALUE: u32 = 0xB;
 
+// SoC-600 JTAG-DPs with an 8-bit IR use 0xFx opcodes.
+pub(super) fn dap_instruction(opcode: u32, ir_len: usize) -> u32 {
+    if ir_len == 8 { opcode | 0xF0 } else { opcode }
+}
+
 const JTAG_STATUS_WAIT: u32 = 0x1;
-/// OK/FAULT response
+/// OK/FAULT response, FAULT on DPv3
 const JTAG_STATUS_OK: u32 = 0x2;
+/// OK response of DPv3
+const JTAG_STATUS_OK_DPV3: u32 = 0x4;
 
 // ARM DR accesses are always 35 bits wide
 const JTAG_DR_BIT_LENGTH: u32 = 35;
@@ -35,14 +42,18 @@ const JTAG_DR_BIT_LENGTH: u32 = 35;
 const AP_ACCESS_IDLE_CYCLES: usize = 8;
 
 // Build a JTAG payload
-fn build_jtag_payload_and_address(transfer: &DapTransfer) -> (u64, u32) {
+fn build_jtag_payload_and_address(transfer: &DapTransfer, ir_len: usize) -> (u64, u32) {
     if transfer.is_abort() {
-        (JTAG_ABORT_VALUE, JTAG_ABORT_IR_VALUE)
+        (
+            JTAG_ABORT_VALUE,
+            dap_instruction(JTAG_ABORT_IR_VALUE, ir_len),
+        )
     } else {
         let address = match transfer.address.is_ap() {
             false => JTAG_DEBUG_PORT_IR_VALUE,
             true => JTAG_ACCESS_PORT_IR_VALUE,
         };
+        let address = dap_instruction(address, ir_len);
 
         let port_address = transfer.address.a2_and_3();
         let mut payload = 0u64;
@@ -63,15 +74,13 @@ fn parse_jtag_response(data: &BitSlice) -> u64 {
     data.load_le::<u64>()
 }
 
-/// Perform a single JTAG transfer and parse the results
-///
-/// Return is (value, status)
+/// Perform a single JTAG transfer, without reading its response.
 fn perform_jtag_transfer(
     chain: &mut JtagChain<'_>,
     transfer: &DapTransfer,
-) -> Result<(u32, TransferStatus), DebugProbeError> {
-    let (payload, address) = build_jtag_payload_and_address(transfer);
+) -> Result<(), DebugProbeError> {
     let ir_len = chain.params().irlen;
+    let (payload, address) = build_jtag_payload_and_address(transfer, ir_len);
     let mut batch = JtagBatch::new();
     let ir = BitSequence::from_bytes(&address.to_le_bytes(), ir_len);
     chain.shift_ir(&mut batch, &ir);
@@ -79,57 +88,42 @@ fn perform_jtag_transfer(
     let handle = chain.exchange_dr(&mut batch, &dr);
     chain.run_test_idle(&mut batch, transfer.idle_cycles_after.min(255) as u32);
     let mut results = chain.run(batch)?;
-    let response = results
+    results
         .take(handle)
         .map_err(|_| DebugProbeError::Other("missing JTAG capture result".into()))?;
-    let received = response.as_bits().load_le::<u64>();
-
-    if transfer.is_abort() {
-        // No responses returned from this
-        return Ok((0, TransferStatus::Ok));
-    }
-
-    // Received value is bits [35:3]
-    let received_value = (received >> 3) as u32;
-    // Status is bits [2:0]
-    let status = (received & 0b111) as u32;
-
-    let transfer_status = match status {
-        s if s == JTAG_STATUS_WAIT => TransferStatus::Failed(DapError::WaitResponse),
-        s if s == JTAG_STATUS_OK => TransferStatus::Ok,
-        _ => {
-            tracing::debug!("Unexpected DAP response: {}", status);
-
-            TransferStatus::Failed(DapError::NoAcknowledge)
-        }
-    };
-
-    Ok((received_value, transfer_status))
+    Ok(())
 }
 
 /// Perform a batch of JTAG transfers in one wire batch.
 fn perform_jtag_transfers(
     chain: &mut JtagChain<'_>,
     transfers: &mut [DapTransfer],
+    dp_version: Option<DebugPortVersion>,
 ) -> Result<(), DebugProbeError> {
     let mut queue: JtagQueue<DapError> = JtagQueue::new();
+    let ir_len = chain.params().irlen;
 
     let mut results: Vec<_> = transfers
         .iter()
-        .map(|t| queue.schedule(t.jtag_write()))
+        .map(|t| queue.schedule(t.jtag_write(ir_len, dp_version)))
         .collect();
 
     let last_is_abort = transfers[transfers.len() - 1].is_abort();
     let last_is_rdbuff = transfers[transfers.len() - 1].is_rdbuff();
     if !last_is_abort && !last_is_rdbuff {
         // Need to issue a fake read to get final ack
-        results.push(queue.schedule(DapTransfer::read(RdBuff::ADDRESS).jtag_write()));
+        results.push(
+            queue.schedule(DapTransfer::read(RdBuff::ADDRESS).jtag_write(ir_len, dp_version)),
+        );
     }
 
     if !last_is_abort {
         // Check CTRL/STATUS to make sure OK/FAULT meant OK
-        results.push(queue.schedule(DapTransfer::read(Ctrl::ADDRESS).jtag_write()));
-        results.push(queue.schedule(DapTransfer::read(RdBuff::ADDRESS).jtag_write()));
+        results
+            .push(queue.schedule(DapTransfer::read(Ctrl::ADDRESS).jtag_write(ir_len, dp_version)));
+        results.push(
+            queue.schedule(DapTransfer::read(RdBuff::ADDRESS).jtag_write(ir_len, dp_version)),
+        );
     }
 
     let mut status_responses = vec![TransferStatus::Pending; results.len()];
@@ -202,8 +196,7 @@ fn perform_jtag_transfers(
             tracing::debug!("JTAG transaction set failed: {:#X?}", transfers);
 
             // Clear the sticky bit so future transactions succeed
-            let (_, _) =
-                perform_jtag_transfer(chain, &DapTransfer::write(Ctrl::ADDRESS, received_value))?;
+            perform_jtag_transfer(chain, &DapTransfer::write(Ctrl::ADDRESS, received_value))?;
 
             // Mark OK/FAULT transactions as failed. Since the error is sticky, we can assume that
             // if we received a WAIT, the previous transactions were successful.
@@ -251,14 +244,54 @@ impl DapTransfer {
         }
     }
 
-    fn jtag_write(&self) -> JtagWriteCommand<DapError> {
+    fn jtag_write(
+        &self,
+        ir_len: usize,
+        dp_version: Option<DebugPortVersion>,
+    ) -> JtagWriteCommand<DapError> {
+        fn transform<const MAY_BE_DPV3: bool>(
+            data: &JtagWriteData,
+            response: &BitSlice,
+        ) -> Result<CommandResult, DapError> {
+            // No responses returned for aborts.
+            if data.address & 0xF == JTAG_ABORT_IR_VALUE {
+                return Ok(CommandResult::None);
+            }
+
+            let received = parse_jtag_response(response);
+
+            // Received value is bits [35:3]
+            let received_value = (received >> 3) as u32;
+            // Status is bits [2:0]
+            let status = (received & 0b111) as u32;
+
+            let error = match status {
+                // 0x2 is FAULT on DPv3, and the CTRL/STAT read after the batch finds it.
+                s if s == JTAG_STATUS_OK || (MAY_BE_DPV3 && s == JTAG_STATUS_OK_DPV3) => {
+                    return Ok(CommandResult::U32(received_value));
+                }
+                s if s == JTAG_STATUS_WAIT => DapError::WaitResponse,
+                _ => {
+                    tracing::debug!("Unexpected DAP response: {}", status);
+
+                    DapError::NoAcknowledge
+                }
+            };
+
+            Err(error)
+        }
+
         let (payload, address) = if self.is_abort() {
-            (JTAG_ABORT_VALUE, JTAG_ABORT_IR_VALUE)
+            (
+                JTAG_ABORT_VALUE,
+                dap_instruction(JTAG_ABORT_IR_VALUE, ir_len),
+            )
         } else {
             let jtag_address = match self.address.is_ap() {
                 false => JTAG_DEBUG_PORT_IR_VALUE,
                 true => JTAG_ACCESS_PORT_IR_VALUE,
             };
+            let jtag_address = dap_instruction(jtag_address, ir_len);
             let port_address = self.address.a2_and_3();
 
             let mut payload = 0u64;
@@ -280,30 +313,14 @@ impl DapTransfer {
                 data: BitSequence::from_bytes(&payload.to_le_bytes(), JTAG_DR_BIT_LENGTH as usize),
                 idle_cycles: self.idle_cycles_after.min(255) as u32,
             },
-            transform: |data, response| {
-                // No responses returned for aborts.
-                if data.address == JTAG_ABORT_IR_VALUE {
-                    return Ok(CommandResult::None);
-                }
-
-                let received = parse_jtag_response(response);
-
-                // Received value is bits [35:3]
-                let received_value = (received >> 3) as u32;
-                // Status is bits [2:0]
-                let status = (received & 0b111) as u32;
-
-                let error = match status {
-                    s if s == JTAG_STATUS_OK => return Ok(CommandResult::U32(received_value)),
-                    s if s == JTAG_STATUS_WAIT => DapError::WaitResponse,
-                    _ => {
-                        tracing::debug!("Unexpected DAP response: {}", status);
-
-                        DapError::NoAcknowledge
-                    }
-                };
-
-                Err(error)
+            // The version is `None` until DPIDR is read.
+            transform: if matches!(
+                dp_version,
+                Some(DebugPortVersion::DPv0 | DebugPortVersion::DPv1 | DebugPortVersion::DPv2)
+            ) {
+                transform::<false>
+            } else {
+                transform::<true>
             },
         }
     }
@@ -347,6 +364,7 @@ fn perform_jtag_transfers_with_retry(
     chain: &mut JtagChain<'_>,
     transfers: &mut [DapTransfer],
     settings: &SwdSettings,
+    dp_version: Option<DebugPortVersion>,
 ) -> Result<(), DebugProbeError> {
     let mut successful_transfers = 0;
     let mut idle_cycles = settings.num_idle_cycles_between_writes.max(1);
@@ -358,7 +376,7 @@ fn perform_jtag_transfers_with_retry(
             return Ok(());
         }
 
-        perform_jtag_transfers(chain, chunk)?;
+        perform_jtag_transfers(chain, chunk, dp_version)?;
 
         for transfer in chunk.iter() {
             match transfer.status {
@@ -452,9 +470,15 @@ pub(crate) fn jtag_read_register(
     chain: &mut JtagChain<'_>,
     address: RegisterAddress,
     settings: &SwdSettings,
+    dp_version: Option<DebugPortVersion>,
 ) -> Result<u32, ArmError> {
     let mut transfer = DapTransfer::read(address);
-    perform_jtag_transfers_with_retry(chain, std::slice::from_mut(&mut transfer), settings)?;
+    perform_jtag_transfers_with_retry(
+        chain,
+        std::slice::from_mut(&mut transfer),
+        settings,
+        dp_version,
+    )?;
 
     match transfer.status {
         TransferStatus::Ok => Ok(transfer.value),
@@ -471,9 +495,15 @@ pub(crate) fn jtag_write_register(
     address: RegisterAddress,
     value: u32,
     settings: &SwdSettings,
+    dp_version: Option<DebugPortVersion>,
 ) -> Result<(), ArmError> {
     let mut transfer = DapTransfer::write(address, value);
-    perform_jtag_transfers_with_retry(chain, std::slice::from_mut(&mut transfer), settings)?;
+    perform_jtag_transfers_with_retry(
+        chain,
+        std::slice::from_mut(&mut transfer),
+        settings,
+        dp_version,
+    )?;
 
     match transfer.status {
         TransferStatus::Ok => Ok(()),
@@ -490,9 +520,10 @@ pub(crate) fn jtag_read_block(
     address: RegisterAddress,
     values: &mut [u32],
     settings: &SwdSettings,
+    dp_version: Option<DebugPortVersion>,
 ) -> Result<(), ArmError> {
     let mut transfers = vec![DapTransfer::read(address); values.len()];
-    perform_jtag_transfers_with_retry(chain, &mut transfers, settings)?;
+    perform_jtag_transfers_with_retry(chain, &mut transfers, settings, dp_version)?;
 
     for (index, transfer) in transfers.iter().enumerate() {
         match transfer.status {
@@ -512,12 +543,13 @@ pub(crate) fn jtag_write_block(
     address: RegisterAddress,
     values: &[u32],
     settings: &SwdSettings,
+    dp_version: Option<DebugPortVersion>,
 ) -> Result<(), ArmError> {
     let mut transfers = values
         .iter()
         .map(|value| DapTransfer::write(address, *value))
         .collect::<Vec<_>>();
-    perform_jtag_transfers_with_retry(chain, &mut transfers, settings)?;
+    perform_jtag_transfers_with_retry(chain, &mut transfers, settings, dp_version)?;
 
     for transfer in &transfers {
         match transfer.status {
@@ -536,13 +568,13 @@ pub(crate) fn jtag_write_block(
 mod tests {
     use super::{
         AP_ACCESS_IDLE_CYCLES, JTAG_ABORT_IR_VALUE, JTAG_ACCESS_PORT_IR_VALUE,
-        JTAG_DEBUG_PORT_IR_VALUE, JTAG_STATUS_OK, JTAG_STATUS_WAIT, SwdSettings, jtag_read_block,
-        jtag_read_register, jtag_write_register,
+        JTAG_DEBUG_PORT_IR_VALUE, JTAG_STATUS_OK, JTAG_STATUS_OK_DPV3, JTAG_STATUS_WAIT,
+        SwdSettings, jtag_read_block, jtag_read_register, jtag_write_register,
     };
     use crate::{
         architecture::arm::{
             ApAddress, ArmError, DapError, RegisterAddress,
-            dp::{Ctrl, DpRegister, RdBuff},
+            dp::{Ctrl, DebugPortVersion, DpRegister, RdBuff},
         },
         error::Error,
         probe::{
@@ -556,6 +588,7 @@ mod tests {
     #[expect(dead_code)]
     enum DapAcknowledge {
         Ok,
+        OkDpv3,
         Wait,
         Fault,
         NoAck,
@@ -623,6 +656,7 @@ mod tests {
 
             let status = match acknowledge {
                 DapAcknowledge::Ok => JTAG_STATUS_OK,
+                DapAcknowledge::OkDpv3 => JTAG_STATUS_OK_DPV3,
                 DapAcknowledge::Wait => JTAG_STATUS_WAIT,
                 _ => 0b111,
             };
@@ -777,6 +811,7 @@ mod tests {
             ApAddress::V1(12).into(),
             &mut values,
             &SwdSettings::default(),
+            None,
         )
         .unwrap();
 
@@ -796,12 +831,64 @@ mod tests {
         mock.add_jtag_response(RdBuff::ADDRESS, true, DapAcknowledge::Ok, 0, 0);
 
         let mut chain = JtagChain::new(&mut mock);
-        let result =
-            jtag_read_register(&mut chain, ApAddress::V1(4).into(), &SwdSettings::default())
-                .expect("read should succeed");
+        let result = jtag_read_register(
+            &mut chain,
+            ApAddress::V1(4).into(),
+            &SwdSettings::default(),
+            None,
+        )
+        .expect("read should succeed");
 
         assert_eq!(result, read_value);
         assert_eq!(mock.performed_transfer_count, mock.expected_transfer_count);
+    }
+
+    #[test]
+    fn read_register_accepts_dpv3_ok_before_dpidr() {
+        let read_value = 12;
+        let mut mock = MockJaylink::new();
+        mock.select_protocol(WireProtocol::Jtag).unwrap();
+
+        mock.add_jtag_response(ApAddress::V1(4), true, DapAcknowledge::OkDpv3, 0, 0);
+        mock.add_jtag_response(RdBuff::ADDRESS, true, DapAcknowledge::OkDpv3, read_value, 0);
+        mock.add_jtag_response(Ctrl::ADDRESS, true, DapAcknowledge::OkDpv3, 0, 0);
+        mock.add_jtag_response(RdBuff::ADDRESS, true, DapAcknowledge::OkDpv3, 0, 0);
+
+        let mut chain = JtagChain::new(&mut mock);
+        let result = jtag_read_register(
+            &mut chain,
+            ApAddress::V1(4).into(),
+            &SwdSettings::default(),
+            None,
+        )
+        .expect("read should succeed");
+
+        assert_eq!(result, read_value);
+        assert_eq!(mock.performed_transfer_count, mock.expected_transfer_count);
+    }
+
+    #[test]
+    fn read_register_rejects_dpv3_ok_on_dpv1() {
+        let mut mock = MockJaylink::new();
+        mock.select_protocol(WireProtocol::Jtag).unwrap();
+
+        mock.add_jtag_response(ApAddress::V1(4), true, DapAcknowledge::Ok, 0, 0);
+        mock.add_jtag_response(RdBuff::ADDRESS, true, DapAcknowledge::OkDpv3, 12, 0);
+        mock.add_jtag_response(Ctrl::ADDRESS, true, DapAcknowledge::Ok, 0, 0);
+        mock.add_jtag_response(RdBuff::ADDRESS, true, DapAcknowledge::Ok, 0, 0);
+
+        let mut chain = JtagChain::new(&mut mock);
+        let result = jtag_read_register(
+            &mut chain,
+            ApAddress::V1(4).into(),
+            &SwdSettings::default(),
+            Some(DebugPortVersion::DPv1),
+        );
+
+        assert!(matches!(
+            result,
+            Err(ArmError::Dap(DapError::NoAcknowledge))
+        ));
     }
 
     #[test]
@@ -823,9 +910,13 @@ mod tests {
         mock.add_jtag_response(RdBuff::ADDRESS, true, DapAcknowledge::Ok, 0, 0);
 
         let mut chain = JtagChain::new(&mut mock);
-        let result =
-            jtag_read_register(&mut chain, ApAddress::V1(4).into(), &SwdSettings::default())
-                .expect("read should succeed");
+        let result = jtag_read_register(
+            &mut chain,
+            ApAddress::V1(4).into(),
+            &SwdSettings::default(),
+            None,
+        )
+        .expect("read should succeed");
 
         assert_eq!(result, read_value);
         assert_eq!(mock.performed_transfer_count, mock.expected_transfer_count);
@@ -846,8 +937,12 @@ mod tests {
         mock.add_jtag_response(Ctrl::ADDRESS, false, DapAcknowledge::Ok, 0, ctrl);
 
         let mut chain = JtagChain::new(&mut mock);
-        let result =
-            jtag_read_register(&mut chain, ApAddress::V1(4).into(), &SwdSettings::default());
+        let result = jtag_read_register(
+            &mut chain,
+            ApAddress::V1(4).into(),
+            &SwdSettings::default(),
+            None,
+        );
 
         assert!(matches!(
             result,
@@ -872,6 +967,7 @@ mod tests {
             ApAddress::V1(4).into(),
             0x123,
             &SwdSettings::default(),
+            None,
         )
         .expect("write should succeed");
 
@@ -901,6 +997,7 @@ mod tests {
             ApAddress::V1(4).into(),
             0x123,
             &SwdSettings::default(),
+            None,
         )
         .expect("write should succeed");
 
