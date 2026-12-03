@@ -1,0 +1,58 @@
+# Comment the changelog problems on the PR.
+#
+# The Changelog workflow runs with a read-only token for PRs from forks. This workflow runs on the
+# default branch with write access. It runs the check of the default branch again, which reads the
+# PR through the GitHub API and runs no PR code.
+
+on:
+  workflow_run:
+    workflows: ["Changelog"]
+    types: [completed]
+
+name: Changelog comment
+
+permissions: {}
+
+jobs:
+  comment:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.conclusion == 'success' ||
+       github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      # `workflow_run.pull_requests` is empty for PRs from forks.
+      - name: Find the PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="$HEAD" \
+            --jq '[.[] | select(.head.sha == env.HEAD_SHA)][0].number // empty')
+          echo "number=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout sources
+        if: steps.pr.outputs.number
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: swatinem/rust-cache@v2
+        if: steps.pr.outputs.number
+
+      # The Changelog workflow reports the result. This step only writes the comments, so its
+      # failure does not fail the run.
+      - name: Comment the problems
+        if: steps.pr.outputs.number
+        continue-on-error: true
+        run: cargo xtask check-changelog --pr ${{ steps.pr.outputs.number }} --comment-error
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
