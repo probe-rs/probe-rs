@@ -337,7 +337,10 @@ impl RiscvDebugSequence for ESP32P4 {
         // System reset, ported from OpenOCD.
 
         interface.halt(timeout)?;
-        interface.write_dm_register(Sbcs(0x48000))?;
+        // `0x447000` selects a 32-bit system-bus access and clears the sticky `sbbusyerror`
+        // and `sberror`, which block the writes. The bus silently drops a write while
+        // `sbreadondata` is set.
+        interface.write_dm_register(Sbcs(0x447000))?;
 
         // Unstall both CPUs
         // HAL_FORCE_MODIFY_U32_REG_FIELD(PMU.cpu_sw_stall, hpcore*_stall_code, 0xFF);
