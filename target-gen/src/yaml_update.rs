@@ -25,13 +25,111 @@ pub fn apply_change(original: &str, base: &ChipFamily, updated: &ChipFamily) -> 
 /// [`serialize_to_yaml_string`]: it drops default values and sorts the memory regions.
 ///
 /// Values that parse the same, like `0x08000000` and `0x8000000`, keep their spelling.
+/// Block sequences lose their indentation under the key, as in the serializer output.
 /// Fails if the edited text does not describe `family` with sorted regions and merged flash
 /// algorithms.
 pub fn reformat(original: &str, family: &ChipFamily) -> Result<String> {
     let reformatted = serialize_to_yaml_string(family)?;
-    let edited = apply_yaml_change(original, original, &reformatted)?;
+    let unindented = unindent_sequences(original)?;
+    let edited = apply_yaml_change(&unindented, original, &reformatted)?;
     check_describes(&edited, &compact(family))?;
     Ok(edited)
+}
+
+/// Moves each block sequence under a mapping key to the column of the key, with the comments
+/// before its first item:
+///
+/// ```yaml
+/// cores:
+///   - main
+/// ```
+///
+/// becomes
+///
+/// ```yaml
+/// cores:
+/// - main
+/// ```
+fn unindent_sequences(yaml: &str) -> Result<String> {
+    let file = YamlFile::from_str(yaml).context("Failed to parse the original")?;
+    let Some(node) = file.document().and_then(|doc| doc.as_mapping()) else {
+        bail!("A target description must be a mapping");
+    };
+
+    let lines: Vec<&str> = yaml.split_inclusive('\n').collect();
+    let line_starts = lines
+        .iter()
+        .scan(0, |start, line| {
+            let line_start = *start;
+            *start += line.len();
+            Some(line_start)
+        })
+        .collect::<Vec<_>>();
+    let mut dedents = vec![0; lines.len()];
+    unindent_mapping(&node, &line_starts, &mut dedents);
+
+    let mut unindented = String::with_capacity(yaml.len());
+    for (number, (line, dedent)) in lines.into_iter().zip(dedents).enumerate() {
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let content = line[indent..].trim();
+        let line = if indent >= dedent {
+            &line[dedent..]
+        } else if content.is_empty() || content.starts_with('#') {
+            // A comment left of its sequence moves as far as it can.
+            &line[indent..]
+        } else {
+            bail!("Line {} is indented less than its sequence", number + 1);
+        };
+        unindented.push_str(line);
+    }
+    Ok(unindented)
+}
+
+/// Adds the columns that the lines of the sequences in `node` move left to `dedents`, which
+/// holds one count for each line. `line_starts` holds the byte offset of each line.
+fn unindent_mapping(node: &Mapping, line_starts: &[usize], dedents: &mut [usize]) {
+    for entry in node.entries() {
+        let (Some(key), Some(value)) = (entry.key_node(), entry.value_node()) else {
+            continue;
+        };
+        if let YamlNode::Sequence(sequence) = &value
+            && !sequence.is_flow_style()
+        {
+            let (key_line, key_column) = position(line_starts, key.byte_range().start);
+            let range = sequence.byte_range();
+            let (_, first_column) = position(line_starts, range.start);
+            let (last_line, _) = position(line_starts, range.end.saturating_sub(1));
+            // The lines after the key, so that the comments before the first item move too.
+            for dedent in &mut dedents[key_line + 1..=last_line] {
+                *dedent += first_column.saturating_sub(key_column);
+            }
+        }
+        unindent_node(&value, line_starts, dedents);
+    }
+}
+
+fn unindent_node(node: &YamlNode, line_starts: &[usize], dedents: &mut [usize]) {
+    match node {
+        YamlNode::Mapping(node) => unindent_mapping(node, line_starts, dedents),
+        YamlNode::Sequence(node) => {
+            for item in node.values() {
+                unindent_node(&item, line_starts, dedents);
+            }
+        }
+        YamlNode::TaggedNode(node) => {
+            if let Some(node) = node.as_mapping() {
+                unindent_mapping(&node, line_starts, dedents);
+            }
+        }
+        YamlNode::Scalar(_) | YamlNode::Alias(_) => {}
+    }
+}
+
+/// The line and the byte column of `offset`, both counted from 0.
+fn position(line_starts: &[usize], offset: u32) -> (usize, usize) {
+    let offset = offset as usize;
+    let line = line_starts.partition_point(|&start| start <= offset) - 1;
+    (line, offset - line_starts[line])
 }
 
 fn check_describes(edited: &str, family: &ChipFamily) -> Result<()> {
@@ -475,6 +573,60 @@ variants:
       start: 0x20000000
       end: 0x20004000
     cores: [main]
+"
+        );
+    }
+
+    #[test]
+    fn reformat_unindents_sequences() {
+        let original = "\
+name: Test Family
+variants:
+  # The chip
+  - name: Test Chip
+    cores:
+      - name: main
+        type: armv8m
+        core_access_options: !Arm
+          ap: !v1 0
+
+    memory_map:
+# The flash
+      - !Nvm
+        range:
+          start: 0x08000000 # Leading zeros stay
+          end: 0x08010000
+        cores:
+          - main
+        access:
+          boot: true
+";
+        let family: ChipFamily = yaml_serde::from_str(original).unwrap();
+
+        let reformatted = reformat(original, &family).unwrap();
+        assert_eq!(
+            reformatted,
+            "\
+name: Test Family
+variants:
+# The chip
+- name: Test Chip
+  cores:
+  - name: main
+    type: armv8m
+    core_access_options: !Arm
+      ap: !v1 0
+
+  memory_map:
+# The flash
+  - !Nvm
+    range:
+      start: 0x08000000 # Leading zeros stay
+      end: 0x08010000
+    cores:
+    - main
+    access:
+      boot: true
 "
         );
     }
