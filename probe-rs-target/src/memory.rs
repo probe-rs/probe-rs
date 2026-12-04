@@ -358,7 +358,7 @@ pub trait MemoryRange {
     /// Returns true if `self` contains `range` fully.
     fn contains_range(&self, range: &Range<u64>) -> bool;
 
-    /// Returns true if `self` intersects `range` partially.
+    /// Returns true if `self` and `range` share at least one address.
     fn intersects_range(&self, range: &Range<u64>) -> bool;
 
     /// Ensure memory reads using this memory range, will be aligned to 32 bits.
@@ -376,14 +376,8 @@ impl MemoryRange for Range<u64> {
     }
 
     fn intersects_range(&self, range: &Range<u64>) -> bool {
-        if range.end == 0 {
-            false
-        } else {
-            self.contains(&range.start) && !self.contains(&(range.end - 1))
-                || !self.contains(&range.start) && self.contains(&(range.end - 1))
-                || self.contains_range(range)
-                || range.contains_range(self)
-        }
+        // An empty range holds no address, so it intersects nothing.
+        !self.is_empty() && !range.is_empty() && self.start < range.end && range.start < self.end
     }
 
     fn align_to_32_bits(&mut self) {
@@ -594,6 +588,14 @@ mod test {
         let range1 = 2..4;
         let range2 = 6..8;
         assert!(!range1.intersects_range(&range2));
+    }
+
+    #[test]
+    fn empty_range_intersects_nothing() {
+        let range = 4..8;
+        let empty = 6..6;
+        assert!(!range.intersects_range(&empty));
+        assert!(!empty.intersects_range(&range));
     }
 
     #[test]
