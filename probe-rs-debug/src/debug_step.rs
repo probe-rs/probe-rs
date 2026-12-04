@@ -1,6 +1,7 @@
 use super::{
-    DebugError, DebugRegisters, VerifiedBreakpoint, debug_info::DebugInfo,
-    exception_handler_for_core, exception_handling::ReturnAddressRecovery,
+    DebugError, DebugRegisters, StackFrame, VerifiedBreakpoint, debug_info::DebugInfo,
+    debug_info::call_return_offset, exception_handler_for_core, function_die::FunctionDie,
+    source_instructions::line_address_ranges,
 };
 use probe_rs::{
     CoreInterface, CoreStatus, Error, HaltReason, InstructionSet,
@@ -9,7 +10,20 @@ use probe_rs::{
         xtensa::communication_interface::XtensaError,
     },
 };
-use std::{ops::RangeInclusive, time::Duration};
+use std::{
+    ops::{ControlFlow, Range},
+    time::Duration,
+};
+use typed_path::TypedPathBuf;
+
+/// The stack frames that a step plans from: the current function and the functions inlined into
+/// it, the first frame of its caller, and the frame after an exception entry. `unwind` adds the
+/// frames of a function and of its inlined functions at once.
+pub(crate) const STEP_STACK_FRAMES: usize = 16;
+
+/// The most single steps that one statement step makes, so that a line that loops on itself
+/// ends.
+const MAX_SINGLE_STEPS: usize = 1000;
 
 /// Stepping granularity for stepping through a program during debug.
 #[derive(Clone, Debug)]
@@ -19,12 +33,314 @@ pub enum SteppingMode {
     BreakPoint,
     /// Advance one machine instruction at a time.
     StepInstruction,
-    /// Step Over the current statement, and halt at the start of the next statement.
+    /// Step to the next source line, over the functions that the current line calls.
     OverStatement,
-    /// Use best efforts to determine the location of any function calls in this statement, and step into them.
+    /// Step to the next source line, and into a function that the current line calls.
     IntoStatement,
     /// Step to the calling statement, immediately after the current function returns.
     OutOfStatement,
+}
+
+/// How a statement step reaches its target.
+#[derive(Debug)]
+pub(crate) enum StepPlan {
+    /// Run to the halt location.
+    RunTo(VerifiedBreakpoint),
+    /// Single-step through the source line.
+    StepThrough(LineStep),
+}
+
+/// A step through the source line of a function.
+#[derive(Debug)]
+pub(crate) struct LineStep {
+    /// The address ranges of the line, from [`line_address_ranges`].
+    ranges: Vec<Range<u64>>,
+    /// The address ranges of the function, with the code inlined into it.
+    function: Vec<Range<u64>>,
+    /// The number of functions at the program counter: the function and the inlined ones.
+    inline_depth: usize,
+    /// The address ranges of the innermost of these functions.
+    innermost: Vec<Range<u64>>,
+    /// The address where the function returns to.
+    return_address: Option<u64>,
+    /// The file and line.
+    line: Option<(TypedPathBuf, u64)>,
+    /// The stack depth of the function.
+    depth: StackDepth,
+    /// Step over the functions that the line calls, instead of into them.
+    over_calls: bool,
+}
+
+/// How deep a frame is in the stack, which grows down on all supported architectures.
+#[derive(Debug, Clone, Copy)]
+struct StackDepth {
+    canonical_frame_address: Option<u64>,
+    stack_pointer: Option<u64>,
+}
+
+impl StackDepth {
+    fn of(frame: &StackFrame) -> Self {
+        Self {
+            canonical_frame_address: frame.canonical_frame_address,
+            stack_pointer: frame
+                .registers
+                .get_stack_pointer()
+                .and_then(|register| register.value)
+                .and_then(|value| value.try_into().ok()),
+        }
+    }
+
+    /// The canonical frame addresses of `self` and `other`. Without CFI they are unknown, so this
+    /// gives the stack pointers.
+    fn compare(self, other: StackDepth) -> Option<(u64, u64)> {
+        match (self.canonical_frame_address, other.canonical_frame_address) {
+            (Some(start), Some(other)) => Some((start, other)),
+            _ => self.stack_pointer.zip(other.stack_pointer),
+        }
+    }
+
+    /// Whether the code at `other`, inside the stepped function or not (`in_function`), is in a
+    /// function that the stepped function called.
+    fn in_callee(self, other: StackDepth, in_function: bool) -> bool {
+        self.compare(other)
+            .is_some_and(|(start, other)| other < start || (other == start && !in_function))
+    }
+
+    /// Whether `other` is deeper in the stack.
+    fn below(self, other: StackDepth) -> bool {
+        self.compare(other)
+            .is_some_and(|(start, other)| other < start)
+    }
+
+    /// Whether `other` is the same frame, or can be.
+    fn same_frame(self, other: StackDepth) -> bool {
+        self.compare(other)
+            .is_none_or(|(start, other)| start == other)
+    }
+}
+
+/// The instruction where a step left the line.
+struct Arrival {
+    address: u64,
+    depth: StackDepth,
+    /// The frame was entered from an exception.
+    interrupted: bool,
+    /// The address where the function at the instruction returns to.
+    returns_to: Result<u64, DebugError>,
+    /// It returns where the stepped function does.
+    same_return: bool,
+}
+
+impl Arrival {
+    /// The arrival at the stack `frames`, for a stepped function that returns to
+    /// `stepped_return`.
+    fn new(
+        frames: &[StackFrame],
+        instruction_set: Option<InstructionSet>,
+        stepped_return: Option<u64>,
+    ) -> Result<Self, DebugError> {
+        let caller = caller_index(frames, 0);
+        let returns_to = return_address(frames, caller, instruction_set);
+        Ok(Self {
+            address: frames[0].pc.try_into()?,
+            depth: StackDepth::of(&frames[0]),
+            interrupted: caller < frames.len() && is_exception_entry(frames, caller),
+            same_return: returns_to.as_ref().ok() == stepped_return.as_ref(),
+            returns_to,
+        })
+    }
+}
+
+/// What a step through a line does at the instruction where it leaves the line.
+#[derive(Clone, Debug)]
+pub(crate) enum Landing {
+    /// Run to the address, which ends the step.
+    Stop(u64),
+    /// Run to the return address in the stepped function, and step on through the line. A hit of
+    /// the return address in another frame resumes the run.
+    ReturnTo(u64),
+    /// Step on through the line and these address ranges: code that the line calls inlined.
+    StepOn(Vec<Range<u64>>),
+}
+
+impl LineStep {
+    /// The line step at `frames[0]`.
+    fn new(
+        debug_info: &DebugInfo,
+        frames: &[StackFrame],
+        instruction_set: Option<InstructionSet>,
+        over_calls: bool,
+    ) -> Result<Self, DebugError> {
+        let frame = &frames[0];
+        let program_counter: u64 = frame.pc.try_into()?;
+        let ranges = line_address_ranges(debug_info, program_counter)?;
+        let functions = debug_info
+            .get_function_dies(program_counter)
+            .map(|(_, functions)| functions)
+            .unwrap_or_default();
+        let return_address = return_address(frames, caller_index(frames, 0), instruction_set).ok();
+        Ok(Self {
+            // A recursive call on the line can return to its own line. Where the function
+            // returns, the step leaves the line.
+            ranges: match return_address {
+                Some(address) if address != program_counter => without(ranges, address),
+                _ => ranges,
+            },
+            function: functions
+                .first()
+                .map(|function| function.ranges.clone())
+                .unwrap_or_default(),
+            inline_depth: functions.len(),
+            innermost: functions
+                .last()
+                .map(|function| function.ranges.clone())
+                .unwrap_or_default(),
+            return_address,
+            line: frame
+                .source_location
+                .as_ref()
+                .and_then(|location| Some((location.path.clone(), location.line?))),
+            depth: StackDepth::of(frame),
+            over_calls,
+        })
+    }
+
+    /// What the step does where it left the line, with the stack `frames` there.
+    pub(crate) fn landing(
+        &self,
+        debug_info: &DebugInfo,
+        frames: &[StackFrame],
+        instruction_set: Option<InstructionSet>,
+    ) -> Result<Landing, DebugError> {
+        let Some(frame) = frames.first() else {
+            return Err(DebugError::WarnAndContinue {
+                message: "The stack has no frame at the program counter.".to_string(),
+            });
+        };
+        let address: u64 = frame.pc.try_into()?;
+
+        // The function returned. After an exception handler the stack can be another one, so
+        // the stack depth does not show it.
+        if self.return_address == Some(address) {
+            return stop_at(debug_info, address);
+        }
+        match self.call_landing(debug_info, frames, instruction_set) {
+            Ok(Some(landing)) => return Ok(landing),
+            Ok(None) => {}
+            Err(error) => tracing::debug!("Stopping the step at {address:#010x}: {error}"),
+        }
+        if self.over_calls
+            && let Some(ranges) = self.inlined_call(debug_info, address, self.in_function(address))
+        {
+            return Ok(Landing::StepOn(ranges));
+        }
+        stop_at(debug_info, address)
+    }
+
+    /// Whether `address` is in the stepped function, or in code inlined into it.
+    fn in_function(&self, address: u64) -> bool {
+        self.function.iter().any(|range| range.contains(&address))
+    }
+
+    /// Whether `frames` are at the stack depth of the stepped function.
+    pub(crate) fn in_stepped_frame(&self, frames: &[StackFrame]) -> bool {
+        frames
+            .first()
+            .is_none_or(|frame| self.depth.same_frame(StackDepth::of(frame)))
+    }
+
+    /// How the step goes on at `frames[0]` in a function that the line called, or in an exception
+    /// handler. `None` when `frames[0]` is in neither.
+    fn call_landing(
+        &self,
+        debug_info: &DebugInfo,
+        frames: &[StackFrame],
+        instruction_set: Option<InstructionSet>,
+    ) -> Result<Option<Landing>, DebugError> {
+        let arrival = Arrival::new(frames, instruction_set, self.return_address)?;
+        if !self.called(debug_info, &arrival) {
+            return Ok(None);
+        }
+
+        let stop_in_callee = !arrival.interrupted && !self.over_calls;
+        if stop_in_callee
+            && let Ok(target) = VerifiedBreakpoint::for_address(debug_info, arrival.address)
+        {
+            return Ok(Some(Landing::Stop(target.address)));
+        }
+        let returns_to = arrival.returns_to?;
+        // A tail call returns where the stepped function does. A recursive call can too, but its
+        // stack is deeper.
+        if arrival.same_return && !self.depth.below(arrival.depth) {
+            return stop_at(debug_info, returns_to).map(Some);
+        }
+        Ok(Some(Landing::ReturnTo(returns_to)))
+    }
+
+    /// Whether the step left the line into a function that the line called, or into an
+    /// exception handler.
+    fn called(&self, debug_info: &DebugInfo, arrival: &Arrival) -> bool {
+        // A call can leave the stack pointer as it is until the callee's prologue, as `call8`
+        // on Xtensa does, so the entry of a function is a call also at the same stack depth. A
+        // branch back to the entry of the stepped function returns where the function does.
+        let at_entry = is_function_entry(debug_info, arrival.address) && !arrival.same_return;
+        let deeper = self
+            .depth
+            .in_callee(arrival.depth, self.in_function(arrival.address));
+        arrival.interrupted || at_entry || deeper
+    }
+
+    /// The address ranges of the function inlined at `address` that the line calls.
+    fn inlined_call(
+        &self,
+        debug_info: &DebugInfo,
+        address: u64,
+        in_function: bool,
+    ) -> Option<Vec<Range<u64>>> {
+        if !in_function {
+            return None;
+        }
+        let (_, functions) = debug_info.get_function_dies(address).ok()?;
+        // The same instance of the innermost function as at the start of the step.
+        let parent_depth = self.inline_depth.checked_sub(1)?;
+        let parent = functions.get(parent_depth)?;
+        if parent.ranges != self.innermost {
+            return None;
+        }
+        let inlined = functions.get(self.inline_depth)?;
+        let call = inlined.inline_call_location(debug_info)?;
+        let (path, line) = self.line.as_ref()?;
+        (call.path == *path && call.line == Some(*line)).then(|| inlined.ranges.clone())
+    }
+}
+
+/// Whether `address` is the first instruction of a function.
+fn is_function_entry(debug_info: &DebugInfo, address: u64) -> bool {
+    debug_info
+        .get_function_dies(address)
+        .is_ok_and(|(_, functions)| {
+            functions.first().and_then(|function| function.low_pc()) == Some(address)
+        })
+}
+
+/// `ranges` without the instruction at `address`.
+fn without(ranges: Vec<Range<u64>>, address: u64) -> Vec<Range<u64>> {
+    ranges
+        .into_iter()
+        .flat_map(|range| {
+            if range.contains(&address) {
+                vec![range.start..address, address + 1..range.end]
+            } else {
+                vec![range]
+            }
+        })
+        .filter(|range| !range.is_empty())
+        .collect()
+}
+
+/// Stops at the first halt location at or after `address`.
+fn stop_at(debug_info: &DebugInfo, address: u64) -> Result<Landing, DebugError> {
+    VerifiedBreakpoint::for_address(debug_info, address).map(|target| Landing::Stop(target.address))
 }
 
 impl SteppingMode {
@@ -44,441 +360,534 @@ impl SteppingMode {
         core: &mut impl CoreInterface,
         debug_info: Option<&DebugInfo>,
     ) -> Result<(CoreStatus, u64), DebugError> {
-        let mut core_status = core.status()?;
-        let mut program_counter = match core_status {
-            CoreStatus::Halted(_) => core
-                .read_core_reg(core.program_counter().id())?
-                .try_into()?,
-            _ => {
-                return Err(DebugError::Other(
-                    "Core must be halted before stepping.".to_string(),
-                ));
-            }
-        };
-        let origin_program_counter = program_counter;
-
-        // Sometimes the target program_counter is at a location where the debug_info program row data does not contain valid statements for halt points.
-        // When DebugError::NoValidHaltLocation happens, we will step to the next instruction and try again(until we can reasonably expect to have passed out of an epilogue), before giving up.
-        let mut target_address: Option<u64> = None;
-        for _ in 0..10 {
-            let post_step_target = match self {
-                SteppingMode::StepInstruction => {
-                    // First deal with the fast/easy case.
-                    program_counter = core.step()?.pc;
-                    core_status = core.status()?;
-                    return Ok((core_status, program_counter));
-                }
-                SteppingMode::BreakPoint => {
-                    let Some(debug_info) = debug_info else {
-                        return Err(DebugError::Other(
-                            "Cannot compute halt location without debug information".to_string(),
-                        ));
-                    };
-                    self.get_halt_location(core, debug_info, program_counter, None)
-                }
-                SteppingMode::IntoStatement
-                | SteppingMode::OverStatement
-                | SteppingMode::OutOfStatement => {
-                    let Some(debug_info) = debug_info else {
-                        return Err(DebugError::Other(
-                            "Cannot use statement stepping without debug information".to_string(),
-                        ));
-                    };
-                    // The more complex cases, where specific handling is required.
-                    let return_address = return_address(core, debug_info)?;
-                    self.get_halt_location(core, debug_info, program_counter, Some(return_address))
-                }
-            };
-            match post_step_target {
-                Ok(post_step_target) => {
-                    target_address = Some(post_step_target.address);
-                    // Re-read the program_counter, because it may have changed during the `get_halt_location` call.
-                    program_counter = core
-                        .read_core_reg(core.program_counter().id())?
-                        .try_into()?;
-                    break;
-                }
-                Err(error) => {
-                    match error {
-                        DebugError::WarnAndContinue { message } => {
-                            // Step on target instruction, and then try again.
-                            tracing::trace!(
-                                "Incomplete stepping information @{program_counter:#010X}: {message}"
-                            );
-                            program_counter = core.step()?.pc;
-                            continue;
-                        }
-                        other_error => {
-                            // Report the error. The caller shows where the core is.
-                            return Err(DebugError::WarnAndContinue {
-                                message: other_error.to_string(),
-                            });
-                        }
-                    }
-                }
-            }
+        if !matches!(core.status()?, CoreStatus::Halted(_)) {
+            return Err(DebugError::Other(
+                "Core must be halted before stepping.".to_string(),
+            ));
         }
-
-        (core_status, program_counter) = match target_address {
-            Some(target_address) => {
-                if let Some(debug_info) = debug_info {
-                    tracing::debug!(
-                        "Preparing to step ({:20?}): \n\tfrom: {:?} @ {:#010X} \n\t  to: {:?} @ {:#010X}",
-                        self,
-                        debug_info
-                            .get_source_location(program_counter)
-                            .map(|source_location| (
-                                source_location.path,
-                                source_location.line,
-                                source_location.column
-                            )),
-                        origin_program_counter,
-                        debug_info
-                            .get_source_location(target_address)
-                            .map(|source_location| (
-                                source_location.path,
-                                source_location.line,
-                                source_location.column
-                            )),
-                        target_address,
-                    );
-                } else {
-                    tracing::debug!(
-                        "Preparing to step ({:20?}): \n\tfrom: {:#010X} \n\t  to: {:#010X}",
-                        self,
-                        origin_program_counter,
-                        target_address,
-                    );
-                }
-
-                run_to_address(program_counter, target_address, core)?
-            }
-            None => {
-                return Err(DebugError::WarnAndContinue {
-                    message: "Unable to determine target address for this step request."
-                        .to_string(),
-                });
-            }
+        if let SteppingMode::StepInstruction = self {
+            let program_counter = core.step()?.pc;
+            return Ok((core.status()?, program_counter));
+        }
+        let Some(debug_info) = debug_info else {
+            return Err(DebugError::Other(
+                "Cannot use statement stepping without debug information".to_string(),
+            ));
         };
-        Ok((core_status, program_counter))
+
+        let plan = self.plan_with_retries(core, debug_info)?;
+        let program_counter = core.program_counter_value()?;
+        tracing::debug!("Step ({self:?}) from {program_counter:#010x}: {plan:?}");
+        match plan {
+            StepPlan::RunTo(target) => run_to_address(program_counter, target.address, core),
+            StepPlan::StepThrough(line) => step_through(
+                core,
+                line.ranges.clone(),
+                |core| match unwind_core(core, debug_info) {
+                    Ok((frames, instruction_set)) if !frames.is_empty() => {
+                        line.landing(debug_info, &frames, instruction_set)
+                    }
+                    _ => stop_at(debug_info, core.program_counter_value()?),
+                },
+                |core| {
+                    Ok(unwind_core(core, debug_info)
+                        .map_or(true, |(frames, _)| line.in_stepped_frame(&frames)))
+                },
+            ),
+        }
     }
 
-    /// To understand how this method works, use the following framework:
-    /// - Everything is calculated from a given machine instruction address, usually the current program counter.
-    /// - To calculate where the user might step to (step-over, step-into, step-out), we start from the given instruction
-    ///   address/program counter, and work our way through all the rows in the sequence of instructions it is part of.
-    ///   - A sequence of instructions represents a series of monotonically increasing target machine instructions,
-    ///     and does not necessarily represent the whole of a function.
-    ///   - Similarly, the instructions belonging to a sequence are not necessarily contiguous inside the sequence of instructions,
-    ///     e.g. conditional branching inside the sequence.
-    /// - To determine valid halt points for breakpoints and stepping, we only use instructions that qualify as:
-    ///   - The beginning of a statement that is neither inside the prologue, nor inside the epilogue.
-    /// - Based on this, we will attempt to return the "most appropriate" address for the [`SteppingMode`], given the available information in the instruction sequence.
+    /// Plans the step on the halted `core`.
     ///
-    /// All data is calculated using the [`gimli::read::CompleteLineProgram`] as well as, function call data from the debug info frame section.
-    ///
-    /// NOTE about errors returned: Sometimes the target program_counter is at a location where the debug_info program row data does not contain valid statements
-    /// for halt points, and we will return a `DebugError::NoValidHaltLocation`. In this case, we recommend the consumer of this API step the core to the next instruction
-    /// and try again, with a reasonable retry limit. All other error kinds are should be treated as non recoverable errors.
-    pub(crate) fn get_halt_location(
+    /// The program counter can be at an instruction without line information, for example in an
+    /// epilogue. Then this steps one instruction and tries again, a few times.
+    fn plan_with_retries(
         &self,
         core: &mut impl CoreInterface,
         debug_info: &DebugInfo,
-        program_counter: u64,
-        return_address: Option<u64>,
-    ) -> Result<VerifiedBreakpoint, DebugError> {
-        let program_unit = debug_info.compile_unit_info(program_counter)?;
-        match self {
-            SteppingMode::BreakPoint => {
-                // Find the first_breakpoint_address
-                return VerifiedBreakpoint::for_address(debug_info, program_counter);
-            }
-            SteppingMode::OverStatement => {
-                // Find the "step over location"
-                // - The instructions in a sequence do not necessarily have contiguous addresses,
-                //   and the next instruction address may be affected by conditional branching at runtime.
-                // - Therefore, in order to find the correct "step over location", we iterate through the
-                //   instructions to find the starting address of the next halt location, ie. the address
-                //   is greater than the current program counter.
-                //    -- If there is one, it means the step over target is in the current sequence,
-                //       so we get the valid breakpoint location for this next location.
-                //    -- If there is not one, the step over target is the same as the step out target.
-                return VerifiedBreakpoint::for_address(
-                    debug_info,
-                    program_counter.saturating_add(1),
-                )
-                .or_else(|_| {
-                    // If we cannot find a valid breakpoint in the current sequence, we will step out of the current sequence.
-                    SteppingMode::OutOfStatement.get_halt_location(
-                        core,
-                        debug_info,
-                        program_counter,
-                        return_address,
-                    )
-                });
-            }
-            SteppingMode::IntoStatement => {
-                // This is a tricky case because the current RUST generated DWARF, does not store the DW_TAG_call_site information described in the DWARF 5 standard.
-                // - It is not a mandatory attribute, so not sure if we can ever expect it.
-                // To find if any functions are called from the current program counter:
-                // 1. Identify the next instruction location after the instruction corresponding to the current PC,
-                // 2. Single step the target core, until either of the following:
-                //   (a) We hit a PC that is NOT in the range between the current PC and the next instruction location.
-                //       This location, which could be any of the following:
-                //          (a.i)  A legitimate branch outside the current sequence (call to another instruction) such as
-                //                 an explicit call to a function, or something the compiler injected, like a `drop()`,
-                //          (a.ii) An interrupt handler diverted the processing.
-                //   (b) We hit a PC at the address of the identified next instruction location,
-                //       which means there was nothing to step into, so the target is now halted (correctly) at the next statement.
-                let target_pc = match VerifiedBreakpoint::for_address(
-                    debug_info,
-                    program_counter.saturating_add(1),
-                ) {
-                    Ok(identified_next_breakpoint) => identified_next_breakpoint.address,
-                    Err(DebugError::WarnAndContinue { .. }) => {
-                        // There are no next statements in this sequence, so we will use the return address as the target.
-                        if let Some(return_address) = return_address {
-                            return_address
-                        } else {
-                            return Err(DebugError::WarnAndContinue {
-                                message: "Could not determine a 'step in' target. Please use 'step over'.".to_string(),
-                            });
-                        }
-                    }
-                    Err(other_error) => {
-                        return Err(other_error);
-                    }
-                };
-
-                let (core_status, new_pc) = step_to_address(program_counter..=target_pc, core)?;
-                if (program_counter..=target_pc).contains(&new_pc) {
-                    // We have halted at an address after the current instruction (either in the same sequence,
-                    // or at the return address of the current function),
-                    // so we can conclude there were no branching calls in this instruction.
-                    tracing::debug!(
-                        "Stepping into next statement, but no branching calls found. Stepped to next available location."
-                    );
-                } else if matches!(core_status, CoreStatus::Halted(HaltReason::Breakpoint(_))) {
-                    // We have halted at a PC that is within the current statement, so there must be another breakpoint.
-                    tracing::debug!("Stepping into next statement, but encountered a breakpoint.");
-                } else {
-                    tracing::debug!("Stepping into next statement at address: {:#010x}.", new_pc);
+    ) -> Result<StepPlan, DebugError> {
+        for _ in 0..10 {
+            match self.plan_on_core(core, debug_info) {
+                Ok(plan) => return Ok(plan),
+                Err(DebugError::WarnAndContinue { message }) => {
+                    tracing::trace!("Incomplete stepping information: {message}");
+                    core.step()?;
                 }
-
-                return SteppingMode::BreakPoint.get_halt_location(core, debug_info, new_pc, None);
-            }
-            SteppingMode::OutOfStatement => {
-                if let Ok(function_dies) =
-                    program_unit.get_function_dies(debug_info, program_counter)
-                {
-                    // We want the first qualifying (PC is in range) function from the back of this list,
-                    // to access the 'innermost' functions first.
-                    if let Some(function) = function_dies.iter().next_back() {
-                        tracing::trace!(
-                            "Step Out target: Evaluating function {:?}, low_pc={:?}, high_pc={:?}",
-                            function.function_name(debug_info),
-                            function.low_pc(),
-                            function.high_pc()
-                        );
-
-                        if function
-                            .attribute(debug_info, gimli::DW_AT_noreturn)
-                            .is_some()
-                        {
-                            return Err(DebugError::Other(format!(
-                                "Function {:?} is marked as `noreturn`. Cannot step out of this function.",
-                                function
-                                    .function_name(debug_info)
-                                    .as_deref()
-                                    .unwrap_or("<unknown>")
-                            )));
-                        } else if function.range_contains(program_counter) {
-                            if function.is_inline() {
-                                // Step_out_address for inlined functions, is the first available breakpoint address after the last statement in the inline function.
-                                let (_, next_instruction_address) = run_to_address(
-                                    program_counter,
-                                    function.high_pc().unwrap(), //unwrap is OK because `range_contains` is true.
-                                    core,
-                                )?;
-                                return SteppingMode::BreakPoint.get_halt_location(
-                                    core,
-                                    debug_info,
-                                    next_instruction_address,
-                                    None,
-                                );
-                            } else if let Some(return_address) = return_address {
-                                tracing::debug!(
-                                    "Step Out target: non-inline function, stepping over return address: {:#010x}",
-                                    return_address
-                                );
-                                // Step_out_address for non-inlined functions is the first available breakpoint address after the return address.
-                                return SteppingMode::BreakPoint.get_halt_location(
-                                    core,
-                                    debug_info,
-                                    return_address,
-                                    None,
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {
-                // SteppingMode::StepInstruction is handled in the `step()` method.
-            }
-        }
-
-        Err(DebugError::WarnAndContinue {
-                message: "Could not determine valid halt locations for this request. Please consider using instruction level stepping.".to_string()
-        })
-    }
-}
-
-/// The address the current function returns to, from the unwound caller frame.
-///
-/// The return address register is used instead on Xtensa, in an exception handler (its caller
-/// frame has no source location), and when the unwind fails.
-fn return_address(
-    core: &mut impl CoreInterface,
-    debug_info: &DebugInfo,
-) -> Result<u64, DebugError> {
-    let exception_handler = exception_handler_for_core(core.core_type());
-    let instruction_set = core.instruction_set().ok();
-    let mut address: u64 = if exception_handler.return_address_recovery()
-        == ReturnAddressRecovery::UnwindInfo
-        && let registers = DebugRegisters::from_core(core)
-        && let Ok(frames) = debug_info.unwind(
-            core,
-            registers,
-            exception_handler.as_ref(),
-            instruction_set,
-            16,
-        )
-        // The first frame that is not inlined is the current function, the next one its caller.
-        && let Some(caller) = frames.iter().skip_while(|frame| frame.is_inlined).nth(1)
-        && caller.source_location.is_some()
-        && let Some(value) = caller.registers.get_return_address().and_then(|r| r.value)
-    {
-        value.try_into()?
-    } else {
-        core.read_core_reg(core.return_address().id())?.try_into()?
-    };
-    // Bit 0 of a Thumb return address selects the instruction set, it is not part of the address.
-    if instruction_set == Some(InstructionSet::Thumb2) {
-        address &= !1;
-    }
-    Ok(address)
-}
-
-/// Run the target to the desired address. If available, we will use a breakpoint, otherwise we will use single step.
-/// Returns the program counter at the end of the step, when any of the following conditions are met:
-/// - We reach the `target_address_range.end()` (inclusive)
-/// - We reach some other legitimate halt point (e.g. the user tries to step past a series of statements, but there is another breakpoint active in that "gap")
-/// - We encounter an error (e.g. the core locks up, or the USB cable is unplugged, etc.)
-/// - It turns out this step will be long-running, and we do not have to wait any longer for the request to complete.
-fn run_to_address(
-    mut program_counter: u64,
-    target_address: u64,
-    core: &mut impl CoreInterface,
-) -> Result<(CoreStatus, u64), DebugError> {
-    if target_address == program_counter {
-        // No need to step further. e.g. For inline functions we have already stepped to the best available target address..
-        return Ok((
-            core.status()?,
-            core.read_core_reg(core.program_counter().id())?
-                .try_into()?,
-        ));
-    }
-
-    let breakpoints = core.hw_breakpoints()?;
-    let bp_to_use = breakpoints.iter().position(|bp| bp.is_none()).unwrap_or(0);
-
-    if core.set_hw_breakpoint(bp_to_use, target_address).is_ok() {
-        core.run()?;
-        // It is possible that we are stepping over long running instructions.
-        let status = core.wait_for_core_halted(Duration::from_millis(1000));
-
-        // Restore the original breakpoint.
-        if let Some(Some(bp)) = breakpoints.get(bp_to_use) {
-            core.set_hw_breakpoint(bp_to_use, *bp)?;
-        } else {
-            core.clear_hw_breakpoint(bp_to_use)?;
-        }
-
-        match status {
-            Ok(()) => {
-                // We have hit the target address, so all is good.
-                // NOTE: It is conceivable that the core has halted, but we have not yet stepped to the target address. (e.g. the user tries to step out of a function, but there is another breakpoint active before the end of the function.)
-                //       This is a legitimate situation, so we clear the breakpoint at the target address, and pass control back to the user
-                Ok((
-                    core.status()?,
-                    core.read_core_reg(core.program_counter().id())?
-                        .try_into()?,
-                ))
-            }
-            Err(error) => {
-                program_counter = core.halt(Duration::from_millis(500))?.pc;
-                if matches!(
-                    error,
-                    Error::Arm(ArmError::Timeout)
-                        | Error::Riscv(RiscvError::Timeout)
-                        | Error::Xtensa(XtensaError::Timeout)
-                ) {
-                    // This is not a quick step and halt operation. Notify the user that we are not going to wait any longer, and then return the current program counter so that the debugger can show the user where the forced halt happened.
-                    tracing::error!(
-                        "The core did not halt after stepping to {:#010X}. Forced a halt at {:#010X}. Long running operations between debug steps are not currently supported.",
-                        target_address,
-                        program_counter
-                    );
-                    Ok((core.status()?, program_counter))
-                } else {
-                    // Something else is wrong.
-                    Err(DebugError::Other(format!(
-                        "Unexpected error while waiting for the core to halt after stepping to {program_counter:#010X}. Forced a halt at {target_address:#010X}. {error:?}."
-                    )))
-                }
-            }
-        }
-    } else {
-        // If we don't have breakpoints to use, we have to rely on single stepping.
-        // TODO: In theory, this could go on for a long time. Should we consider NOT allowing this kind of stepping if there are no breakpoints available?
-
-        Ok(step_to_address(target_address..=u64::MAX, core)?)
-    }
-}
-
-/// In some cases, we need to single-step the core, until ONE of the following conditions are met:
-/// - We reach the `target_address_range.end()`
-/// - We reach an address that is not in the sequential range of `target_address_range`,
-///   i.e. we stepped to some kind of branch instruction, or diversion to an interrupt handler.
-/// - We reach some other legitimate halt point (e.g. the user tries to step past a series of statements,
-///   but there is another breakpoint active in that "gap")
-/// - We encounter an error (e.g. the core locks up).
-fn step_to_address(
-    target_address_range: RangeInclusive<u64>,
-    core: &mut impl CoreInterface,
-) -> Result<(CoreStatus, u64), DebugError> {
-    while target_address_range.contains(&core.step()?.pc) {
-        // Single step the core until we get to the target_address;
-        match core.status()? {
-            CoreStatus::Halted(halt_reason) => match halt_reason {
-                HaltReason::Step | HaltReason::Request => continue,
-                HaltReason::Breakpoint(_) => {
-                    tracing::debug!(
-                        "Encountered a breakpoint before the target address ({:#010x}) was reached.",
-                        target_address_range.end()
-                    );
-                    break;
-                }
-                // This is a recoverable error kind, and can be reported to the user higher up in the call stack.
-                other_halt_reason => {
+                // Report the error. The caller shows where the core is.
+                Err(other_error) => {
                     return Err(DebugError::WarnAndContinue {
-                        message: format!(
-                            "Target halted unexpectedly before we reached the destination address of a step operation: {other_halt_reason:?}"
-                        ),
+                        message: other_error.to_string(),
                     });
                 }
-            },
+            }
+        }
+        Err(DebugError::WarnAndContinue {
+            message: "Unable to determine target address for this step request.".to_string(),
+        })
+    }
+
+    /// Unwinds the stack of the halted `core`, and plans the step from it.
+    fn plan_on_core(
+        &self,
+        core: &mut impl CoreInterface,
+        debug_info: &DebugInfo,
+    ) -> Result<StepPlan, DebugError> {
+        let (frames, instruction_set) = unwind_core(core, debug_info)?;
+        self.plan(debug_info, &frames, instruction_set)
+    }
+
+    /// Plans the step from the stack `frames` of the halted core. `frames[0]` is the current
+    /// function.
+    ///
+    /// A [`DebugError::WarnAndContinue`] means that the program counter has no line information.
+    /// The caller can step one instruction and try again.
+    pub(crate) fn plan(
+        &self,
+        debug_info: &DebugInfo,
+        frames: &[StackFrame],
+        instruction_set: Option<InstructionSet>,
+    ) -> Result<StepPlan, DebugError> {
+        let Some(frame) = frames.first() else {
+            return Err(DebugError::WarnAndContinue {
+                message: "The stack has no frame at the program counter.".to_string(),
+            });
+        };
+        let program_counter: u64 = frame.pc.try_into()?;
+        match self {
+            SteppingMode::BreakPoint => {
+                VerifiedBreakpoint::for_address(debug_info, program_counter).map(StepPlan::RunTo)
+            }
+            SteppingMode::OverStatement => {
+                LineStep::new(debug_info, frames, instruction_set, true).map(StepPlan::StepThrough)
+            }
+            SteppingMode::IntoStatement => {
+                LineStep::new(debug_info, frames, instruction_set, false).map(StepPlan::StepThrough)
+            }
+            SteppingMode::OutOfStatement => {
+                step_out_target(debug_info, frames, 0, instruction_set).map(StepPlan::RunTo)
+            }
+            SteppingMode::StepInstruction => Err(DebugError::Other(
+                "An instruction step has no statement target.".to_string(),
+            )),
+        }
+    }
+}
+
+/// The stack frames of the halted `core`, [`STEP_STACK_FRAMES`] at most, and its instruction set.
+fn unwind_core(
+    core: &mut impl CoreInterface,
+    debug_info: &DebugInfo,
+) -> Result<(Vec<StackFrame>, Option<InstructionSet>), DebugError> {
+    let exception_handler = exception_handler_for_core(core.core_type());
+    let instruction_set = core.instruction_set().ok();
+    let registers = DebugRegisters::from_core_without_fpu(core);
+    let frames = debug_info.unwind(
+        core,
+        registers,
+        exception_handler.as_ref(),
+        instruction_set,
+        STEP_STACK_FRAMES,
+    )?;
+    Ok((frames, instruction_set))
+}
+
+/// The halt location where a step out of `frames[index]` stops.
+///
+/// - An inlined function returns at the end of its address range that holds the program counter.
+/// - Another function returns to its caller. The target is the first halt location at or after
+///   the return address of the call.
+/// - An exception handler returns to the interrupted instruction, so the target is the first halt
+///   location at or after it.
+pub(crate) fn step_out_target(
+    debug_info: &DebugInfo,
+    frames: &[StackFrame],
+    index: usize,
+    instruction_set: Option<InstructionSet>,
+) -> Result<VerifiedBreakpoint, DebugError> {
+    let FrameFunction {
+        function,
+        address,
+        caller,
+    } = frame_function(debug_info, frames, index)?;
+
+    if function
+        .attribute(debug_info, gimli::DW_AT_noreturn)
+        .is_some()
+    {
+        return Err(DebugError::Other(format!(
+            "Function {:?} is marked as `noreturn`. Cannot step out of this function.",
+            function
+                .function_name(debug_info)
+                .as_deref()
+                .unwrap_or("<unknown>")
+        )));
+    }
+
+    if function.is_inline() {
+        // The first halt location after the range that holds the program counter, outside the
+        // other ranges of the function.
+        let mut address = address;
+        while let Some(range) = function
+            .ranges
+            .iter()
+            .find(|range| range.contains(&address))
+        {
+            address = VerifiedBreakpoint::for_address(debug_info, range.end)
+                .map_err(final_error)?
+                .address;
+        }
+        return VerifiedBreakpoint::for_address(debug_info, address).map_err(final_error);
+    }
+
+    let return_address = return_address(frames, caller, instruction_set)?;
+    VerifiedBreakpoint::for_address(debug_info, return_address).map_err(final_error)
+}
+
+/// The address where the function before `frames[caller]` returns to: the return address of
+/// the call, or the interrupted instruction when `frames[caller]` is an exception entry.
+fn return_address(
+    frames: &[StackFrame],
+    caller: usize,
+    instruction_set: Option<InstructionSet>,
+) -> Result<u64, DebugError> {
+    let Some(caller_frame) = frames.get(caller) else {
+        return Err(DebugError::Other(
+            "The stack has no caller frame to step out to.".to_string(),
+        ));
+    };
+    let caller_pc: u64 = caller_frame.pc.try_into()?;
+    Ok(if is_exception_entry(frames, caller) {
+        // A stacked Thumb program counter can have bit 0 set. No instruction starts one byte
+        // before an instruction on the other architectures, so clearing it is safe there.
+        caller_pc & !1
+    } else {
+        caller_pc + call_return_offset(&caller_frame.pc, instruction_set)
+    })
+}
+
+/// `error` as an error that a retry one instruction later does not fix: the stack frames give
+/// the same target.
+fn final_error(error: DebugError) -> DebugError {
+    match error {
+        DebugError::WarnAndContinue { message } => DebugError::Other(message),
+        error => error,
+    }
+}
+
+/// Whether `frames[index]` is the frame that the unwinder adds for the entry of an exception
+/// handler. It has the registers of the interrupted frame after it.
+fn is_exception_entry(frames: &[StackFrame], index: usize) -> bool {
+    !frames[index].is_inlined
+        && frames
+            .get(index + 1)
+            .is_some_and(|next| next.registers == frames[index].registers)
+}
+
+/// The index of the first frame of the caller of `frames[index]`.
+fn caller_index(frames: &[StackFrame], index: usize) -> usize {
+    frames[index..]
+        .iter()
+        .position(|frame| !frame.is_inlined)
+        .map_or(frames.len(), |position| index + position + 1)
+}
+
+/// The function of a stack frame.
+struct FrameFunction<'debug_info> {
+    function: FunctionDie<'debug_info>,
+    /// The program counter of the frame's function, and of the functions inlined into it.
+    address: u64,
+    /// The index of the first frame of the caller.
+    caller: usize,
+}
+
+/// The function of `frames[index]`.
+fn frame_function<'debug_info>(
+    debug_info: &'debug_info DebugInfo,
+    frames: &[StackFrame],
+    index: usize,
+) -> Result<FrameFunction<'debug_info>, DebugError> {
+    if is_exception_entry(frames, index) {
+        return Err(DebugError::Other(
+            "The frame is the entry of an exception handler.".to_string(),
+        ));
+    }
+    // The frames of the functions inlined into a function come before it, the innermost first.
+    let first = frames[..index]
+        .iter()
+        .rposition(|frame| !frame.is_inlined)
+        .map_or(0, |position| position + 1);
+    let caller = caller_index(frames, index);
+
+    let address: u64 = frames[first].pc.try_into()?;
+    let (_, mut functions) = debug_info.get_function_dies(address)?;
+    if functions.len() != caller - first {
+        return Err(DebugError::Other(format!(
+            "The inlined functions at {address:#010x} do not match the stack."
+        )));
+    }
+    let function = functions.swap_remove(functions.len() - 1 - (index - first));
+    Ok(FrameFunction {
+        function,
+        address,
+        caller,
+    })
+}
+
+/// The core operations that run a planned step.
+pub(crate) trait StepCore {
+    fn core_status(&mut self) -> Result<CoreStatus, Error>;
+    fn program_counter_value(&mut self) -> Result<u64, DebugError>;
+    /// Steps one instruction, and returns the new program counter.
+    fn single_step(&mut self) -> Result<u64, Error>;
+    fn resume(&mut self) -> Result<(), Error>;
+    fn wait_for_halt(&mut self, timeout: Duration) -> Result<(), Error>;
+    /// Halts the core, and returns the program counter.
+    fn force_halt(&mut self, timeout: Duration) -> Result<u64, Error>;
+    fn breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error>;
+    fn set_breakpoint(&mut self, unit: usize, address: u64) -> Result<(), Error>;
+    fn clear_breakpoint(&mut self, unit: usize) -> Result<(), Error>;
+}
+
+impl<T: CoreInterface> StepCore for T {
+    fn core_status(&mut self) -> Result<CoreStatus, Error> {
+        self.status()
+    }
+
+    fn program_counter_value(&mut self) -> Result<u64, DebugError> {
+        let value = self.read_core_reg(self.program_counter().id())?;
+        Ok(value.try_into()?)
+    }
+
+    fn single_step(&mut self) -> Result<u64, Error> {
+        Ok(self.step()?.pc)
+    }
+
+    fn resume(&mut self) -> Result<(), Error> {
+        self.run()
+    }
+
+    fn wait_for_halt(&mut self, timeout: Duration) -> Result<(), Error> {
+        self.wait_for_core_halted(timeout)
+    }
+
+    fn force_halt(&mut self, timeout: Duration) -> Result<u64, Error> {
+        Ok(self.halt(timeout)?.pc)
+    }
+
+    fn breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error> {
+        self.hw_breakpoints()
+    }
+
+    fn set_breakpoint(&mut self, unit: usize, address: u64) -> Result<(), Error> {
+        self.set_hw_breakpoint(unit, address)
+    }
+
+    fn clear_breakpoint(&mut self, unit: usize) -> Result<(), Error> {
+        self.clear_hw_breakpoint(unit)
+    }
+}
+
+/// How a step through a line goes on.
+struct LineRules<L, F> {
+    /// What the step does where it leaves the line.
+    landing: L,
+    /// Whether the core, at a return address, is in the stepped frame.
+    in_stepped_frame: F,
+}
+
+/// Single-steps the core through the address `ranges` of a source line. Where it leaves them,
+/// `landing` says how the step goes on, and `in_stepped_frame` whether a return address is hit in
+/// the stepped frame. A breakpoint on the way ends the step.
+fn step_through<C: StepCore>(
+    core: &mut C,
+    mut ranges: Vec<Range<u64>>,
+    landing: impl FnMut(&mut C) -> Result<Landing, DebugError>,
+    in_stepped_frame: impl FnMut(&mut C) -> Result<bool, DebugError>,
+) -> Result<(CoreStatus, u64), DebugError> {
+    let mut rules = LineRules {
+        landing,
+        in_stepped_frame,
+    };
+    let mut program_counter = core.program_counter_value()?;
+    for _ in 0..MAX_SINGLE_STEPS {
+        match step_to_landing(core, &mut ranges, program_counter, &mut rules)? {
+            ControlFlow::Continue(pc) => program_counter = pc,
+            ControlFlow::Break(stop) => return Ok(stop),
+        }
+    }
+    Err(DebugError::WarnAndContinue {
+        message: format!("Stopped the step after {MAX_SINGLE_STEPS} calls."),
+    })
+}
+
+/// Steps through `ranges` from `program_counter` to the next landing, and follows it. Continues
+/// with the program counter where the step goes on through the line, or breaks with the status
+/// where the step ends.
+fn step_to_landing<C: StepCore>(
+    core: &mut C,
+    ranges: &mut Vec<Range<u64>>,
+    program_counter: u64,
+    rules: &mut LineRules<
+        impl FnMut(&mut C) -> Result<Landing, DebugError>,
+        impl FnMut(&mut C) -> Result<bool, DebugError>,
+    >,
+) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
+    let program_counter = match step_in_ranges(core, ranges, program_counter)? {
+        ControlFlow::Continue(pc) => pc,
+        ControlFlow::Break(stop) => return Ok(ControlFlow::Break(stop)),
+    };
+    match (rules.landing)(core)? {
+        Landing::Stop(target) => {
+            run_to_address(program_counter, target, core).map(ControlFlow::Break)
+        }
+        Landing::ReturnTo(address) => {
+            return_to(core, program_counter, address, &mut rules.in_stepped_frame)
+        }
+        Landing::StepOn(more) => {
+            ranges.extend(more);
+            Ok(ControlFlow::Continue(program_counter))
+        }
+    }
+}
+
+/// Single-steps the core from `program_counter` while it is in `ranges`. Continues with the
+/// program counter outside them, or breaks with the status at a breakpoint.
+fn step_in_ranges(
+    core: &mut impl StepCore,
+    ranges: &[Range<u64>],
+    program_counter: u64,
+) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
+    let in_ranges = |pc: u64| ranges.iter().any(|range| range.contains(&pc));
+    if !in_ranges(program_counter) {
+        return Ok(ControlFlow::Continue(program_counter));
+    }
+    let (status, pc) = step_while(core, in_ranges)?;
+    if matches!(status, CoreStatus::Halted(HaltReason::Breakpoint(_))) {
+        return Ok(ControlFlow::Break((status, pc)));
+    }
+    Ok(ControlFlow::Continue(pc))
+}
+
+/// Runs the core from `program_counter` to the return address `address` in the stepped frame.
+/// Continues there, or breaks with the status where the core halted at another breakpoint.
+fn return_to<C: StepCore>(
+    core: &mut C,
+    program_counter: u64,
+    address: u64,
+    in_stepped_frame: &mut impl FnMut(&mut C) -> Result<bool, DebugError>,
+) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
+    let (mut status, mut pc) = run_to_address(program_counter, address, core)?;
+    for _ in 0..MAX_SINGLE_STEPS {
+        if pc != address {
+            return Ok(ControlFlow::Break((status, pc)));
+        }
+        if in_stepped_frame(core)? {
+            return Ok(ControlFlow::Continue(pc));
+        }
+        (status, pc) = run_until(core, address)?;
+    }
+    Err(DebugError::WarnAndContinue {
+        message: format!("Stopped the step after {MAX_SINGLE_STEPS} returns in other frames."),
+    })
+}
+
+/// Runs the core from `program_counter` to `target_address` with a hardware breakpoint. Without a
+/// free breakpoint unit, it single-steps to the target.
+///
+/// Returns the status and the program counter when the core reaches the target, halts at
+/// another breakpoint, or does not halt within 1 s (then the core is halted where it is).
+fn run_to_address(
+    program_counter: u64,
+    target_address: u64,
+    core: &mut impl StepCore,
+) -> Result<(CoreStatus, u64), DebugError> {
+    if target_address == program_counter {
+        return Ok((core.core_status()?, program_counter));
+    }
+    run_until(core, target_address)
+}
+
+/// Runs the core until it reaches `target_address`, like [`run_to_address`], also when it is
+/// there already.
+fn run_until(
+    core: &mut impl StepCore,
+    target_address: u64,
+) -> Result<(CoreStatus, u64), DebugError> {
+    let breakpoints = core.breakpoints()?;
+    let unit = breakpoints.iter().position(Option::is_none).unwrap_or(0);
+    if core.set_breakpoint(unit, target_address).is_err() {
+        return step_while(core, |pc| pc != target_address);
+    }
+
+    core.resume()?;
+    // It is possible that we are stepping over long running instructions.
+    let status = core.wait_for_halt(Duration::from_millis(1000));
+
+    // Restore the breakpoint that the unit held.
+    if let Some(Some(previous)) = breakpoints.get(unit) {
+        core.set_breakpoint(unit, *previous)?;
+    } else {
+        core.clear_breakpoint(unit)?;
+    }
+
+    match status {
+        // The core can halt at another breakpoint before the target. Control goes back to the
+        // user there.
+        Ok(()) => {
+            let status = core.core_status()?;
+            Ok((status, core.program_counter_value()?))
+        }
+        Err(error) => {
+            let program_counter = core.force_halt(Duration::from_millis(500))?;
+            if matches!(
+                error,
+                Error::Arm(ArmError::Timeout)
+                    | Error::Riscv(RiscvError::Timeout)
+                    | Error::Xtensa(XtensaError::Timeout)
+            ) {
+                tracing::error!(
+                    "The core did not halt after stepping to {target_address:#010X}. Forced a halt at {program_counter:#010X}. Long running operations between debug steps are not currently supported."
+                );
+                Ok((core.core_status()?, program_counter))
+            } else {
+                Err(DebugError::Other(format!(
+                    "Unexpected error while waiting for the core to halt after stepping to {target_address:#010X}. Forced a halt at {program_counter:#010X}. {error:?}."
+                )))
+            }
+        }
+    }
+}
+
+/// Single-steps the core while `keep_stepping` holds for the program counter.
+///
+/// Returns the status and the program counter at the first instruction where `keep_stepping` is
+/// false, or where the core halts at a breakpoint.
+fn step_while(
+    core: &mut impl StepCore,
+    keep_stepping: impl Fn(u64) -> bool,
+) -> Result<(CoreStatus, u64), DebugError> {
+    for _ in 0..MAX_SINGLE_STEPS {
+        let program_counter = core.single_step()?;
+        let status = core.core_status()?;
+        if !keep_stepping(program_counter) {
+            return Ok((status, program_counter));
+        }
+        match status {
+            CoreStatus::Halted(HaltReason::Step | HaltReason::Request) => {}
+            CoreStatus::Halted(HaltReason::Breakpoint(_)) => {
+                tracing::debug!(
+                    "Encountered a breakpoint at {program_counter:#010x} before the step ended."
+                );
+                return Ok((status, program_counter));
+            }
+            // This is a recoverable error kind, and can be reported to the user higher up in the call stack.
+            CoreStatus::Halted(other_halt_reason) => {
+                return Err(DebugError::WarnAndContinue {
+                    message: format!(
+                        "Target halted unexpectedly before we reached the destination address of a step operation: {other_halt_reason:?}"
+                    ),
+                });
+            }
             // This is not a recoverable error, and will result in the debug session ending (we have no predictable way of successfully continuing the session)
             other_status => {
                 return Err(DebugError::Other(format!(
@@ -487,9 +896,460 @@ fn step_to_address(
             }
         }
     }
-    Ok((
-        core.status()?,
-        core.read_core_reg(core.program_counter().id())?
-            .try_into()?,
-    ))
+    Err(DebugError::WarnAndContinue {
+        message: format!("Stopped the step after {MAX_SINGLE_STEPS} instructions."),
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod test {
+    use super::{
+        Landing, StackDepth, StepCore, StepPlan, SteppingMode, frame_function, is_exception_entry,
+        run_to_address, step_out_target, step_through, step_while,
+    };
+    use crate::{
+        ColumnType, DebugError, DebugInfo, SourceLocation, StackFrame, VerifiedBreakpoint,
+    };
+    use probe_rs::{
+        BreakpointCause, CoreStatus, Error, HaltReason, InstructionSet,
+        architecture::riscv::communication_interface::RiscvError,
+    };
+    use std::{collections::VecDeque, fmt::Write, ops::Range, path::PathBuf, time::Duration};
+
+    /// The step targets for each of `frames`, as text with one block per frame.
+    ///
+    /// - Frame 0 gets the plan of step over, step into and step out, from `step_frames`: the
+    ///   frames that a step unwinds, [`super::STEP_STACK_FRAMES`] at most.
+    /// - Every other frame gets its step out target, and the target of a step into that lands at
+    ///   the entry of the function in the frame before it. An exception entry calls no function.
+    ///   A frame that called the function before it also gets the address where a step over of
+    ///   the call goes on.
+    pub(crate) fn stepping_report(
+        debug_info: &DebugInfo,
+        step_frames: &[StackFrame],
+        frames: &[StackFrame],
+        instruction_set: Option<InstructionSet>,
+    ) -> String {
+        let mut report = String::new();
+        for (index, frame) in frames.iter().enumerate() {
+            let pc: u64 = frame.pc.try_into().unwrap();
+            let inlined = if frame.is_inlined { " (inlined)" } else { "" };
+            writeln!(
+                report,
+                "#{index} {}{inlined} @ {pc:#010x}",
+                frame.function_name
+            )
+            .unwrap();
+            if let Some(location) = &frame.source_location {
+                write_location(&mut report, "     at", location);
+            }
+
+            if index == 0 {
+                for (name, mode) in [
+                    ("over", SteppingMode::OverStatement),
+                    ("into", SteppingMode::IntoStatement),
+                    ("out ", SteppingMode::OutOfStatement),
+                ] {
+                    match mode.plan(debug_info, step_frames, instruction_set) {
+                        Ok(StepPlan::RunTo(target)) => write_target(&mut report, name, &target),
+                        Ok(StepPlan::StepThrough(line)) => {
+                            let ranges = line
+                                .ranges
+                                .iter()
+                                .map(|range| format!("{:#010x}..{:#010x}", range.start, range.end))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            writeln!(report, "  {name} steps through {ranges}").unwrap();
+                        }
+                        Err(error) => write_error(&mut report, name, &error),
+                    }
+                }
+            } else if is_exception_entry(frames, index) {
+                report.push_str("  exception entry\n");
+            } else {
+                match step_out_target(debug_info, frames, index, instruction_set) {
+                    Ok(target) => write_target(&mut report, "out ", &target),
+                    Err(error) => write_error(&mut report, "out ", &error),
+                }
+                if !is_exception_entry(frames, index - 1) {
+                    write_landing(&mut report, debug_info, frames, index - 1);
+                    if !frames[index - 1].is_inlined {
+                        write_return(&mut report, debug_info, frames, index, instruction_set);
+                    }
+                }
+            }
+            report.push('\n');
+        }
+        report
+    }
+
+    /// Writes where a step into stops when it lands at the entry of the function of
+    /// `frames[callee]`.
+    fn write_landing(
+        report: &mut String,
+        debug_info: &DebugInfo,
+        frames: &[StackFrame],
+        callee: usize,
+    ) {
+        let landing = frame_function(debug_info, frames, callee).and_then(|frame| {
+            frame
+                .function
+                .low_pc()
+                .ok_or_else(|| DebugError::Other("no address".to_string()))
+        });
+        let landing = match landing {
+            Ok(landing) => landing,
+            Err(error) => return write_error(report, "into", &error),
+        };
+        match VerifiedBreakpoint::for_address(debug_info, landing) {
+            Ok(target) => write_target(report, "into", &target),
+            Err(error) => write_error(report, "into", &error),
+        }
+    }
+
+    /// Writes how a step over the line of `frames[index]` goes on in the function that the line
+    /// called, the frame before it.
+    fn write_return(
+        report: &mut String,
+        debug_info: &DebugInfo,
+        frames: &[StackFrame],
+        index: usize,
+        instruction_set: Option<InstructionSet>,
+    ) {
+        let callee = frames[..index - 1]
+            .iter()
+            .rposition(|frame| !frame.is_inlined)
+            .map_or(0, |position| position + 1);
+        let landing = SteppingMode::OverStatement
+            .plan(debug_info, &frames[index..], instruction_set)
+            .and_then(|plan| match plan {
+                StepPlan::StepThrough(line) => {
+                    line.landing(debug_info, &frames[callee..], instruction_set)
+                }
+                StepPlan::RunTo(_) => unreachable!("a step over steps through the line"),
+            });
+        match landing {
+            Ok(Landing::ReturnTo(address)) => {
+                writeln!(report, "  over returns to {address:#010x}").unwrap()
+            }
+            Ok(other) => writeln!(report, "  over {other:?}").unwrap(),
+            Err(error) => write_error(report, "over", &error),
+        }
+    }
+
+    fn write_target(report: &mut String, name: &str, target: &VerifiedBreakpoint) {
+        write_location(
+            report,
+            &format!("  {name} {:#010x}", target.address),
+            &target.source_location,
+        );
+    }
+
+    fn write_error(report: &mut String, name: &str, error: &DebugError) {
+        writeln!(report, "  {name} error: {error}").unwrap();
+    }
+
+    /// Writes `prefix`, the short path and position of `location`, and the source line under it
+    /// when the file is in this repository.
+    fn write_location(report: &mut String, prefix: &str, location: &SourceLocation) {
+        let path = location.path.to_string_lossy().replace('\\', "/");
+        write!(report, "{prefix} {}", short_path(&path)).unwrap();
+        if let Some(line) = location.line {
+            write!(report, ":{line}").unwrap();
+        }
+        if let Some(ColumnType::Column(column)) = location.column {
+            write!(report, ":{column}").unwrap();
+        }
+        report.push('\n');
+
+        if let Some(line) = location.line
+            && let Some(text) = repository_source_line(&path, line)
+        {
+            writeln!(report, "{:>12} | {}", line, text.trim_end()).unwrap();
+        }
+    }
+
+    /// `path` without the parts that depend on the machine that built the firmware.
+    fn short_path(path: &str) -> &str {
+        if let Some((_, rest)) = path.split_once("/debug-unwind-tests/") {
+            rest
+        } else if let Some((_, rest)) = path
+            .split_once("/rustc/")
+            .or_else(|| path.split_once("/rustlib/src/rust/"))
+            && let Some((_, rest)) = rest.split_once("library/")
+        {
+            rest
+        } else if let Some((_, rest)) = path.split_once("/index.crates.io-")
+            && let Some((_, rest)) = rest.split_once('/')
+        {
+            rest
+        } else {
+            path
+        }
+    }
+
+    /// The text of `line` in `path`, when `path` is a file in the `tests` folder of this crate.
+    fn repository_source_line(path: &str, line: u64) -> Option<String> {
+        let (_, relative) = path.split_once("/probe-rs-debug/tests/")?;
+        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join(relative);
+        let source = std::fs::read_to_string(file).ok()?;
+        let index = usize::try_from(line).ok()?.checked_sub(1)?;
+        source.lines().nth(index).map(str::to_string)
+    }
+
+    /// A core that runs a fixed sequence of program counters.
+    struct MockCore {
+        pc: u64,
+        /// The program counters that the core goes through. The core stays at the last one.
+        trace: VecDeque<u64>,
+        status: CoreStatus,
+        /// The hardware breakpoint units.
+        breakpoints: Vec<Option<u64>>,
+        /// A single step to this address halts at a breakpoint.
+        step_breakpoint: Option<u64>,
+    }
+
+    impl MockCore {
+        fn new(pc: u64, trace: &[u64], breakpoints: &[Option<u64>]) -> Self {
+            Self {
+                pc,
+                trace: trace.iter().copied().collect(),
+                status: CoreStatus::Halted(HaltReason::Request),
+                breakpoints: breakpoints.to_vec(),
+                step_breakpoint: None,
+            }
+        }
+    }
+
+    impl StepCore for MockCore {
+        fn core_status(&mut self) -> Result<CoreStatus, Error> {
+            Ok(self.status)
+        }
+
+        fn program_counter_value(&mut self) -> Result<u64, DebugError> {
+            Ok(self.pc)
+        }
+
+        fn single_step(&mut self) -> Result<u64, Error> {
+            self.pc = self.trace.pop_front().unwrap_or(self.pc);
+            self.status = if self.step_breakpoint == Some(self.pc) {
+                CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware))
+            } else {
+                CoreStatus::Halted(HaltReason::Step)
+            };
+            Ok(self.pc)
+        }
+
+        fn resume(&mut self) -> Result<(), Error> {
+            self.status = CoreStatus::Running;
+            while let Some(pc) = self.trace.pop_front() {
+                self.pc = pc;
+                if self.breakpoints.contains(&Some(pc)) {
+                    self.status =
+                        CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware));
+                    break;
+                }
+            }
+            Ok(())
+        }
+
+        fn wait_for_halt(&mut self, _timeout: Duration) -> Result<(), Error> {
+            match self.status {
+                CoreStatus::Halted(_) => Ok(()),
+                _ => Err(Error::Riscv(RiscvError::Timeout)),
+            }
+        }
+
+        fn force_halt(&mut self, _timeout: Duration) -> Result<u64, Error> {
+            self.status = CoreStatus::Halted(HaltReason::Request);
+            Ok(self.pc)
+        }
+
+        fn breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error> {
+            Ok(self.breakpoints.clone())
+        }
+
+        fn set_breakpoint(&mut self, unit: usize, address: u64) -> Result<(), Error> {
+            let unit = self
+                .breakpoints
+                .get_mut(unit)
+                .ok_or_else(|| Error::Other("no breakpoint unit".to_string()))?;
+            *unit = Some(address);
+            Ok(())
+        }
+
+        fn clear_breakpoint(&mut self, unit: usize) -> Result<(), Error> {
+            self.breakpoints[unit] = None;
+            Ok(())
+        }
+    }
+
+    /// Returns the landings in order.
+    fn landings(landings: &[Landing]) -> impl FnMut(&mut MockCore) -> Result<Landing, DebugError> {
+        let mut landings = landings.iter().cloned().collect::<VecDeque<_>>();
+        move |_| Ok(landings.pop_front().unwrap())
+    }
+
+    #[test]
+    fn step_through_returns_from_a_call_and_steps_on() {
+        let mut core = MockCore::new(0x14, &[0x18, 0x100, 0x104, 0x1c, 0x40], &[None]);
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::ReturnTo(0x1c), Landing::Stop(0x40)]),
+            |_| Ok(true),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x40);
+    }
+
+    #[test]
+    fn step_through_ends_at_a_breakpoint_in_a_call() {
+        let mut core = MockCore::new(
+            0x14,
+            &[0x18, 0x100, 0x104, 0x1c, 0x40],
+            &[Some(0x104), None],
+        );
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::ReturnTo(0x1c)]),
+            |_| Ok(true),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x104);
+    }
+
+    #[test]
+    fn step_through_steps_on_through_inlined_code() {
+        let mut core = MockCore::new(0x14, &[0x18, 0x30, 0x34, 0x1c, 0x40], &[None]);
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::StepOn(vec![INLINED]), Landing::Stop(0x40)]),
+            |_| Ok(true),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x40);
+    }
+
+    #[test]
+    fn step_through_resumes_at_a_return_address_in_another_frame() {
+        // A recursive call returns to 0x1c in a deeper frame first.
+        let mut core = MockCore::new(0x14, &[0x18, 0x100, 0x1c, 0x108, 0x1c, 0x1e, 0x40], &[None]);
+        let mut in_stepped_frame = [false, true].into_iter();
+        let mut first_landing = true;
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            |core| {
+                if std::mem::take(&mut first_landing) {
+                    Ok(Landing::ReturnTo(0x1c))
+                } else {
+                    Ok(Landing::Stop(core.pc))
+                }
+            },
+            |_| Ok(in_stepped_frame.next().unwrap()),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x40);
+    }
+
+    #[test]
+    fn stack_depth_finds_callees() {
+        let depth = |canonical_frame_address, stack_pointer| StackDepth {
+            canonical_frame_address,
+            stack_pointer: Some(stack_pointer),
+        };
+        let start = depth(Some(0x1000), 0x0f00);
+
+        assert!(start.in_callee(depth(Some(0x0f00), 0x0e00), true));
+        assert!(start.in_callee(depth(Some(0x1000), 0x0f00), false));
+        assert!(!start.in_callee(depth(Some(0x1000), 0x0f00), true));
+        assert!(!start.in_callee(depth(Some(0x1100), 0x1000), false));
+        // Without CFI on one side, the stack pointers decide.
+        assert!(start.in_callee(depth(None, 0x0e00), true));
+        assert!(!start.in_callee(depth(None, 0x0f00), true));
+    }
+
+    /// The address range of the stepped line, and of code inlined into it.
+    const LINE: Range<u64> = 0x10..0x20;
+    const INLINED: Range<u64> = 0x30..0x38;
+
+    fn in_line(pc: u64) -> bool {
+        LINE.contains(&pc)
+    }
+
+    #[test]
+    fn step_while_stops_at_a_breakpoint_in_the_line() {
+        let mut core = MockCore::new(0x14, &[0x18, 0x1c, 0x40], &[None]);
+        core.step_breakpoint = Some(0x1c);
+
+        let (status, pc) = step_while(&mut core, in_line).unwrap();
+
+        assert_eq!(pc, 0x1c);
+        assert!(matches!(
+            status,
+            CoreStatus::Halted(HaltReason::Breakpoint(_))
+        ));
+    }
+
+    #[test]
+    fn step_while_ends_a_line_that_loops_on_itself() {
+        let mut core = MockCore::new(0x14, &[0x18], &[None]);
+
+        let result = step_while(&mut core, in_line);
+
+        assert!(matches!(result, Err(DebugError::WarnAndContinue { .. })));
+    }
+
+    #[test]
+    fn run_to_address_clears_the_unit_that_it_used() {
+        let mut core = MockCore::new(0x14, &[0x18, 0x40, 0x44], &[Some(0x100), None]);
+
+        let (_, pc) = run_to_address(0x14, 0x40, &mut core).unwrap();
+
+        assert_eq!(pc, 0x40);
+        assert_eq!(core.breakpoints, [Some(0x100), None]);
+    }
+
+    #[test]
+    fn run_to_address_restores_the_breakpoint_that_it_replaced() {
+        let mut core = MockCore::new(0x14, &[0x18, 0x40, 0x44], &[Some(0x100)]);
+
+        let (_, pc) = run_to_address(0x14, 0x40, &mut core).unwrap();
+
+        assert_eq!(pc, 0x40);
+        assert_eq!(core.breakpoints, [Some(0x100)]);
+    }
+
+    #[test]
+    fn run_to_address_without_breakpoint_units_steps_to_the_target() {
+        let mut core = MockCore::new(0x14, &[0x08, 0x30, 0x40, 0x44], &[]);
+
+        let (_, pc) = run_to_address(0x14, 0x40, &mut core).unwrap();
+
+        assert_eq!(pc, 0x40);
+    }
+
+    #[test]
+    fn run_to_address_halts_a_core_that_does_not_reach_the_target() {
+        let mut core = MockCore::new(0x14, &[0x18, 0x1c], &[None]);
+
+        let (status, pc) = run_to_address(0x14, 0x40, &mut core).unwrap();
+
+        assert_eq!(pc, 0x1c);
+        assert_eq!(status, CoreStatus::Halted(HaltReason::Request));
+        assert_eq!(core.breakpoints, [None]);
+    }
 }
