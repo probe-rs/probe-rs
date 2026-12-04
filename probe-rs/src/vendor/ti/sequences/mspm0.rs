@@ -23,7 +23,9 @@ use std::time::{Duration, Instant};
 
 use crate::MemoryMappedRegister;
 use crate::architecture::arm::ap::{AddressIncrement, ApRegister, CSW, DRW, DataSize, IDR, TAR};
-use crate::architecture::arm::core::armv6m::Dhcsr;
+use crate::architecture::arm::core::armv6m::{Demcr, Dhcsr};
+use crate::architecture::arm::core::cortex_m;
+use crate::architecture::arm::core::registers::cortex_m::PC;
 use crate::architecture::arm::dp::DpAddress;
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{
@@ -63,8 +65,6 @@ const SPREC: u64 = 0xF0;
 
 /// `DPREC0.FORCEACTIVE` — force the device out of a low-power state.
 const DPREC0_FORCEACTIVE: u32 = 1 << 3;
-/// `DPREC0.RST CTL` (bits 16:14) set to `100b`, selecting halt-on-reset.
-const DPREC0_HALT_ON_RESET: u32 = 0b100 << 14;
 /// `DPREC0.DEBUGPOWER`.
 ///
 /// Documented as Reserved in SLAAEO5 table 3-3, but set by both of TI's toolchain patches.
@@ -78,9 +78,12 @@ const DPREC0_INHIBITSLEEP: u32 = 1 << 20;
 /// them is set, so we do the same.
 const DPREC0_STICKY: u32 = 0x00E0_0000;
 
-/// The steady-state value TI's patches write to `DPREC0`.
-const DPREC0_DEBUG_ENABLE: u32 =
-    DPREC0_FORCEACTIVE | DPREC0_HALT_ON_RESET | DPREC0_DEBUGPOWER | DPREC0_INHIBITSLEEP;
+/// The steady-state value written to `DPREC0`.
+///
+/// TI's patches also set `RST CTL` (bits 16:14) to `100b`, halt on reset, which stops the core at
+/// every reset while the debugger is attached, the application's own included (SLAAEO5 section
+/// 3.2.2). `RST CTL` stays `000b` here: a reset catch comes from `DEMCR` instead.
+const DPREC0_DEBUG_ENABLE: u32 = DPREC0_FORCEACTIVE | DPREC0_DEBUGPOWER | DPREC0_INHIBITSLEEP;
 
 /// `SPREC.SYS RST`.
 const SPREC_SYS_RST: u32 = 1 << 0;
@@ -129,6 +132,22 @@ const DSSM_ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 const BOOT_OPEN_TIMEOUT: Duration = Duration::from_millis(100);
 /// How long the AHB-AP has to open after a factory reset.
 const FACTORY_RESET_OPEN_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// MAIN's reset vector, the second word of its vector table.
+const MAIN_RESET_VECTOR: u64 = 0x4;
+/// How long the core has to stop at the first instruction once a reset is over.
+const RESET_HALT_TIMEOUT: Duration = Duration::from_millis(10);
+/// `SYSCTL.RESETLEVEL`, the reset a `RESETCMD` issues. The same address on every MSPM0 family in
+/// TI's SDK.
+const SYSCTL_RESETLEVEL: u64 = 0x400B_0300;
+/// `SYSCTL.RESETCMD`.
+const SYSCTL_RESETCMD: u64 = 0x400B_0304;
+/// A SYSRST that leaves the bootstrap loader and starts the application, how TI's own bootstrap
+/// loader starts it. TI's SDK calls it `BOOTLOADEREXIT`; the TRM's table 2-8 lists levels 0 to 3
+/// only.
+const RESETLEVEL_BOOTLOADER_EXIT: u32 = 4;
+/// `RESETCMD.KEY` and `RESETCMD.GO`.
+const RESETCMD_GO: u32 = 0xE400_0001;
 
 /// How the AHB-AP answers a read of its IDR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -439,6 +458,36 @@ impl MSPM0 {
         Ok(())
     }
 
+    /// Whether the core has stopped at the reset catch.
+    fn stopped_at_reset(interface: &mut dyn ArmMemoryInterface) -> Result<bool, ArmError> {
+        let start = Instant::now();
+        while !Dhcsr(interface.read_word_32(Dhcsr::get_mmio_address())?).s_halt() {
+            if start.elapsed() > RESET_HALT_TIMEOUT {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a SYSRST left the core in the boot ROM rather than at MAIN's reset vector.
+    ///
+    /// A boot that finds MAIN's stack pointer and reset vector unprogrammed starts the bootstrap
+    /// loader (datasheet SLASEX0 section 8.27), and the resets after it go back to the boot ROM,
+    /// even once an image has been programmed. With the reset catch set, the core's PC shows where
+    /// the reset went. A core that did not stop is left alone.
+    fn boot_rom_kept_core(&self, interface: &mut dyn ArmMemoryInterface) -> Result<bool, ArmError> {
+        if !Self::stopped_at_reset(interface)? {
+            return Ok(false);
+        }
+
+        let reset_vector = interface.read_word_32(MAIN_RESET_VECTOR)?;
+        if reset_vector == 0xFFFF_FFFF {
+            return Ok(false);
+        }
+        let pc = cortex_m::read_core_reg(interface, PC.id())?;
+        Ok(pc != reset_vector & !1)
+    }
+
     /// Pulse nRESET for a BOOTRST, which runs the boot code. This also releases a reset that an
     /// attach under reset holds.
     fn boot_reset(interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
@@ -612,9 +661,17 @@ impl ArmDebugSequence for MSPM0 {
     fn reset_system(
         &self,
         interface: &mut dyn ArmMemoryInterface,
-        _core_type: CoreType,
-        _debug_base: Option<u64>,
+        core_type: CoreType,
+        debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        // Where the reset goes only shows once the core stops at its first instruction. A caller
+        // that wants the core halted has set the catch already.
+        let caller_catches =
+            Demcr(interface.read_word_32(Demcr::get_mmio_address())?).vc_corereset();
+        if !caller_catches {
+            self.reset_catch_set(interface, core_type, debug_base)?;
+        }
+
         // SLAAE05 generally suggests one of two methods to perform a SYSRST:
         // 1. Write SYSCTL.RESETLEVEL and SYSCTL.RESETCMD.
         // 2. Write to SPREC.RST_CTL.
@@ -627,14 +684,38 @@ impl ArmDebugSequence for MSPM0 {
             .get_arm_debug_interface()
             .expect("MSPM0 is always ARM");
 
-        // Do not write to DPREC0.RST_CTL because ResetCatchSet will set the catch address.
-
         // Write SPREC.SYS_RST to do a SYSRST.
         self.write_sprec(dap_interface, SPREC_SYS_RST)?;
 
         // SYSRST resets both the peripherals and CPU.
         // Need to wait for the CPU to reset.
-        cortex_m_wait_for_reset(interface)
+        cortex_m_wait_for_reset(interface)?;
+
+        // Leaving the bootstrap loader starts the image without the BOOTRST that would shut a
+        // device unlocked with its password again.
+        if self.boot_rom_kept_core(interface)? {
+            tracing::debug!(
+                "{}: the reset went to the boot ROM, not to MAIN's reset vector; leaving the \
+                 bootstrap loader",
+                self.name
+            );
+            interface.write_word_32(SYSCTL_RESETLEVEL, RESETLEVEL_BOOTLOADER_EXIT)?;
+            // The device resets before the write completes, so the access fails.
+            let _ = interface.write_word_32(SYSCTL_RESETCMD, RESETCMD_GO);
+            cortex_m_wait_for_reset(interface)?;
+        }
+
+        if !caller_catches {
+            self.reset_catch_clear(interface, core_type, debug_base)?;
+            if Self::stopped_at_reset(interface)? {
+                let mut run = Dhcsr(0);
+                run.set_c_debugen(true);
+                run.enable_write();
+                interface.write_word_32(Dhcsr::get_mmio_address(), run.into())?;
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -643,12 +724,12 @@ mod tests {
     use super::*;
     use crate::architecture::arm::dp::{Ctrl, DPIDR, DpRegister, DpRegisterAddress};
 
-    /// The values TI's Keil packs and IAR macros write, pinned so a change to the bit definitions
-    /// above cannot silently alter what goes on the wire.
+    /// TI's Keil packs and IAR macros write 0x0019_0008 and 0x00F9_0008, which add halt on reset;
+    /// pinned so a change to the bit definitions above cannot silently alter what goes on the wire.
     #[test]
-    fn dprec0_values_match_ti_patches() {
-        assert_eq!(DPREC0_DEBUG_ENABLE, 0x0019_0008);
-        assert_eq!(DPREC0_DEBUG_ENABLE | DPREC0_STICKY, 0x00F9_0008);
+    fn dprec0_values_match_ti_patches_without_halt_on_reset() {
+        assert_eq!(DPREC0_DEBUG_ENABLE, 0x0018_0008);
+        assert_eq!(DPREC0_DEBUG_ENABLE | DPREC0_STICKY, 0x00F8_0008);
         assert_eq!(DPREC0_FORCEACTIVE, 0x0000_0008);
     }
 
@@ -706,8 +787,21 @@ mod tests {
     /// be while the bus is slow. When nRESET is pulsed with a command staged in the mailbox, its
     /// boot ROM answers it, refusing it if `rom_refuses`, and a factory reset it serves opens the
     /// AHB-AP if `factory_reset_opens`.
+    ///
+    /// Through its memory interface, a SYSRST sends the core to the boot ROM if `blank_boot`, and
+    /// otherwise to MAIN's reset vector, `reset_vector`; the core stops there if `DEMCR` sets the
+    /// reset catch, unless `ignores_catch`. Leaving the bootstrap loader clears `blank_boot` unless
+    /// MAIN is still blank.
     #[derive(Default)]
     struct SleepingMspm0 {
+        blank_boot: bool,
+        reset_vector: u32,
+        demcr: u32,
+        ignores_catch: bool,
+        pc: u32,
+        dcrsr: u32,
+        reset_level: u32,
+        bootloader_exits: usize,
         ap_returns: bool,
         locked_up: bool,
         wire_error: bool,
@@ -728,7 +822,51 @@ mod tests {
         booting: usize,
     }
 
+    /// Where a SYSRST that went to the boot ROM leaves the core.
+    const BOOT_ROM_ENTRY: u32 = 0x0100_0004;
+
     impl SleepingMspm0 {
+        fn system_reset(&mut self) {
+            self.pc = if self.blank_boot {
+                BOOT_ROM_ENTRY
+            } else {
+                self.reset_vector & !1
+            };
+            self.halted = self.demcr & 1 != 0 && !self.ignores_catch;
+        }
+
+        fn read_memory(&mut self, address: u64) -> u32 {
+            const C_DEBUGEN: u32 = 1 << 0;
+            const S_REGRDY: u32 = 1 << 16;
+            const S_HALT: u32 = 1 << 17;
+            match address {
+                MAIN_RESET_VECTOR => self.reset_vector,
+                0xE000_EDF0 => C_DEBUGEN | S_REGRDY | if self.halted { S_HALT } else { 0 },
+                0xE000_EDFC => self.demcr,
+                0xE000_EDF8 if self.dcrsr & 0x7F == 15 => self.pc,
+                _ => 0,
+            }
+        }
+
+        fn write_memory(&mut self, address: u64, value: u32) -> Result<(), ArmError> {
+            match address {
+                0xE000_EDF0 if value >> 16 == 0xA05F => self.halted = Dhcsr(value).c_halt(),
+                0xE000_EDF4 => self.dcrsr = value,
+                0xE000_EDFC => self.demcr = value,
+                SYSCTL_RESETLEVEL => self.reset_level = value,
+                SYSCTL_RESETCMD if value == RESETCMD_GO => {
+                    if self.reset_level == RESETLEVEL_BOOTLOADER_EXIT {
+                        self.bootloader_exits += 1;
+                        self.blank_boot = self.reset_vector == 0xFFFF_FFFF;
+                    }
+                    self.system_reset();
+                    return Err(ArmError::Dap(DapError::FaultResponse));
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+
         fn ahb_ap_idr(&mut self) -> Result<u32, ArmError> {
             if self.reset_low {
                 return Ok(0);
@@ -816,7 +954,12 @@ mod tests {
         ) -> Result<(), ArmError> {
             match (ap.ap_v1()?, addr) {
                 (4, DPREC0) => self.dprec0 = value,
-                (4, SPREC) => self.sprec_writes.push(value),
+                (4, SPREC) => {
+                    self.sprec_writes.push(value);
+                    if value & SPREC_SYS_RST != 0 {
+                        self.system_reset();
+                    }
+                }
                 (2, _) => self.sec_ap_writes.push((addr, value)),
                 (0, CSW::ADDRESS) => self.csw = value,
                 (0, TAR::ADDRESS) => self.tar = value,
@@ -947,6 +1090,117 @@ mod tests {
             _access_port_address: &FullyQualifiedApAddress,
         ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
             unimplemented!()
+        }
+    }
+
+    impl crate::MemoryInterface<ArmError> for SleepingMspm0 {
+        fn supports_native_64bit_access(&mut self) -> bool {
+            false
+        }
+
+        fn read_64(&mut self, _address: u64, _data: &mut [u64]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn read_32(&mut self, address: u64, data: &mut [u32]) -> Result<(), ArmError> {
+            for (word, address) in data.iter_mut().zip((address..).step_by(4)) {
+                *word = self.read_memory(address);
+            }
+            Ok(())
+        }
+
+        fn read_16(&mut self, _address: u64, _data: &mut [u16]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn read_8(&mut self, _address: u64, _data: &mut [u8]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn write_64(&mut self, _address: u64, _data: &[u64]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn write_32(&mut self, address: u64, data: &[u32]) -> Result<(), ArmError> {
+            for (&word, address) in data.iter().zip((address..).step_by(4)) {
+                self.write_memory(address, word)?;
+            }
+            Ok(())
+        }
+
+        fn write_16(&mut self, _address: u64, _data: &[u16]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn write_8(&mut self, _address: u64, _data: &[u8]) -> Result<(), ArmError> {
+            unimplemented!()
+        }
+
+        fn supports_8bit_transfers(&self) -> Result<bool, ArmError> {
+            Ok(true)
+        }
+
+        fn flush(&mut self) -> Result<(), ArmError> {
+            Ok(())
+        }
+    }
+
+    impl ArmMemoryInterface for SleepingMspm0 {
+        fn fully_qualified_address(&self) -> FullyQualifiedApAddress {
+            ApSel::Ahb.into()
+        }
+
+        fn base_address(&mut self) -> Result<u64, ArmError> {
+            unimplemented!()
+        }
+
+        fn get_arm_debug_interface(
+            &mut self,
+        ) -> Result<&mut dyn ArmDebugInterface, crate::probe::DebugProbeError> {
+            Ok(self)
+        }
+
+        fn generic_status(&mut self) -> Result<CSW, ArmError> {
+            unimplemented!()
+        }
+    }
+
+    #[test]
+    fn reset_runs_or_stops_the_image_after_a_blank_boot() {
+        // (last boot saw MAIN blank, MAIN's reset vector, caller sets the catch, core ignores it)
+        //     -> (bootloader exits, PC after the reset, core left stopped)
+        for (blank_boot, reset_vector, caller_catches, ignores_catch, exits, pc, stopped) in [
+            (true, 0x10d, true, false, 1, 0x10c, true),
+            (true, 0x10d, false, false, 1, 0x10c, false),
+            (false, 0x10d, true, false, 0, 0x10c, true),
+            (true, 0xFFFF_FFFF, false, false, 0, BOOT_ROM_ENTRY, false),
+            (true, 0x10d, false, true, 0, BOOT_ROM_ENTRY, false),
+        ] {
+            let sequence = MSPM0::create("MSPM0L1306".to_string());
+            let mut part = SleepingMspm0 {
+                blank_boot,
+                reset_vector,
+                demcr: if caller_catches { 1 } else { 0 },
+                ignores_catch,
+                ..SleepingMspm0::default()
+            };
+
+            sequence
+                .reset_system(&mut part, CoreType::Armv6m, None)
+                .expect("reset_system should succeed");
+
+            let case = format!(
+                "blank boot {blank_boot}, reset vector {reset_vector:#x}, caller catches \
+                 {caller_catches}, ignores catch {ignores_catch}"
+            );
+            assert_eq!(part.bootloader_exits, exits, "{case}: bootloader exits");
+            assert_eq!(part.pc, pc, "{case}: PC after the reset");
+            assert_eq!(part.halted, stopped, "{case}: core left stopped");
+            assert_eq!(
+                part.demcr & 1 != 0,
+                caller_catches,
+                "{case}: catch left set"
+            );
         }
     }
 
