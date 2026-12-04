@@ -519,6 +519,13 @@ pub(super) fn loses_pipelined_replies(product: &str) -> bool {
     product == "IFMCU CMSIS-DAP" || product == MICROBIT || product.starts_with(XDS110)
 }
 
+/// Whether the USB product string is the one of the CherryDAP firmware.
+///
+/// The firmware has no USB IDs of its own: the HSLink Pro enumerates as 0d28:0204, like DAPLink.
+pub(super) fn is_cherrydap(product: &str) -> bool {
+    product == "CherryUSB CMSIS-DAP"
+}
+
 #[cfg(test)]
 mod tests {
     use super::{firmware_update_helps, loses_pipelined_replies};
