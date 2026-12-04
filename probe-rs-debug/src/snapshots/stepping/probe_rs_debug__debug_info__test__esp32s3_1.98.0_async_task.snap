@@ -1,0 +1,102 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 halt<13> (inlined) @ 0x42014001
+     at firmware/esp-common/common.rs:26:13
+          26 |             asm!("break 1, 15")
+  over error: Function "halt<13>" is marked as `noreturn`. Cannot step out of this function.
+  into steps through 0x42014001..0x42014007
+  out  error: Function "halt<13>" is marked as `noreturn`. Cannot step out of this function.
+
+#1 async async_level_b @ 0x42013ff2
+     at firmware/esp-hal-1.2/tests/cases.rs:68:5
+          68 |     halt::<13>()
+  out  0x42013f60 firmware/esp-hal-1.2/tests/cases.rs:62:2
+          62 | }
+  into 0x42013ff2 firmware/esp-common/common.rs:18:5
+          18 |     loop {
+
+#2 async async_level_a @ 0x42013f2c
+     at firmware/esp-hal-1.2/tests/cases.rs:61:30
+          61 |     async_level_b(count + 1).await;
+  out  0x420148f8 firmware/esp-hal-1.2/tests/cases.rs:112:6
+         112 |     }
+  into 0x42013f79 firmware/esp-hal-1.2/tests/cases.rs:65:36
+          65 | async fn async_level_b(count: u32) {
+
+#3 async async_task @ 0x420148c5
+     at firmware/esp-hal-1.2/tests/cases.rs:111:33
+         111 |         super::async_level_a(1).await;
+  out  error: Could not identify a valid breakpoint for address: 0x420149a8. Please consider using instruction level stepping.
+  into 0x42013e27 firmware/esp-hal-1.2/tests/cases.rs:59:36
+          59 | async fn async_level_a(count: u32) {
+
+#4 async async_task_invoker_task @ 0x420149a5
+     at firmware/esp-hal-1.2/tests/cases.rs:72:1
+          72 | #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
+  out  0x42012efa embassy-executor-0.10.0/src/raw/mod.rs:278:9
+  into 0x420147cb firmware/esp-hal-1.2/tests/cases.rs:106:51
+         106 |     async fn async_task(peripherals: Peripherals) {
+
+#5 TaskStorage<async async_task_invoker_task>::poll @ 0x42012ef1
+     at embassy-executor-0.10.0/src/raw/mod.rs:253:22
+  out  0x42016df6 cordyceps-0.3.5/src/stack.rs:325:20
+  into 0x4201495b firmware/esp-hal-1.2/tests/cases.rs:72:1
+          72 | #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
+
+#6 SyncExecutor::poll::{closure#0} (inlined) @ 0x42016df1
+     at embassy-executor-0.10.0/src/raw/mod.rs:479:13
+  out  0x42016df6 cordyceps-0.3.5/src/stack.rs:325:20
+  into 0x42012eb1 embassy-executor-0.10.0/src/raw/mod.rs:248:24
+
+#7 RunQueue::dequeue_all<{impl#9}::poll::{closure_env#0}> (inlined) @ 0x42016dec
+     at embassy-executor-0.10.0/src/raw/run_queue.rs:91:13
+  out  0x42016df9 embassy-executor-0.10.0/src/raw/mod.rs:581:6
+  into 0x42016dec embassy-executor-0.10.0/src/raw/util.rs:55:9
+
+#8 SyncExecutor::poll (inlined) @ 0x42016d9c
+     at embassy-executor-0.10.0/src/raw/mod.rs:472:24
+  out  0x42016df9 embassy-executor-0.10.0/src/raw/mod.rs:581:6
+  into 0x42016d9c core/src/sync/atomic.rs:3909:23
+
+#9 Executor::poll @ 0x42016d9c
+     at embassy-executor-0.10.0/src/raw/mod.rs:580:20
+  out  0x42013d0b esp-rtos-0.4.0/src/embassy/mod.rs:295:19
+  into 0x42016d9c core/src/sync/atomic.rs:3909:23
+
+#10 Executor::run_inner<__async_task_entrypoint::{closure_env#0}, NoHooks> @ 0x42013d06
+     at esp-rtos-0.4.0/src/embassy/mod.rs:293:31
+  out  error: Function "Executor::run_inner<__async_task_entrypoint::{closure_env#0}, NoHooks>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42016d9c core/src/sync/atomic.rs:3909:23
+
+#11 Executor::run<__async_task_entrypoint::{closure_env#0}> @ 0x42013c6d
+     at esp-rtos-0.4.0/src/embassy/mod.rs:234:14
+  out  error: Function "Executor::run<__async_task_entrypoint::{closure_env#0}>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42013c84 esp-rtos-0.4.0/src/embassy/mod.rs:275:47
+
+#12 __async_task_entrypoint @ 0x42014227
+     at firmware/esp-hal-1.2/tests/cases.rs:72:1
+          72 | #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
+  out  error: Function "__async_task_entrypoint" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42013c5b esp-rtos-0.4.0/src/embassy/mod.rs:225:21
+
+#13 __embedded_test_start @ 0x420169b3
+     at embedded-test-0.7.3/src/export.rs:88:13
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4201420c firmware/esp-hal-1.2/tests/cases.rs:72:35
+          72 | #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
+
+#14 ensure_linker_file_was_added_to_rustflags @ 0x42016742
+     at embedded-test-0.7.3/src/export.rs:54:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42016854 embedded-test-0.7.3/src/semihosting.rs:14:14
+
+#15 __embedded_test_entry @ 0x42016a42
+     at embedded-test-0.7.3/src/export.rs:43:5
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4201673c embedded-test-0.7.3/src/export.rs:54:14
+
+#16 Reset @ 0x4037ac3e
+  out  error: No function DIE's at address 0x4037ac3e.
+  into 0x42016a3c embedded-test-0.7.3/src/export.rs:43:5

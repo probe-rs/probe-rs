@@ -1,0 +1,116 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 syscall_readonly (inlined) @ 0x4200f484
+     at semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:47:9
+  over 0x4200f492 semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:123:9
+  into steps through 0x4200f46a..0x4200f48c
+  out  0x4200f492 semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:123:9
+
+#1 sys_exit_extended (inlined) @ 0x4200f46a
+     at semihosting-0.1.25/src/sys/arm_compat/mod.rs:287:9
+  out  0x4200f492 semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:123:9
+  into 0x4200f46a semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:47:9
+
+#2 exit @ 0x4200f462
+     at semihosting-0.1.25/src/sys/arm_compat/mod.rs:257:9
+  out  error: Function "exit" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4200f462 semihosting-0.1.25/src/sys/arm_compat/mod.rs:275:17
+
+#3 exit @ 0x4200f3c8
+     at semihosting-0.1.25/src/process.rs:73:5
+  out  error: Function "exit" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4200f462 semihosting-0.1.25/src/sys/arm_compat/mod.rs:275:17
+
+#4 abort @ 0x4200f3dc
+     at semihosting-0.1.25/src/process.rs:83:5
+  out  error: Function "abort" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4200f3c2 semihosting-0.1.25/src/process.rs:73:5
+
+#5 panic @ 0x4200e980
+     at embedded-test-0.6.2/src/lib.rs:18:5
+  out  error: Function "panic" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4200f3d2 semihosting-0.1.25/src/process.rs:83:5
+
+#6 panic_fmt @ 0x420134b6
+     at core/src/panicking.rs:75:14
+  out  error: Function "panic_fmt" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4200e97a embedded-test-0.6.2/src/lib.rs:18:5
+
+#7 panic_level_c @ 0x4200bdf6
+     at firmware/esp-common/common.rs:195:9
+         195 |         panic!("the unwind test panics with {}", value);
+  out  0x4200bd4c firmware/esp-common/common.rs:12:14
+          12 |     unsafe { read_volatile(&ID as *const u32) };
+  into 0x4201349e core/src/panic/panic_info.rs:40:9
+
+#8 panic_level_b @ 0x4200bd4a
+     at firmware/esp-common/common.rs:187:5
+         187 |     panic_level_c(value * 2);
+  out  0x4200bcfc firmware/esp-common/common.rs:12:14
+          12 |     unsafe { read_volatile(&ID as *const u32) };
+  into 0x4200bd80 firmware/esp-common/common.rs:194:8
+         194 |     if black_box(value) > 0 {
+
+#9 panic_level_a @ 0x4200bcfa
+     at firmware/esp-common/common.rs:180:5
+         180 |     panic_level_b(value + 1);
+  out  0x42008c44 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:98:6
+          98 |     }
+  into 0x4200bd32 firmware/esp-common/common.rs:187:19
+         187 |     panic_level_c(value * 2);
+
+#10 panic_in_call_chain @ 0x42008c3e
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:97:9
+          97 |         super::common::panic_level_a(20);
+  out  error: Could not identify a valid breakpoint for address: 0x4200568a. Please consider using instruction level stepping.
+  into 0x4200bce6 firmware/esp-common/common.rs:180:19
+         180 |     panic_level_b(value + 1);
+
+#11 __embedded_test_start::{closure#1} @ 0x42005688
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_start::{closure#1}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42008c38 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:97:9
+          97 |         super::common::panic_level_a(20);
+
+#12 call_once<__embedded_test_start::{closure_env#1}, ()> @ 0x42007bd0
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#1}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4200567a firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#13 run_tests<709> @ 0x42006dc8
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<709>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42007bca core/src/ops/function.rs:250:5
+
+#14 __embedded_test_start @ 0x42008be8
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42006acc embedded-test-0.6.2/src/export.rs:57:17
+
+#15 ensure_linker_file_was_added_to_rustflags @ 0x4200ea12
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420086c2 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#16 __embedded_test_entry @ 0x420086aa
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4200ea0c embedded-test-0.6.2/src/export.rs:15:14
+
+#17 hal_main @ 0x42011970
+     at esp-hal-1.0.0-beta.1/src/lib.rs:544:9
+  out  error: Function "hal_main" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420086a4 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#18 start_rust @ 0x42005614
+     at esp-riscv-rt-0.11.0/src/lib.rs:71:9
+  out  error: Function "start_rust" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4201195a core/src/ptr/mod.rs:1832:9

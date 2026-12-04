@@ -1055,6 +1055,23 @@ fn caller_return_address(
     (ra.and_then(|reg| reg.value), source)
 }
 
+/// How far the program counter that [`unwind_program_counter_register`] gives a calling frame is
+/// before the return address of its call.
+pub(crate) fn call_return_offset(
+    caller_pc: &RegisterValue,
+    instruction_set: Option<InstructionSet>,
+) -> u64 {
+    match (caller_pc, instruction_set) {
+        (
+            RegisterValue::U32(_),
+            Some(InstructionSet::Thumb2 | InstructionSet::Riscv { c: true, .. }),
+        ) => 2,
+        (RegisterValue::U32(_), Some(InstructionSet::Riscv { c: false, .. })) => 4,
+        (RegisterValue::U32(_), Some(InstructionSet::Xtensa)) => 3,
+        _ => 0,
+    }
+}
+
 /// Helper function to determine the program counter value for the previous frame.
 pub fn unwind_program_counter_register(
     return_address: RegisterValue,

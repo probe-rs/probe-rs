@@ -1,0 +1,93 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 software_breakpoint (inlined) @ 0x00002ff4
+     at firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+  over 0x00002ff6 firmware/nrf52833/tests/cases.rs:57:2
+          57 | }
+  into steps through 0x00002fe0..0x00002ff6
+  out  0x00002ff6 firmware/nrf52833/tests/cases.rs:57:2
+          57 | }
+
+#1 __cortex_m_rt_SysTick @ 0x00002ff4
+     at firmware/nrf52833/tests/cases.rs:56:5
+          56 |     software_breakpoint();
+  out  0x00002fd2 firmware/nrf52833/tests/cases.rs:51:13
+          51 | #[exception]
+  into 0x00002ff4 firmware/debugger-test/src/lib.rs:364:9
+         364 |         core::arch::asm!("bkpt");
+
+#2 __cortex_m_rt_SysTick_trampoline @ 0x00002fd0
+     at firmware/nrf52833/tests/cases.rs:51:1
+          51 | #[exception]
+  out  0x00001ac4 cortex-m-0.7.7/src/../asm/inline.rs:62:5
+  into 0x00002fdc firmware/nrf52833/tests/cases.rs:53:30
+          53 |     if FAULT_IN_SYSTICK.load(Ordering::Relaxed) {
+
+#3 SysTick @ 0x00001ac5
+  exception entry
+
+#4 __delay (inlined) @ 0x00001ac5
+     at cortex-m-0.7.7/src/../asm/inline.rs:62:5
+  out  0x00001ac8 cortex-m-0.7.7/src/asm.rs:30:2
+
+#5 delay @ 0x00001aaa
+     at cortex-m-0.7.7/src/asm.rs:29:5
+  out  error: Could not identify a valid breakpoint for address: 0x00002f94. Please consider using instruction level stepping.
+  into 0x00001aaa cortex-m-0.7.7/src/../asm/inline.rs:61:20
+
+#6 enable_systick @ 0x00002f92
+     at firmware/nrf52833/tests/cases.rs:47:9
+          47 |         cortex_m::asm::delay(1_000_000);
+  out  error: Function "enable_systick" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00001aaa cortex-m-0.7.7/src/../asm/inline.rs:61:20
+
+#7 systick @ 0x00003658
+     at firmware/nrf52833/tests/cases.rs:111:9
+         111 |         enable_systick();
+  out  error: Could not identify a valid breakpoint for address: 0x00002b48. Please consider using instruction level stepping.
+  into 0x00002f32 firmware/nrf52833/tests/cases.rs:38:20
+          38 |     let mut syst = cortex_m::Peripherals::take().unwrap().SYST;
+
+#8 __embedded_test_start::{closure#1} @ 0x00002b46
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start::{closure#1}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00003656 firmware/nrf52833/tests/cases.rs:111:9
+         111 |         enable_systick();
+
+#9 call_once<__embedded_test_start::{closure_env#1}, ()> @ 0x00002bb6
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#1}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00002b42 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+
+#10 run_tests<795> @ 0x00002070
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00002bb4 core/src/ops/function.rs:250:5
+
+#11 __embedded_test_start @ 0x00003592
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00001e60 embedded-test-0.6.2/src/export.rs:57:17
+
+#12 ensure_linker_file_was_added_to_rustflags @ 0x000038f0
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x00003204 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+
+#13 __embedded_test_entry @ 0x000031f8
+     at firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x000038ee embedded-test-0.6.2/src/export.rs:15:14
+
+#14 Reset (unwinding stopped due to an error) @ 0x0000043a
+  out  error: No function DIE's at address 0x43a.
+  into 0x000031f6 firmware/nrf52833/tests/cases.rs:97:1
+          97 | #[embedded_test::tests]

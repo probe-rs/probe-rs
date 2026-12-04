@@ -1,0 +1,93 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 halt<5> (inlined) @ 0x08000a5a
+     at firmware/stm32u545/tests/cases.rs:55:18
+          55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+  over error: Function "halt<5>" is marked as `noreturn`. Cannot step out of this function.
+  into steps through 0x08000a5a..0x08000a5e
+  out  error: Function "halt<5>" is marked as `noreturn`. Cannot step out of this function.
+
+#1 psp_handler_inner @ 0x08000a5a
+     at firmware/stm32u545/tests/cases.rs:201:5
+         201 |     halt::<5>()
+  out  error: Function "psp_handler_inner" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000a5a firmware/stm32u545/tests/cases.rs:55:18
+          55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+
+#2 psp_svcall @ 0x08000a64
+     at firmware/stm32u545/tests/cases.rs:195:5
+         195 |     psp_handler_inner();
+  out  0x08000a4e core/src/ptr/mod.rs:2095:9
+  into 0x08000a5a firmware/stm32u545/tests/cases.rs:55:18
+          55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+
+#3 SVC @ 0x08000a4e
+  exception entry
+
+#4 read_volatile<u32> (inlined) @ 0x08000a4e
+     at core/src/ptr/mod.rs:2095:9
+  out  0x08000a54 firmware/stm32u545/tests/cases.rs:191:2
+         191 | }
+
+#5 no_tail_call<8> (inlined) @ 0x08000a48
+     at firmware/stm32u545/tests/cases.rs:77:14
+          77 |     unsafe { read_volatile(&ID as *const u32) };
+  out  0x08000a54 firmware/stm32u545/tests/cases.rs:191:2
+         191 | }
+  into 0x08000a48 core/src/ptr/mod.rs:2095:9
+
+#6 psp_b @ 0x08000a48
+     at firmware/stm32u545/tests/cases.rs:190:5
+         190 |     no_tail_call::<8>();
+  out  0x08000a38 core/src/ptr/mod.rs:2095:9
+  into 0x08000a48 core/src/ptr/mod.rs:2095:9
+
+#7 psp_a @ 0x08000a36
+     at firmware/stm32u545/tests/cases.rs:182:5
+         182 |     psp_b();
+  out  0x08000876 firmware/stm32u545/tests/cases.rs:55:18
+          55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+  into 0x08000a48 core/src/ptr/mod.rs:2095:9
+
+#8 run_psp_a_on_process_stack @ 0x08000874
+     at firmware/stm32u545/tests/cases.rs:221:5
+         221 |     psp_a();
+  out  error: Function "run_psp_a_on_process_stack" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000a34 firmware/stm32u545/tests/cases.rs:182:5
+         182 |     psp_b();
+
+#9 psp_exception @ 0x080008dc
+     at firmware/stm32u545/tests/cases.rs:273:9
+         273 |         run_psp_a_on_process_stack();
+  out  0x0800096e firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+  into 0x08000852 firmware/stm32u545/tests/cases.rs:210:9
+         210 |         asm!(
+
+#10 __psp_exception_entrypoint @ 0x08000968
+     at firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+  out  error: Function "__psp_exception_entrypoint" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080008b2 core/src/sync/atomic.rs:3891:23
+
+#11 __embedded_test_start @ 0x08000f7e
+     at embedded-test-0.7.3/src/export.rs:88:13
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000966 firmware/stm32u545/tests/cases.rs:248:1
+         248 | #[embedded_test::tests]
+
+#12 ensure_linker_file_was_added_to_rustflags @ 0x08000c84
+     at embedded-test-0.7.3/src/export.rs:54:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000e6c embedded-test-0.7.3/src/semihosting.rs:14:14
+
+#13 __embedded_test_entry @ 0x0800100a
+     at embedded-test-0.7.3/src/export.rs:43:5
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000c82 embedded-test-0.7.3/src/export.rs:54:14
+
+#14 Reset @ 0x080007fa
+  out  error: No function DIE's at address 0x80007fa.
+  into 0x08001008 embedded-test-0.7.3/src/export.rs:43:5

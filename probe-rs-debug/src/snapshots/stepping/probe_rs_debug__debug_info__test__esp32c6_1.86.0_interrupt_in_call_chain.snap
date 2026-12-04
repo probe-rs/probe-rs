@@ -1,0 +1,132 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 halt<10> (inlined) @ 0x4200a57c
+     at firmware/esp-common/common.rs:22:13
+          22 |             asm!("ebreak")
+  over error: Function "halt<10>" is marked as `noreturn`. Cannot step out of this function.
+  into steps through 0x4200a57c..0x4200a580
+  out  error: Function "halt<10>" is marked as `noreturn`. Cannot step out of this function.
+
+#1 interrupt_handler_inner @ 0x4200a56a
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:38:5
+          38 |     halt::<10>()
+  out  0x4200a634 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:33:2
+          33 | }
+  into 0x4200a56a firmware/esp-common/common.rs:18:5
+          18 |     loop {
+
+#2 __esp_hal_internal_software_interrupt_handler @ 0x4200a62e
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:32:5
+          32 |     interrupt_handler_inner();
+  out  0x40800690 esp-hal-1.0.0-beta.1/src/interrupt/riscv.rs:486:29
+  into 0x4200a56a firmware/esp-common/common.rs:18:5
+          18 |     loop {
+
+#3 handle_interrupt (inlined) @ 0x4080068e
+     at esp-hal-1.0.0-beta.1/src/interrupt/riscv.rs:513:13
+  out  0x40800690 esp-hal-1.0.0-beta.1/src/interrupt/riscv.rs:486:29
+  into 0x4200a628 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:32:5
+          32 |     interrupt_handler_inner();
+
+#4 handle_interrupts @ 0x4080067c
+     at esp-hal-1.0.0-beta.1/src/interrupt/riscv.rs:490:17
+  out  error: No debug information available for the instruction at 0x4080035c. Please consider using instruction level stepping.
+  into 0x4080067c esp-hal-1.0.0-beta.1/src/interrupt/riscv.rs:502:59
+
+#5 _start_trap_direct @ 0x4080035a
+  out  error: No function DIE's at address 0x4080035a.
+  into 0x4080059e core/src/ptr/mod.rs:1752:9
+
+#6 Interrupt 1 @ 0x4200e28c
+  exception entry
+
+#7 write_volatile<u32> (inlined) @ 0x4200e28c
+     at core/src/ptr/mod.rs:1832:9
+  out  0x4200e28e esp-hal-1.0.0-beta.1/src/interrupt/software.rs:126:6
+
+#8 VolatileCell<u32>::set (inlined) @ 0x4200e286
+     at vcell-0.1.3/src/lib.rs:41:18
+  out  0x4200e28e esp-hal-1.0.0-beta.1/src/interrupt/software.rs:126:6
+  into 0x4200e286 core/src/ptr/mod.rs:1832:9
+
+#9 Reg<CPU_INTR_FROM_CPU_1_SPEC>::write<CPU_INTR_FROM_CPU_1_SPEC, {impl#0}::raise::{closure_env#1}> (inlined) @ 0x4200e286
+     at esp32c6-0.20.0/src/generic.rs:537:9
+  out  0x4200e28e esp-hal-1.0.0-beta.1/src/interrupt/software.rs:126:6
+  into 0x4200e286 core/src/ptr/mod.rs:1832:9
+
+#10 SoftwareInterrupt<1>::raise @ 0x4200e286
+     at esp-hal-1.0.0-beta.1/src/interrupt/software.rs:115:18
+  out  0x4200a5c2 firmware/esp-common/common.rs:12:14
+          12 |     unsafe { read_volatile(&ID as *const u32) };
+  into 0x4200e286 core/src/ptr/mod.rs:1832:9
+
+#11 interrupt_level_b @ 0x4200a5be
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:51:5
+          51 |     interrupt.raise();
+  out  0x4200a594 firmware/esp-common/common.rs:12:14
+          12 |     unsafe { read_volatile(&ID as *const u32) };
+  into 0x4200e286 core/src/ptr/mod.rs:1832:9
+
+#12 interrupt_level_a @ 0x4200a592
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:44:5
+          44 |     interrupt_level_b(interrupt);
+  out  0x42008c9a firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:110:6
+         110 |     }
+  into 0x4200a5b8 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:51:5
+          51 |     interrupt.raise();
+
+#13 interrupt_in_call_chain @ 0x42008c94
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:109:9
+         109 |         super::interrupt_level_a(&interrupt);
+  out  error: Could not identify a valid breakpoint for address: 0x420056d2. Please consider using instruction level stepping.
+  into 0x4200a58c firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:44:5
+          44 |     interrupt_level_b(interrupt);
+
+#14 __embedded_test_start::{closure#3} @ 0x420056d0
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_start::{closure#3}" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42008c68 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:107:29
+         107 |         let mut interrupt = SoftwareInterruptControl::new(peripherals.SW_INTERRUPT).software_interrupt1;
+
+#15 call_once<__embedded_test_start::{closure_env#3}, ()> @ 0x42007ba4
+     at core/src/ops/function.rs:250:5
+  out  error: Function "call_once<__embedded_test_start::{closure_env#3}, ()>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420056c2 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#16 run_tests<709> @ 0x42006dc8
+     at embedded-test-0.6.2/src/export.rs:96:13
+  out  error: Function "run_tests<709>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42007b9e core/src/ops/function.rs:250:5
+
+#17 __embedded_test_start @ 0x42008be8
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x42006acc embedded-test-0.6.2/src/export.rs:57:17
+
+#18 ensure_linker_file_was_added_to_rustflags @ 0x4200ea12
+     at embedded-test-0.6.2/src/export.rs:15:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420086c2 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#19 __embedded_test_entry @ 0x420086aa
+     at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4200ea0c embedded-test-0.6.2/src/export.rs:15:14
+
+#20 hal_main @ 0x42011970
+     at esp-hal-1.0.0-beta.1/src/lib.rs:544:9
+  out  error: Function "hal_main" is marked as `noreturn`. Cannot step out of this function.
+  into 0x420086a4 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
+          79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+
+#21 start_rust @ 0x42005614
+     at esp-riscv-rt-0.11.0/src/lib.rs:71:9
+  out  error: Function "start_rust" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4201195a core/src/ptr/mod.rs:1832:9
