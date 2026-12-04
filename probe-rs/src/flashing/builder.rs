@@ -1635,3 +1635,83 @@ mod tests {
         assert_eq!(props.page_info(0x1500), algo.page_info(0x1500));
     }
 }
+
+#[cfg(test)]
+mod proptests {
+    use std::collections::BTreeMap;
+
+    use probe_rs_target::{FlashProperties, SectorDescription};
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        /// Checks a layout against a byte-wise model of the added data, for a region that starts
+        /// and ends on a sector and page border.
+        #[test]
+        fn layout_matches_the_added_data(
+            sector_shift in 7u32..13,
+            page_shift in 5u32..13,
+            region_start in 0u64..4,
+            region_len in 1u64..8,
+            include_empty_pages: bool,
+            chunks in prop::collection::vec(
+                (0u64..0x9000, prop::collection::vec(any::<u8>(), 1..300)),
+                0..8,
+            ),
+        ) {
+            let erased = 0xFF;
+            let props = FlashProperties {
+                address_range: 0..1 << 16,
+                page_size: 1 << page_shift,
+                erased_byte_value: erased,
+                program_page_timeout: 200,
+                erase_sector_timeout: 200,
+                sectors: vec![SectorDescription { size: 1 << sector_shift, address: 0 }],
+            };
+            let align = sector_shift.max(page_shift);
+            let region = NvmRegion {
+                name: None,
+                range: region_start << align..(region_start + region_len) << align,
+                cores: vec!["main".into()],
+                memory_ports: vec![],
+                is_alias: false,
+                access: None,
+            };
+
+            let mut builder = FlashBuilder::new();
+            let mut model = BTreeMap::new();
+            for (address, data) in &chunks {
+                // Chunks that overlap earlier data are refused.
+                if builder.add_data(*address, data).is_ok() {
+                    model.extend(data.iter().enumerate().map(|(i, byte)| (address + i as u64, *byte)));
+                }
+            }
+            let layout = builder.build_layout(&region, &props, include_empty_pages).unwrap();
+
+            let sector_of = |address: u64| {
+                layout.sectors.iter().find(|s| (s.address..s.address + s.size).contains(&address))
+            };
+            let mut programmed = BTreeMap::new();
+            for (index, page) in layout.pages.iter().enumerate() {
+                let range = page.address..page.address + page.data.len() as u64;
+                for (address, byte) in range.clone().zip(&page.data) {
+                    prop_assert_eq!(*byte, model.get(&address).copied().unwrap_or(erased));
+                    prop_assert!(programmed.insert(address, index).is_none(), "pages overlap");
+                    prop_assert!(sector_of(address).is_some(), "page is not erased");
+                }
+
+                // The fills are the bytes of the page that hold no data.
+                let filled: u64 = layout.fills.iter().filter(|f| f.page_index == index).map(|f| f.size).sum();
+                prop_assert_eq!(filled + model.range(range).count() as u64, page.data.len() as u64);
+            }
+
+            // Data in the region is programmed, and data in an erased sector is not lost.
+            for address in model.keys() {
+                if region.range.contains(address) || sector_of(*address).is_some() {
+                    prop_assert!(programmed.contains_key(address), "data at {address:#x} is lost");
+                }
+            }
+        }
+    }
+}
