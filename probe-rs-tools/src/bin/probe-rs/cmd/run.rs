@@ -391,6 +391,10 @@ impl<'a> ElfReader<'a> {
                     }
                 }
 
+                // The compiler does not keep the source order of the symbols.
+                tests.sort_by_key(|(module, index, _)| (*module, *index));
+                let tests = tests.into_iter().map(|(_, _, test)| test).collect();
+
                 Ok(Some(EmbeddedTestElfInfo { version, tests }))
             }
 
@@ -405,11 +409,13 @@ impl<'a> ElfReader<'a> {
     /// A testcase is stored as tuple of testfunc + module_path
     /// and has type `(fn()->!, &'static str)` which is 12 bytes.
     /// The symbol name is a escaped json object containing info about the test
+    ///
+    /// Returns the test with its module path and its position in that module, to sort by.
     fn try_decode_testcase_sym(
         &self,
         sym: &Symbol<'_, '_>,
         et_section: &Section<'_, '_>,
-    ) -> anyhow::Result<Option<Test>> {
+    ) -> anyhow::Result<Option<(&'a str, Option<u32>, Test)>> {
         const TESTCASE_SYM_SIZE: u64 = 12;
         if !sym.is_global()
             || sym.kind() != SymbolKind::Data
@@ -432,11 +438,12 @@ impl<'a> ElfReader<'a> {
         let mod_path = self.read_mod_path(mod_path_ptr, mod_path_len)?;
         let sym_name = sym.name()?;
         let def: TestDefinition = serde_json::from_str(sym_name)?;
+        let index = def.index;
 
         let mut test: Test = def.into();
         test.name = format!("{mod_path}::{}", test.name); //prepend mod path to test name
         test.address = Some(test_fn_ptr);
-        Ok(Some(test))
+        Ok(Some((mod_path, index, test)))
     }
 
     #[inline]

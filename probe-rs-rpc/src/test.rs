@@ -64,6 +64,9 @@ pub struct TestDefinition {
     pub expected_outcome: TestOutcome,
     pub ignored: bool,
     pub timeout: Option<u32>,
+    /// The position of the test in its module. Older versions of embedded-test do not report it.
+    #[serde(default)]
+    pub index: Option<u32>,
 }
 
 fn outcome_from_should_panic<'de, D>(deserializer: D) -> Result<TestOutcome, D::Error>
