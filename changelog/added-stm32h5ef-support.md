@@ -1,0 +1,1 @@
+Added STM32H5E/F series support.
