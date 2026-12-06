@@ -5,7 +5,9 @@ expression: report
 #0 panic_handler @ 0x4200124e
      at C:/_Espressif/esp-coredump/src/lib.rs:31:9
   over steps through 0x4200124e..0x42001252
+       stops at 0x4200124e
   into steps through 0x4200124e..0x42001252
+       stops at 0x4200124e
   out  error: Function "panic_handler" is marked as `noreturn`. Cannot step out of this function.
 
 #1 panic_fmt @ 0x420054f2

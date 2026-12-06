@@ -16,13 +16,17 @@ use std::{
 };
 use typed_path::TypedPathBuf;
 
+mod line_code;
+
+use line_code::LineCode;
+
 /// The stack frames that a step plans from: the current function and the functions inlined into
 /// it, the first frame of its caller, and the frame after an exception entry. `unwind` adds the
 /// frames of a function and of its inlined functions at once.
 pub(crate) const STEP_STACK_FRAMES: usize = 16;
 
-/// The most single steps that one statement step makes, so that a line that loops on itself
-/// ends.
+/// The most single steps, and the most runs, that one statement step makes, so that a line that
+/// loops on itself ends.
 const MAX_SINGLE_STEPS: usize = 1000;
 
 /// Stepping granularity for stepping through a program during debug.
@@ -112,10 +116,41 @@ impl StackDepth {
             .is_some_and(|(start, other)| other < start)
     }
 
-    /// Whether `other` is the same frame, or can be.
-    fn same_frame(self, other: StackDepth) -> bool {
-        self.compare(other)
-            .is_none_or(|(start, other)| start == other)
+    /// Whether `other` is the same frame.
+    fn frame_match(self, other: StackDepth) -> FrameMatch {
+        match (self.canonical_frame_address, other.canonical_frame_address) {
+            (Some(start), Some(other)) if start == other => FrameMatch::Same,
+            (Some(_), Some(_)) => FrameMatch::Other,
+            _ => FrameMatch::Guess(
+                self.stack_pointer
+                    .zip(other.stack_pointer)
+                    .is_none_or(|(start, other)| start == other),
+            ),
+        }
+    }
+}
+
+/// Whether the core is in the stepped frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameMatch {
+    /// The canonical frame addresses are the same.
+    Same,
+    /// The canonical frame addresses differ.
+    Other,
+    /// Without CFI on a side, whether the stack pointers are the same, or unknown. A function
+    /// without CFI can have moved the stack pointer, so a mismatch can be the stepped frame too.
+    Guess(bool),
+}
+
+impl FrameMatch {
+    /// Whether it is the stepped frame, taking the stack pointers at their word.
+    fn likely(self) -> bool {
+        matches!(self, Self::Same | Self::Guess(true))
+    }
+
+    /// Whether it can be the stepped frame.
+    fn possible(self) -> bool {
+        self != Self::Other
     }
 }
 
@@ -243,10 +278,10 @@ impl LineStep {
     }
 
     /// Whether `frames` are at the stack depth of the stepped function.
-    pub(crate) fn in_stepped_frame(&self, frames: &[StackFrame]) -> bool {
-        frames
-            .first()
-            .is_none_or(|frame| self.depth.same_frame(StackDepth::of(frame)))
+    pub(crate) fn in_stepped_frame(&self, frames: &[StackFrame]) -> FrameMatch {
+        frames.first().map_or(FrameMatch::Guess(true), |frame| {
+            self.depth.frame_match(StackDepth::of(frame))
+        })
     }
 
     /// How the step goes on at `frames[0]` in a function that the line called, or in an exception
@@ -378,6 +413,7 @@ impl SteppingMode {
         let plan = self.plan_with_retries(core, debug_info)?;
         let program_counter = core.program_counter_value()?;
         tracing::debug!("Step ({self:?}) from {program_counter:#010x}: {plan:?}");
+        let instruction_set = core.instruction_set().ok();
         match plan {
             StepPlan::RunTo(target) => run_to_address(program_counter, target.address, core),
             StepPlan::StepThrough(line) => step_through(
@@ -391,8 +427,11 @@ impl SteppingMode {
                 },
                 |core| {
                     Ok(unwind_core(core, debug_info)
-                        .map_or(true, |(frames, _)| line.in_stepped_frame(&frames)))
+                        .map_or(FrameMatch::Guess(true), |(frames, _)| {
+                            line.in_stepped_frame(&frames)
+                        }))
                 },
+                |ranges| LineCode::scan(debug_info, instruction_set, ranges),
             ),
         }
     }
@@ -637,6 +676,9 @@ fn frame_function<'debug_info>(
 pub(crate) trait StepCore {
     fn core_status(&mut self) -> Result<CoreStatus, Error>;
     fn program_counter_value(&mut self) -> Result<u64, DebugError>;
+    /// Whether the program counter is inside a Thumb `it` block, where the line's decoded
+    /// instructions do not show which ones are conditional.
+    fn in_it_block(&mut self) -> Result<bool, DebugError>;
     /// Steps one instruction, and returns the new program counter.
     fn single_step(&mut self) -> Result<u64, Error>;
     fn resume(&mut self) -> Result<(), Error>;
@@ -656,6 +698,18 @@ impl<T: CoreInterface> StepCore for T {
     fn program_counter_value(&mut self) -> Result<u64, DebugError> {
         let value = self.read_core_reg(self.program_counter().id())?;
         Ok(value.try_into()?)
+    }
+
+    fn in_it_block(&mut self) -> Result<bool, DebugError> {
+        if !matches!(self.instruction_set(), Ok(InstructionSet::Thumb2)) {
+            return Ok(false);
+        }
+        let Some(status) = self.registers().psr() else {
+            return Ok(false);
+        };
+        let status: u32 = self.read_core_reg(status.id())?.try_into()?;
+        // The IT bits of xPSR and CPSR: IT[1:0] in bits 26:25, IT[7:2] in bits 15:10.
+        Ok(status & 0x0600_fc00 != 0)
     }
 
     fn single_step(&mut self) -> Result<u64, Error> {
@@ -688,25 +742,30 @@ impl<T: CoreInterface> StepCore for T {
 }
 
 /// How a step through a line goes on.
-struct LineRules<L, F> {
+struct LineRules<L, F, S> {
     /// What the step does where it leaves the line.
     landing: L,
     /// Whether the core, at a return address, is in the stepped frame.
     in_stepped_frame: F,
+    /// The decoded instructions of address ranges.
+    scan: S,
 }
 
-/// Single-steps the core through the address `ranges` of a source line. Where it leaves them,
-/// `landing` says how the step goes on, and `in_stepped_frame` whether a return address is hit in
-/// the stepped frame. A breakpoint on the way ends the step.
+/// Steps the core through the address `ranges` of a source line. Where it leaves them, `landing`
+/// says how the step goes on, and `in_stepped_frame` whether a return address is hit in the
+/// stepped frame. `scan` decodes the instructions of the ranges. A breakpoint on the way ends the
+/// step.
 fn step_through<C: StepCore>(
     core: &mut C,
     mut ranges: Vec<Range<u64>>,
     landing: impl FnMut(&mut C) -> Result<Landing, DebugError>,
-    in_stepped_frame: impl FnMut(&mut C) -> Result<bool, DebugError>,
+    in_stepped_frame: impl FnMut(&mut C) -> Result<FrameMatch, DebugError>,
+    scan: impl FnMut(&[Range<u64>]) -> LineCode,
 ) -> Result<(CoreStatus, u64), DebugError> {
     let mut rules = LineRules {
         landing,
         in_stepped_frame,
+        scan,
     };
     let mut program_counter = core.program_counter_value()?;
     for _ in 0..MAX_SINGLE_STEPS {
@@ -729,13 +788,16 @@ fn step_to_landing<C: StepCore>(
     program_counter: u64,
     rules: &mut LineRules<
         impl FnMut(&mut C) -> Result<Landing, DebugError>,
-        impl FnMut(&mut C) -> Result<bool, DebugError>,
+        impl FnMut(&mut C) -> Result<FrameMatch, DebugError>,
+        impl FnMut(&[Range<u64>]) -> LineCode,
     >,
 ) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
-    let program_counter = match step_in_ranges(core, ranges, program_counter)? {
-        ControlFlow::Continue(pc) => pc,
-        ControlFlow::Break(stop) => return Ok(ControlFlow::Break(stop)),
-    };
+    let code = (rules.scan)(ranges);
+    let program_counter =
+        match step_in_ranges(core, &code, program_counter, &mut rules.in_stepped_frame)? {
+            ControlFlow::Continue(pc) => pc,
+            ControlFlow::Break(stop) => return Ok(ControlFlow::Break(stop)),
+        };
     match (rules.landing)(core)? {
         Landing::Stop(target) => {
             run_to_address(program_counter, target, core).map(ControlFlow::Break)
@@ -750,22 +812,99 @@ fn step_to_landing<C: StepCore>(
     }
 }
 
-/// Single-steps the core from `program_counter` while it is in `ranges`. Continues with the
-/// program counter outside them, or breaks with the status at a breakpoint.
-fn step_in_ranges(
-    core: &mut impl StepCore,
-    ranges: &[Range<u64>],
-    program_counter: u64,
+/// Steps the core from `program_counter` while it is in the line of `code`. From a decoded
+/// instruction it runs the core to the stops of `code`, and it single-steps the other
+/// instructions. Continues with the program counter outside the line, or breaks with the status
+/// at another breakpoint.
+fn step_in_ranges<C: StepCore>(
+    core: &mut C,
+    code: &LineCode,
+    mut program_counter: u64,
+    in_stepped_frame: &mut impl FnMut(&mut C) -> Result<FrameMatch, DebugError>,
 ) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
-    let in_ranges = |pc: u64| ranges.iter().any(|range| range.contains(&pc));
-    if !in_ranges(program_counter) {
+    for _ in 0..MAX_SINGLE_STEPS {
+        if !code.contains(program_counter) {
+            return Ok(ControlFlow::Continue(program_counter));
+        }
+        let moved = if can_run(core, code, program_counter)? {
+            run_through(core, code, program_counter, in_stepped_frame)?
+        } else {
+            single_step_while(core, |pc| code.contains(pc) && !code.runs_from(pc))?
+        };
+        match moved {
+            ControlFlow::Continue(pc) => program_counter = pc,
+            ControlFlow::Break(stop) => return Ok(ControlFlow::Break(stop)),
+        }
+    }
+    Err(DebugError::WarnAndContinue {
+        message: format!("Stopped the step after {MAX_SINGLE_STEPS} runs through the line."),
+    })
+}
+
+/// Whether the core can run from `program_counter` to the stops of `code`: the instruction there
+/// is decoded and does not go anywhere, the line has stops, and the core is not in a Thumb `it`
+/// block.
+fn can_run(
+    core: &mut impl StepCore,
+    code: &LineCode,
+    program_counter: u64,
+) -> Result<bool, DebugError> {
+    if !code.runs_from(program_counter) || code.stops().is_empty() {
+        return Ok(false);
+    }
+    Ok(!core.in_it_block()?)
+}
+
+/// Runs the core from the decoded instruction at `program_counter` to one of the stops of `code`
+/// in the stepped frame. Without enough free breakpoint units for all of them, it runs to the
+/// next branch instead, and single-steps it. Continues with the program counter there, or breaks
+/// with the status where the core halted at another breakpoint.
+fn run_through<C: StepCore>(
+    core: &mut C,
+    code: &LineCode,
+    program_counter: u64,
+    in_stepped_frame: &mut impl FnMut(&mut C) -> Result<FrameMatch, DebugError>,
+) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
+    let stops = code.stops();
+    let breakpoints = core.breakpoints()?;
+    let free = breakpoints.iter().filter(|unit| unit.is_none()).count();
+    if stops.len() == 1 || missing_breakpoints(&breakpoints, &stops) <= free {
+        return run_in_frame(core, &stops, in_stepped_frame, FrameMatch::possible);
+    }
+
+    let Some(branch) = code.next_branch(program_counter) else {
         return Ok(ControlFlow::Continue(program_counter));
+    };
+    if branch != program_counter {
+        match run_in_frame(core, &[branch], in_stepped_frame, FrameMatch::possible)? {
+            ControlFlow::Continue(_) => {}
+            stop => return Ok(stop),
+        }
     }
-    let (status, pc) = step_while(core, in_ranges)?;
-    if matches!(status, CoreStatus::Halted(HaltReason::Breakpoint(_))) {
-        return Ok(ControlFlow::Break((status, pc)));
-    }
-    Ok(ControlFlow::Continue(pc))
+    single_step_while(core, |_| false)
+}
+
+/// Single-steps like [`step_while`]. Breaks with the status at a breakpoint, and continues with
+/// the program counter otherwise.
+fn single_step_while(
+    core: &mut impl StepCore,
+    keep_stepping: impl Fn(u64) -> bool,
+) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
+    let (status, pc) = step_while(core, keep_stepping)?;
+    let moved = if matches!(status, CoreStatus::Halted(HaltReason::Breakpoint(_))) {
+        ControlFlow::Break((status, pc))
+    } else {
+        ControlFlow::Continue(pc)
+    };
+    Ok(moved)
+}
+
+/// The number of `targets` that no breakpoint unit holds.
+fn missing_breakpoints(breakpoints: &[Option<u64>], targets: &[u64]) -> usize {
+    targets
+        .iter()
+        .filter(|target| !breakpoints.contains(&Some(**target)))
+        .count()
 }
 
 /// Runs the core from `program_counter` to the return address `address` in the stepped frame.
@@ -774,20 +913,34 @@ fn return_to<C: StepCore>(
     core: &mut C,
     program_counter: u64,
     address: u64,
-    in_stepped_frame: &mut impl FnMut(&mut C) -> Result<bool, DebugError>,
+    in_stepped_frame: &mut impl FnMut(&mut C) -> Result<FrameMatch, DebugError>,
 ) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
-    let (mut status, mut pc) = run_to_address(program_counter, address, core)?;
+    if program_counter == address && in_stepped_frame(core)?.likely() {
+        return Ok(ControlFlow::Continue(address));
+    }
+    run_in_frame(core, &[address], in_stepped_frame, FrameMatch::likely)
+}
+
+/// Runs the core until it halts at one of `targets` in the stepped frame, as `accept` judges the
+/// frame match. A hit of a target in another frame resumes the run. Continues with the target, or
+/// breaks with the status where the core halted at another breakpoint.
+fn run_in_frame<C: StepCore>(
+    core: &mut C,
+    targets: &[u64],
+    in_stepped_frame: &mut impl FnMut(&mut C) -> Result<FrameMatch, DebugError>,
+    accept: fn(FrameMatch) -> bool,
+) -> Result<ControlFlow<(CoreStatus, u64), u64>, DebugError> {
     for _ in 0..MAX_SINGLE_STEPS {
-        if pc != address {
+        let (status, pc) = run_until_any(core, targets)?;
+        if !targets.contains(&pc) {
             return Ok(ControlFlow::Break((status, pc)));
         }
-        if in_stepped_frame(core)? {
+        if accept(in_stepped_frame(core)?) {
             return Ok(ControlFlow::Continue(pc));
         }
-        (status, pc) = run_until(core, address)?;
     }
     Err(DebugError::WarnAndContinue {
-        message: format!("Stopped the step after {MAX_SINGLE_STEPS} returns in other frames."),
+        message: format!("Stopped the step after {MAX_SINGLE_STEPS} halts in other frames."),
     })
 }
 
@@ -819,9 +972,7 @@ fn run_until(
         return step_while(core, |pc| pc != target_address);
     }
 
-    core.resume()?;
-    // It is possible that we are stepping over long running instructions.
-    let status = core.wait_for_halt(Duration::from_millis(1000));
+    let halt = resume_and_wait(core);
 
     // Restore the breakpoint that the unit held.
     if let Some(Some(previous)) = breakpoints.get(unit) {
@@ -830,7 +981,72 @@ fn run_until(
         core.clear_breakpoint(unit)?;
     }
 
-    match status {
+    halted_at(core, halt, &[target_address])
+}
+
+/// Runs the core until it reaches one of `targets`, like [`run_until`]. The free breakpoint
+/// units must hold the targets that no unit holds yet; otherwise it single-steps to a target.
+fn run_until_any(
+    core: &mut impl StepCore,
+    targets: &[u64],
+) -> Result<(CoreStatus, u64), DebugError> {
+    if let [target] = targets {
+        return run_until(core, *target);
+    }
+    let (used, complete) = set_breakpoints(core, targets)?;
+    let halt = complete.then(|| resume_and_wait(core));
+    // Clear every unit, also after an error.
+    let cleared: Vec<_> = used
+        .into_iter()
+        .map(|unit| core.clear_breakpoint(unit))
+        .collect();
+    cleared.into_iter().collect::<Result<(), _>>()?;
+    match halt {
+        Some(halt) => halted_at(core, halt, targets),
+        None => step_while(core, |pc| !targets.contains(&pc)),
+    }
+}
+
+/// Sets breakpoints at the `targets` that no unit holds yet, in free units. Returns the units that
+/// it set, and whether all targets have a breakpoint.
+fn set_breakpoints(
+    core: &mut impl StepCore,
+    targets: &[u64],
+) -> Result<(Vec<usize>, bool), DebugError> {
+    let breakpoints = core.breakpoints()?;
+    let mut free = breakpoints
+        .iter()
+        .enumerate()
+        .filter(|(_, unit)| unit.is_none())
+        .map(|(unit, _)| unit);
+    let mut used = Vec::new();
+    let missing = targets
+        .iter()
+        .filter(|target| !breakpoints.contains(&Some(**target)));
+    for &target in missing {
+        match free.next() {
+            Some(unit) if core.set_breakpoint(unit, target).is_ok() => used.push(unit),
+            _ => return Ok((used, false)),
+        }
+    }
+    Ok((used, true))
+}
+
+/// Resumes the core, and waits for it to halt.
+fn resume_and_wait(core: &mut impl StepCore) -> Result<(), Error> {
+    core.resume()?;
+    // It is possible that we are stepping over long running instructions.
+    core.wait_for_halt(Duration::from_millis(1000))
+}
+
+/// The status and the program counter after a run to `targets` that ended with `halt`. A core
+/// that did not halt within the time limit is halted where it is.
+fn halted_at(
+    core: &mut impl StepCore,
+    halt: Result<(), Error>,
+    targets: &[u64],
+) -> Result<(CoreStatus, u64), DebugError> {
+    match halt {
         // The core can halt at another breakpoint before the target. Control goes back to the
         // user there.
         Ok(()) => {
@@ -839,6 +1055,11 @@ fn run_until(
         }
         Err(error) => {
             let program_counter = core.force_halt(Duration::from_millis(500))?;
+            let targets = targets
+                .iter()
+                .map(|target| format!("{target:#010X}"))
+                .collect::<Vec<_>>()
+                .join(", ");
             if matches!(
                 error,
                 Error::Arm(ArmError::Timeout)
@@ -846,12 +1067,12 @@ fn run_until(
                     | Error::Xtensa(XtensaError::Timeout)
             ) {
                 tracing::error!(
-                    "The core did not halt after stepping to {target_address:#010X}. Forced a halt at {program_counter:#010X}. Long running operations between debug steps are not currently supported."
+                    "The core did not halt after stepping to {targets}. Forced a halt at {program_counter:#010X}. Long running operations between debug steps are not currently supported."
                 );
                 Ok((core.core_status()?, program_counter))
             } else {
                 Err(DebugError::Other(format!(
-                    "Unexpected error while waiting for the core to halt after stepping to {target_address:#010X}. Forced a halt at {program_counter:#010X}. {error:?}."
+                    "Unexpected error while waiting for the core to halt after stepping to {targets}. Forced a halt at {program_counter:#010X}. {error:?}."
                 )))
             }
         }
@@ -904,8 +1125,9 @@ fn step_while(
 #[cfg(test)]
 pub(crate) mod test {
     use super::{
-        Landing, StackDepth, StepCore, StepPlan, SteppingMode, frame_function, is_exception_entry,
-        run_to_address, step_out_target, step_through, step_while,
+        FrameMatch, Landing, LineCode, StackDepth, StepCore, StepPlan, SteppingMode,
+        frame_function, is_exception_entry, line_code::Flow, run_to_address, step_out_target,
+        step_through, step_while,
     };
     use crate::{
         ColumnType, DebugError, DebugInfo, SourceLocation, StackFrame, VerifiedBreakpoint,
@@ -960,6 +1182,13 @@ pub(crate) mod test {
                                 .collect::<Vec<_>>()
                                 .join(", ");
                             writeln!(report, "  {name} steps through {ranges}").unwrap();
+                            let stops = LineCode::scan(debug_info, instruction_set, &line.ranges)
+                                .stops()
+                                .iter()
+                                .map(|stop| format!("{stop:#010x}"))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            writeln!(report, "       stops at {stops}").unwrap();
                         }
                         Err(error) => write_error(&mut report, name, &error),
                     }
@@ -1109,6 +1338,10 @@ pub(crate) mod test {
         breakpoints: Vec<Option<u64>>,
         /// A single step to this address halts at a breakpoint.
         step_breakpoint: Option<u64>,
+        /// The number of single steps.
+        single_steps: usize,
+        /// The program counter is in a Thumb `it` block.
+        it_block: bool,
     }
 
     impl MockCore {
@@ -1119,6 +1352,8 @@ pub(crate) mod test {
                 status: CoreStatus::Halted(HaltReason::Request),
                 breakpoints: breakpoints.to_vec(),
                 step_breakpoint: None,
+                single_steps: 0,
+                it_block: false,
             }
         }
     }
@@ -1132,7 +1367,12 @@ pub(crate) mod test {
             Ok(self.pc)
         }
 
+        fn in_it_block(&mut self) -> Result<bool, DebugError> {
+            Ok(self.it_block)
+        }
+
         fn single_step(&mut self) -> Result<u64, Error> {
+            self.single_steps += 1;
             self.pc = self.trace.pop_front().unwrap_or(self.pc);
             self.status = if self.step_breakpoint == Some(self.pc) {
                 CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware))
@@ -1186,6 +1426,11 @@ pub(crate) mod test {
         }
     }
 
+    /// The code of ranges without a decoder.
+    fn no_code(ranges: &[Range<u64>]) -> LineCode {
+        LineCode::undecoded(ranges)
+    }
+
     /// Returns the landings in order.
     fn landings(landings: &[Landing]) -> impl FnMut(&mut MockCore) -> Result<Landing, DebugError> {
         let mut landings = landings.iter().cloned().collect::<VecDeque<_>>();
@@ -1200,7 +1445,8 @@ pub(crate) mod test {
             &mut core,
             vec![LINE],
             landings(&[Landing::ReturnTo(0x1c), Landing::Stop(0x40)]),
-            |_| Ok(true),
+            |_| Ok(FrameMatch::Same),
+            no_code,
         )
         .unwrap();
 
@@ -1219,7 +1465,8 @@ pub(crate) mod test {
             &mut core,
             vec![LINE],
             landings(&[Landing::ReturnTo(0x1c)]),
-            |_| Ok(true),
+            |_| Ok(FrameMatch::Same),
+            no_code,
         )
         .unwrap();
 
@@ -1234,7 +1481,8 @@ pub(crate) mod test {
             &mut core,
             vec![LINE],
             landings(&[Landing::StepOn(vec![INLINED]), Landing::Stop(0x40)]),
-            |_| Ok(true),
+            |_| Ok(FrameMatch::Same),
+            no_code,
         )
         .unwrap();
 
@@ -1245,7 +1493,7 @@ pub(crate) mod test {
     fn step_through_resumes_at_a_return_address_in_another_frame() {
         // A recursive call returns to 0x1c in a deeper frame first.
         let mut core = MockCore::new(0x14, &[0x18, 0x100, 0x1c, 0x108, 0x1c, 0x1e, 0x40], &[None]);
-        let mut in_stepped_frame = [false, true].into_iter();
+        let mut in_stepped_frame = [FrameMatch::Other, FrameMatch::Same].into_iter();
         let mut first_landing = true;
 
         let (_, pc) = step_through(
@@ -1259,10 +1507,145 @@ pub(crate) mod test {
                 }
             },
             |_| Ok(in_stepped_frame.next().unwrap()),
+            no_code,
         )
         .unwrap();
 
         assert_eq!(pc, 0x40);
+    }
+
+    /// A line that branches out at 0x18, and falls through at its end.
+    const BRANCHING_LINE: &[(u64, u64, Flow)] = &[
+        (0x10, 4, Flow::Next),
+        (0x14, 4, Flow::Next),
+        (
+            0x18,
+            4,
+            Flow::Jump {
+                target: 0x40,
+                conditional: true,
+            },
+        ),
+        (0x1c, 4, Flow::Next),
+    ];
+
+    fn code(instructions: &'static [(u64, u64, Flow)]) -> impl FnMut(&[Range<u64>]) -> LineCode {
+        move |_| LineCode::from_instructions(instructions)
+    }
+
+    #[test]
+    fn step_through_runs_to_the_stops_of_the_line() {
+        let mut core = MockCore::new(0x10, &[0x14, 0x18, 0x1c, 0x18, 0x40, 0x44], &[None, None]);
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::Stop(0x40)]),
+            |_| Ok(FrameMatch::Same),
+            code(BRANCHING_LINE),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x40);
+        assert_eq!(core.single_steps, 0);
+        assert_eq!(core.breakpoints, [None, None]);
+    }
+
+    #[test]
+    fn step_through_single_steps_a_call() {
+        let mut core = MockCore::new(
+            0x10,
+            &[0x14, 0x100, 0x104, 0x18, 0x1c, 0x20, 0x24],
+            &[None, None],
+        );
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::ReturnTo(0x18), Landing::Stop(0x20)]),
+            |_| Ok(FrameMatch::Same),
+            code(&[
+                (0x10, 4, Flow::Next),
+                (0x14, 4, Flow::Other),
+                (0x18, 4, Flow::Next),
+                (0x1c, 4, Flow::Next),
+            ]),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x20);
+        assert_eq!(core.single_steps, 1);
+    }
+
+    #[test]
+    fn step_through_runs_to_the_next_branch_without_enough_breakpoint_units() {
+        let mut core = MockCore::new(0x10, &[0x14, 0x18, 0x40, 0x44], &[Some(0x80)]);
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::Stop(0x40)]),
+            |_| Ok(FrameMatch::Same),
+            code(BRANCHING_LINE),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x40);
+        assert_eq!(core.single_steps, 1);
+        assert_eq!(core.breakpoints, [Some(0x80)]);
+    }
+
+    #[test]
+    fn step_through_single_steps_inside_an_it_block() {
+        let mut core = MockCore::new(0x10, &[0x14, 0x18, 0x40, 0x44], &[None, None]);
+        core.it_block = true;
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::Stop(0x40)]),
+            |_| Ok(FrameMatch::Same),
+            code(BRANCHING_LINE),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x40);
+        assert_eq!(core.single_steps, 3);
+    }
+
+    #[test]
+    fn step_through_accepts_a_stop_where_the_frame_is_unknown() {
+        // A tail call to a function without CFI moved the stack pointer.
+        let mut core = MockCore::new(0x10, &[0x14, 0x18, 0x40, 0x44, 0x40], &[None, None]);
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::Stop(0x40)]),
+            |_| Ok(FrameMatch::Guess(false)),
+            code(BRANCHING_LINE),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x40);
+        assert_eq!(core.trace, [0x44, 0x40]);
+    }
+
+    #[test]
+    fn step_through_ends_at_a_breakpoint_before_the_stops() {
+        let mut core = MockCore::new(0x10, &[0x14, 0x18, 0x1c, 0x20], &[Some(0x14), None, None]);
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[]),
+            |_| Ok(FrameMatch::Same),
+            code(BRANCHING_LINE),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x14);
+        assert_eq!(core.breakpoints, [Some(0x14), None, None]);
     }
 
     #[test]

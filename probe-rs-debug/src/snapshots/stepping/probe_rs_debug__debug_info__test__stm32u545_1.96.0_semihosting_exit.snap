@@ -6,7 +6,9 @@ expression: report
      at firmware/stm32u545/tests/cases.rs:233:18
          233 |         unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x18u32, in("r1") 0x2_0024u32) };
   over steps through 0x08000a8c..0x08000a90
+       stops at 0x08000a8c
   into steps through 0x08000a8c..0x08000a90
+       stops at 0x08000a8c
   out  error: Function "semihosting_exit_internal_error" is marked as `noreturn`. Cannot step out of this function.
 
 #1 semihosting_exit @ 0x080008e4

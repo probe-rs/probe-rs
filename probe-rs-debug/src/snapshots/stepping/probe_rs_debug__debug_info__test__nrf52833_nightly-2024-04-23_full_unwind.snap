@@ -6,7 +6,9 @@ expression: report
      at firmware/debugger-test/src/lib.rs:342:13
          342 |             core::arch::asm!("bkpt");
   over steps through 0x00006d78..0x00006d7c
+       stops at 0x00006d78, 0x00006dc8
   into steps through 0x00006d78..0x00006d7c
+       stops at 0x00006d78, 0x00006dc8
   out  0x00006d86 core/src/fmt/rt.rs:113:22
 
 #1 test_deep_stack @ 0x00006d80

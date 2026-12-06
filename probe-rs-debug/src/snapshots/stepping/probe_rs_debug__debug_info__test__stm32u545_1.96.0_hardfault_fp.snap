@@ -6,7 +6,9 @@ expression: report
      at firmware/stm32u545/tests/cases.rs:55:18
           55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
   over steps through 0x08000ab2..0x08000ab6
+       stops at 0x08000ab2
   into steps through 0x08000ab2..0x08000ab6
+       stops at 0x08000ab2
   out  error: Function "halt<4>" is marked as `noreturn`. Cannot step out of this function.
 
 #1 trivial_hardfault @ 0x08000ab2

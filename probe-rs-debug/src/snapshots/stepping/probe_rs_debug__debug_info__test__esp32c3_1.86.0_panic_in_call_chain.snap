@@ -5,7 +5,9 @@ expression: report
 #0 syscall_readonly (inlined) @ 0x42019ba4
      at semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:47:9
   over steps through 0x42019b8a..0x42019bac
+       stops at 0x42019ba4, 0x42019bac
   into steps through 0x42019b8a..0x42019bac
+       stops at 0x42019ba4, 0x42019bac
   out  0x42019bb2 semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:123:9
 
 #1 sys_exit_extended (inlined) @ 0x42019b8a

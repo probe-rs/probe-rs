@@ -6,7 +6,9 @@ expression: report
      at firmware/debugger-test/src/lib.rs:364:9
          364 |         core::arch::asm!("bkpt");
   over steps through 0x0000300e..0x00003010
+       stops at 0x0000300e
   into steps through 0x0000300e..0x00003010
+       stops at 0x0000300e
   out  0x00003010 firmware/nrf52833/tests/cases.rs:72:2
           72 | }
 

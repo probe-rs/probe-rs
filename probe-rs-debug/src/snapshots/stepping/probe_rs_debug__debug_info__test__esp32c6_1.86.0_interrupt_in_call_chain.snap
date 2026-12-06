@@ -6,7 +6,9 @@ expression: report
      at firmware/esp-common/common.rs:22:13
           22 |             asm!("ebreak")
   over steps through 0x4200a57c..0x4200a580
+       stops at 0x4200a56c, 0x4200a57c
   into steps through 0x4200a57c..0x4200a580
+       stops at 0x4200a56c, 0x4200a57c
   out  error: Function "halt<10>" is marked as `noreturn`. Cannot step out of this function.
 
 #1 interrupt_handler_inner @ 0x4200a56a

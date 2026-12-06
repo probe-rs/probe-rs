@@ -6,7 +6,9 @@ expression: report
      at firmware/stm32u545/tests/cases.rs:55:18
           55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
   over steps through 0x080009b8..0x080009bc
+       stops at 0x080009b8
   into steps through 0x080009b8..0x080009bc
+       stops at 0x080009b8
   out  error: Function "halt<3>" is marked as `noreturn`. Cannot step out of this function.
 
 #1 hf_inner @ 0x080009b8

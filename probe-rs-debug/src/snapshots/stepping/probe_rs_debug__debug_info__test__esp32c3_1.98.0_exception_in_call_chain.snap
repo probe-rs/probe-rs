@@ -5,7 +5,9 @@ expression: report
 #0 syscall_readonly (inlined) @ 0x42015314
      at semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:47:9
   over steps through 0x420152ee..0x420152f6, 0x420152fe..0x4201531c
+       stops at 0x420152f6, 0x42015314, 0x4201531c
   into steps through 0x420152ee..0x420152f6, 0x420152fe..0x4201531c
+       stops at 0x420152f6, 0x42015314, 0x4201531c
   out  0x42015322 semihosting-0.1.25/src/sys/arm_compat/syscall/riscv.rs:123:9
 
 #1 sys_exit_extended (inlined) @ 0x420152ee
