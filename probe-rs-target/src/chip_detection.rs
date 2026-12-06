@@ -4,12 +4,15 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_with::rust::maps_duplicate_key_is_error;
 
-use crate::serialize::{hex_keys_indexmap, hex_u_int};
+use crate::serialize::{hex_keys_indexmap, hex_option, hex_u_int};
 
 /// Vendor-specific chip detection information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ChipDetectionMethod {
+    /// Chip detection by identification registers in memory.
+    IdRegister(IdRegisterDetection),
+
     /// Microchip ATSAM chip detection information.
     AtsamDsu(AtsamDsuDetection),
 
@@ -51,6 +54,15 @@ pub enum ChipDetectionMethod {
 }
 
 impl ChipDetectionMethod {
+    /// Returns the identification register detection information if available.
+    pub fn as_id_register(&self) -> Option<&IdRegisterDetection> {
+        if let Self::IdRegister(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
     /// Returns the ATSAM detection information if available.
     pub fn as_atsam_dsu(&self) -> Option<&AtsamDsuDetection> {
         if let Self::AtsamDsu(v) = self {
@@ -178,6 +190,337 @@ pub struct MicrochipDsuDidDetection {
     #[serde(serialize_with = "hex_keys_indexmap")]
     #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
     pub variants: IndexMap<u8, String>,
+}
+
+/// Chip detection by identification registers in memory.
+///
+/// It is only tried on chips whose ROM table reports the manufacturer of the family.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "UncheckedIdRegisterDetection")]
+pub struct IdRegisterDetection {
+    /// Part number that the ROM table must report. Any part number matches if not set.
+    #[serde(serialize_with = "hex_option")]
+    pub rom_table_part: Option<u16>,
+
+    /// The registers and their fields. One of the field selects the target.
+    pub registers: Vec<IdRegister>,
+}
+
+impl IdRegisterDetection {
+    /// Returns the fields that must hold a value, with their register and the value.
+    pub fn matches(&self) -> impl Iterator<Item = (&IdRegister, &BitField, u32)> {
+        self.fields()
+            .filter_map(|(register, field, rule)| match rule {
+                FieldRule::Equals(value) => Some((register, field, *value)),
+                _ => None,
+            })
+    }
+
+    /// Returns the field that selects the target, with its register and the field value =>
+    /// Target name map.
+    pub fn selector(&self) -> Option<(&IdRegister, &BitField, &IndexMap<u32, String>)> {
+        self.fields()
+            .find_map(|(register, field, rule)| match rule {
+                FieldRule::Select(targets) => Some((register, field, targets)),
+                _ => None,
+            })
+    }
+
+    fn fields(&self) -> impl Iterator<Item = (&IdRegister, &BitField, &FieldRule)> {
+        self.registers.iter().flat_map(|register| {
+            register
+                .fields
+                .iter()
+                .map(move |(field, rule)| (register, field, rule))
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UncheckedIdRegisterDetection {
+    #[serde(default)]
+    rom_table_part: Option<u16>,
+    registers: Vec<IdRegister>,
+}
+
+impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
+    type Error = String;
+
+    fn try_from(unchecked: UncheckedIdRegisterDetection) -> Result<Self, Self::Error> {
+        let detection = IdRegisterDetection {
+            rom_table_part: unchecked.rom_table_part,
+            registers: unchecked.registers,
+        };
+
+        for register in &detection.registers {
+            let width = u8::from(register.width.unwrap_or(RegisterWidth::U32));
+            let mut used = 0u32;
+            for (field, rule) in &register.fields {
+                if field.msb >= width {
+                    return Err(format!(
+                        "field {field} does not fit in the {width}-bit register at {:#x}",
+                        register.address
+                    ));
+                }
+                if used & field.mask() != 0 {
+                    return Err(format!(
+                        "field {field} overlaps another field of the register at {:#x}",
+                        register.address
+                    ));
+                }
+                used |= field.mask();
+
+                let too_large = |value: u32| value & !(field.mask() >> field.lsb) != 0;
+                match rule {
+                    FieldRule::Ignored => {}
+                    FieldRule::Equals(value) if too_large(*value) => {
+                        return Err(format!("value {value:#x} does not fit in field {field}"));
+                    }
+                    FieldRule::Equals(_) => {}
+                    FieldRule::Select(targets) => {
+                        if let Some(value) = targets.keys().find(|value| too_large(**value)) {
+                            return Err(format!("value {value:#x} does not fit in field {field}"));
+                        }
+                    }
+                }
+            }
+        }
+
+        let selectors = detection
+            .fields()
+            .filter(|(_, _, rule)| matches!(rule, FieldRule::Select(_)))
+            .count();
+        if selectors != 1 {
+            return Err(format!(
+                "expected exactly one field that selects the target, found {selectors}"
+            ));
+        }
+
+        Ok(detection)
+    }
+}
+
+/// An identification register.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdRegister {
+    /// Address of the register.
+    #[serde(serialize_with = "hex_u_int")]
+    pub address: u64,
+
+    /// Access width of the register, 32 bits if not set.
+    #[serde(default)]
+    pub width: Option<RegisterWidth>,
+
+    /// The fields of the register, and what is done with their value.
+    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
+    pub fields: IndexMap<BitField, FieldRule>,
+}
+
+/// A field of a register, written `<name>_<msb>_<lsb>`, e.g. `pnmid_27_20`.
+///
+/// The name only describes the field.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct BitField {
+    /// Name of the field.
+    pub name: String,
+    /// The most significant bit of the field.
+    pub msb: u8,
+    /// The least significant bit of the field.
+    pub lsb: u8,
+}
+
+impl BitField {
+    /// Returns the bits of the field, in place.
+    pub fn mask(&self) -> u32 {
+        (u32::MAX >> (31 - self.msb)) & (u32::MAX << self.lsb)
+    }
+
+    /// Returns the field of the register `value`, shifted down to bit 0.
+    pub fn extract(&self, value: u32) -> u32 {
+        (value & self.mask()) >> self.lsb
+    }
+}
+
+impl std::fmt::Display for BitField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}_{}_{}", self.name, self.msb, self.lsb)
+    }
+}
+
+impl TryFrom<String> for BitField {
+    type Error = String;
+
+    fn try_from(key: String) -> Result<Self, Self::Error> {
+        let error = || format!("expected a field written <name>_<msb>_<lsb>, found {key:?}");
+
+        let mut parts = key.rsplitn(3, '_');
+        let (Some(lsb), Some(msb), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(error());
+        };
+        let (Ok(msb), Ok(lsb)) = (msb.parse::<u8>(), lsb.parse::<u8>()) else {
+            return Err(error());
+        };
+        if name.is_empty() {
+            return Err(error());
+        }
+        if msb < lsb || msb > 31 {
+            return Err(format!(
+                "field {key:?} must have its most significant bit first, at most 31"
+            ));
+        }
+
+        Ok(Self {
+            name: name.to_owned(),
+            msb,
+            lsb,
+        })
+    }
+}
+
+impl From<BitField> for String {
+    fn from(field: BitField) -> Self {
+        field.to_string()
+    }
+}
+
+/// What is done with the value of a register field.
+///
+/// In a target description, a number is [`Equals`](Self::Equals), a map is
+/// [`Select`](Self::Select) and `~` is [`Ignored`](Self::Ignored).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldRule {
+    /// The value is not checked. The field is only listed to describe the register.
+    Ignored,
+
+    /// The field must hold this value.
+    Equals(u32),
+
+    /// The value selects the target: field value => Target name.
+    Select(IndexMap<u32, String>),
+}
+
+/// [`FieldRule`] in formats that are not human-readable, which cannot tell the variants apart by
+/// their value.
+#[derive(Serialize, Deserialize)]
+#[serde(rename = "FieldRule")]
+enum TaggedFieldRule {
+    Ignored,
+    Equals(u32),
+    Select(IndexMap<u32, String>),
+}
+
+impl Serialize for FieldRule {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if !serializer.is_human_readable() {
+            let tagged = match self {
+                FieldRule::Ignored => TaggedFieldRule::Ignored,
+                FieldRule::Equals(value) => TaggedFieldRule::Equals(*value),
+                FieldRule::Select(targets) => TaggedFieldRule::Select(targets.clone()),
+            };
+            return tagged.serialize(serializer);
+        }
+
+        match self {
+            FieldRule::Ignored => serializer.serialize_unit(),
+            FieldRule::Equals(value) => hex_u_int(value, serializer),
+            FieldRule::Select(targets) => hex_keys_indexmap(targets, serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FieldRule {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        if !deserializer.is_human_readable() {
+            return Ok(match TaggedFieldRule::deserialize(deserializer)? {
+                TaggedFieldRule::Ignored => FieldRule::Ignored,
+                TaggedFieldRule::Equals(value) => FieldRule::Equals(value),
+                TaggedFieldRule::Select(targets) => FieldRule::Select(targets),
+            });
+        }
+        deserializer.deserialize_any(FieldRuleVisitor)
+    }
+}
+
+struct FieldRuleVisitor;
+
+impl<'de> serde::de::Visitor<'de> for FieldRuleVisitor {
+    type Value = FieldRule;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a field value, a map of field values to target names, or ~")
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> Result<FieldRule, E> {
+        Ok(FieldRule::Ignored)
+    }
+
+    fn visit_none<E: serde::de::Error>(self) -> Result<FieldRule, E> {
+        Ok(FieldRule::Ignored)
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<FieldRule, E> {
+        u32::try_from(value)
+            .map(FieldRule::Equals)
+            .map_err(|_| E::invalid_value(serde::de::Unexpected::Unsigned(value), &self))
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<FieldRule, E> {
+        u32::try_from(value)
+            .map(FieldRule::Equals)
+            .map_err(|_| E::invalid_value(serde::de::Unexpected::Signed(value), &self))
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<FieldRule, A::Error> {
+        let mut targets = IndexMap::new();
+        while let Some((value, target)) = map.next_entry::<u32, String>()? {
+            if targets.insert(value, target).is_some() {
+                return Err(serde::de::Error::custom(format!(
+                    "duplicate field value {value:#x}"
+                )));
+            }
+        }
+        Ok(FieldRule::Select(targets))
+    }
+}
+
+/// The access width of a register, in bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub enum RegisterWidth {
+    /// 8 bits
+    U8,
+    /// 16 bits
+    U16,
+    /// 32 bits
+    U32,
+}
+
+impl TryFrom<u8> for RegisterWidth {
+    type Error = String;
+
+    fn try_from(bits: u8) -> Result<Self, Self::Error> {
+        match bits {
+            8 => Ok(Self::U8),
+            16 => Ok(Self::U16),
+            32 => Ok(Self::U32),
+            _ => Err(format!(
+                "unsupported register width {bits}, expected 8, 16 or 32"
+            )),
+        }
+    }
+}
+
+impl From<RegisterWidth> for u8 {
+    fn from(width: RegisterWidth) -> Self {
+        match width {
+            RegisterWidth::U8 => 8,
+            RegisterWidth::U16 => 16,
+            RegisterWidth::U32 => 32,
+        }
+    }
 }
 
 /// Espressif chip detection information.
@@ -404,4 +747,122 @@ pub struct TiCfgApDetection {
     #[serde(serialize_with = "hex_keys_indexmap")]
     #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
     pub variants: IndexMap<u32, String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id_register(yaml: &str) -> Result<IdRegisterDetection, yaml_serde::Error> {
+        yaml_serde::from_str(yaml)
+    }
+
+    const DSU_DID: &str = "
+        rom_table_part: 0xcd0
+        registers:
+        - address: 0x41002120
+          fields:
+            ver_31_28: ~
+            pnmid_27_20: 0xba
+            pndid_19_12: { 0xa: Chip }
+            manid_11_1: 0x29
+            fv_0_0: 1";
+
+    #[test]
+    fn id_register_fields() {
+        let method: ChipDetectionMethod =
+            yaml_serde::from_str(&format!("!IdRegister\n{DSU_DID}")).unwrap();
+        let method = method.as_id_register().unwrap();
+
+        let matches = method
+            .matches()
+            .map(|(_, field, value)| (field.to_string(), value))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            matches,
+            [
+                ("pnmid_27_20".to_owned(), 0xba),
+                ("manid_11_1".to_owned(), 0x29),
+                ("fv_0_0".to_owned(), 1)
+            ]
+        );
+
+        let did = 0x0ba0_a053;
+        let (register, field, targets) = method.selector().unwrap();
+        assert_eq!(register.address, 0x41002120);
+        assert_eq!(field.mask(), 0x000f_f000);
+        assert_eq!(targets[&field.extract(did)], "Chip");
+    }
+
+    #[test]
+    fn id_register_full_width_field() {
+        let field = BitField::try_from("part_31_0".to_owned()).unwrap();
+        assert_eq!(field.mask(), u32::MAX);
+        assert_eq!(field.extract(0x52805), 0x52805);
+    }
+
+    #[test]
+    fn id_register_round_trips() {
+        let method = id_register(DSU_DID).unwrap();
+        let yaml = yaml_serde::to_string(&method).unwrap();
+        let round_tripped = id_register(&yaml.replace('\'', "")).unwrap();
+        assert_eq!(
+            round_tripped.registers[0].fields,
+            method.registers[0].fields
+        );
+    }
+
+    #[test]
+    fn id_register_rejects_invalid_fields() {
+        for (fields, error) in [
+            ("pnmid: 0xba", "<name>_<msb>_<lsb>"),
+            ("pnmid_20_27: 0xba", "most significant bit first"),
+            ("pnmid_32_20: 0xba", "most significant bit first"),
+            ("pnmid_27_20: 0x1ba", "does not fit"),
+            ("pnmid_27_20: { 0x1ba: Chip }", "does not fit"),
+            ("pnmid_27_20: 0xba\n            pndid_20_12: ~", "overlaps"),
+            ("pnmid_27_20: 0xba", "exactly one field"),
+            (
+                "a_7_0: { 0x1: A }\n            b_15_8: { 0x1: B }",
+                "exactly one field",
+            ),
+        ] {
+            let yaml = format!(
+                "registers:\n        - address: 0x0\n          fields:\n            {fields}"
+            );
+            let result = id_register(&yaml);
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|e| e.to_string().contains(error)),
+                "{fields}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn id_register_rejects_field_outside_width() {
+        let result = id_register(
+            "registers:\n- address: 0x0\n  width: 8\n  fields:\n    devsel_15_0: { 0x1: A }",
+        );
+        assert!(result.is_err_and(|e| e.to_string().contains("does not fit")));
+    }
+
+    #[test]
+    fn id_register_rejects_unsupported_width() {
+        let result = id_register("registers:\n- address: 0x0\n  width: 24\n  fields: {}");
+        assert!(result.is_err());
+    }
+
+    #[cfg(feature = "postcard")]
+    #[test]
+    fn id_register_postcard_round_trips() {
+        let method = id_register(DSU_DID).unwrap();
+        let bytes = postcard::to_stdvec(&method).unwrap();
+        let round_tripped: IdRegisterDetection = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(
+            round_tripped.registers[0].fields,
+            method.registers[0].fields
+        );
+    }
 }
