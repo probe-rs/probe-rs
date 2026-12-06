@@ -1,0 +1,1 @@
+Replaced the `AtsamDsu`, `NordicConfigId`, `NordicFicrInfo` and `NxpMcxa` chip detection methods with the `IdRegister` detection method, which identifies an ARM chip by the bit fields of identification registers in memory.

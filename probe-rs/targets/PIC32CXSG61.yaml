@@ -3,14 +3,20 @@ manufacturer:
   id: 0x1f
   cc: 0x0
 chip_detection:
-- !AtsamDsu
-  processor: 6
-  family: 3
-  series: 2
-  # All variants have the max 1MB+256KB configuration
-  variants:
-    0x0: PIC32CX1025SG61128 # 128 pin
-    0x1: PIC32CX1025SG61100 # 100 pin
+- !IdRegister
+  rom_table_part: 0xcd0
+  registers:
+  - address: 0x41002118 # DSU DID
+    fields:
+      processor_31_28: 6
+      family_27_23: 3
+      series_21_16: 2
+      die_15_12: ~
+      revision_11_8: ~
+      # All variants have the max 1MB+256KB configuration
+      devsel_7_0:
+        0x0: PIC32CX1025SG61128 # 128 pin
+        0x1: PIC32CX1025SG61100 # 100 pin
 variants:
 - name: PIC32CX1025SG61100
   cores:

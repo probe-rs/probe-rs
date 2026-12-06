@@ -622,9 +622,11 @@ chip_detection:
 - !TiIcepick
   icepick_id: 0x1234
   variants: []
-- !NordicConfigId
-  configid_address: 0x10000130
-  hwid: {}
+- !IdRegister
+  registers:
+  - address: 0x10000130
+    fields:
+      hwid_15_0: {}
 variants:
 - name: Test Chip
   cores:
