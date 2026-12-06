@@ -5,8 +5,7 @@ expression: report
 #0 halt<7> (inlined) @ 0x42017c65
      at firmware/esp-common/common.rs:26:13
           26 |             asm!("break 1, 15")
-  over 0x42017c6b firmware/esp-common/common.rs:234:31
-         234 |     let result = window_spill(depth - 1);
+  over steps through 0x42017c65..0x42017c6b
   into steps through 0x42017c65..0x42017c6b
   out  error: Function "halt<7>" is marked as `noreturn`. Cannot step out of this function.
 
@@ -25,6 +24,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #3 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -33,6 +33,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #4 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -41,6 +42,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #5 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -49,6 +51,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #6 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -57,6 +60,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #7 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -65,6 +69,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #8 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -73,6 +78,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #9 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -81,6 +87,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #10 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -89,6 +96,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #11 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -97,6 +105,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #12 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -105,6 +114,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #13 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -113,6 +123,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #14 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -121,6 +132,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #15 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -129,6 +141,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #16 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -137,6 +150,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #17 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -145,6 +159,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #18 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -153,6 +168,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #19 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -161,6 +177,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #20 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -169,6 +186,7 @@ expression: report
          235 |     black_box(result + local)
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #21 window_spill @ 0x42017c7c
      at firmware/esp-common/common.rs:234:18
@@ -177,6 +195,7 @@ expression: report
          125 |     }
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42017c7f
 
 #22 window_spill @ 0x42015d78
      at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:124:9
@@ -184,6 +203,7 @@ expression: report
   out  error: Could not identify a valid breakpoint for address: 0x42012205. Please consider using instruction level stepping.
   into 0x42017c15 firmware/esp-common/common.rs:230:27
          230 |     let local = black_box(depth * 3);
+  over returns to 0x42015d7b
 
 #23 __embedded_test_start::{closure#5} @ 0x42012202
      at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
@@ -191,43 +211,51 @@ expression: report
   out  error: Function "__embedded_test_start::{closure#5}" is marked as `noreturn`. Cannot step out of this function.
   into 0x42015d78 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:124:9
          124 |         super::common::window_spill(20);
+  over returns to 0x42012205
 
 #24 call_once<__embedded_test_start::{closure_env#5}, ()> @ 0x42016df1
      at core/src/ops/function.rs:250:5
   out  error: Function "call_once<__embedded_test_start::{closure_env#5}, ()>" is marked as `noreturn`. Cannot step out of this function.
   into 0x420121fc firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
           79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  over returns to 0x42016df4
 
 #25 run_tests<801> @ 0x42016b3a
      at embedded-test-0.6.2/src/export.rs:96:13
   out  error: Function "run_tests<801>" is marked as `noreturn`. Cannot step out of this function.
   into 0x42016df1 core/src/ops/function.rs:250:5
+  over returns to 0x42016b3d
 
 #26 __embedded_test_start @ 0x42015cfe
      at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
           79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
   out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
   into 0x42016892 embedded-test-0.6.2/src/export.rs:57:17
+  over returns to 0x42015d01
 
 #27 ensure_linker_file_was_added_to_rustflags @ 0x42018e72
      at embedded-test-0.6.2/src/export.rs:15:14
   out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
   into 0x42015863 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
           79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  over returns to 0x42018e75
 
 #28 __embedded_test_entry @ 0x42015852
      at firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
           79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
   out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
   into 0x42018e72 embedded-test-0.6.2/src/export.rs:15:14
+  over returns to 0x42015855
 
 #29 Reset @ 0x4201c5cb
      at xtensa-lx-rt-0.19.0/src/lib.rs:83:9
   out  error: Function "Reset" is marked as `noreturn`. Cannot step out of this function.
   into 0x42015852 firmware/esp-hal-1.0.0-beta.1/tests/cases.rs:79:1
           79 | #[embedded_test::tests(executor = esp_hal_embassy::Executor::new())]
+  over returns to 0x4201c5ce
 
 #30 ESP32Reset @ 0x4037860a
      at esp-hal-1.0.0-beta.1/src/soc/esp32s3/mod.rs:174:14
   out  error: Function "ESP32Reset" is marked as `noreturn`. Cannot step out of this function.
   into 0x4201c57e xtensa-lx-rt-0.19.0/src/lib.rs:62:9
+  over returns to 0x4037860d

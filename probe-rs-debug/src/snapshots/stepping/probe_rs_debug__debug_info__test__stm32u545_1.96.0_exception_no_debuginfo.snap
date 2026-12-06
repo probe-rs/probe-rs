@@ -3,7 +3,7 @@ source: probe-rs-debug/src/debug_info.rs
 expression: report
 ---
 #0 <unknown function @ 0x08000830> @ 0x08000830
-  over error: No function DIE's at address 0x8000830.
+  over error: No debug information available for the instruction at 0x08000830. Please consider using instruction level stepping.
   into error: No debug information available for the instruction at 0x08000830. Please consider using instruction level stepping.
   out  error: No function DIE's at address 0x8000830.
 
@@ -33,3 +33,4 @@ expression: report
          155 |     nodbg_b();
   out  error: The stack has no caller frame to step out to.
   into 0x08000a22 core/src/ptr/mod.rs:2095:9
+  over returns to 0x08000a12

@@ -5,8 +5,7 @@ expression: report
 #0 test_deep_stack @ 0x100069a4
      at firmware/debugger-test/src/lib.rs:342:13
          342 |             core::arch::asm!("bkpt");
-  over 0x100069a8 firmware/debugger-test/src/lib.rs:337:25
-         337 |         test_deep_stack(internal_depth_measure);
+  over steps through 0x100069a4..0x100069a8
   into steps through 0x100069a4..0x100069a8
   out  0x100069b2 core/src/fmt/rt.rs:113:22
 
@@ -16,6 +15,7 @@ expression: report
   out  0x100069b2 core/src/fmt/rt.rs:113:22
   into 0x10006952 firmware/debugger-test/src/lib.rs:331:34
          331 |     let internal_depth_measure = stack_depth + 1;
+  over returns to 0x100069ae
 
 #2 test_deep_stack @ 0x100069ac
      at firmware/debugger-test/src/lib.rs:337:9
@@ -23,6 +23,7 @@ expression: report
   out  0x100069b2 core/src/fmt/rt.rs:113:22
   into 0x10006952 firmware/debugger-test/src/lib.rs:331:34
          331 |     let internal_depth_measure = stack_depth + 1;
+  over returns to 0x100069ae
 
 #3 test_deep_stack @ 0x100069ac
      at firmware/debugger-test/src/lib.rs:337:9
@@ -30,6 +31,7 @@ expression: report
   out  0x100069b2 core/src/fmt/rt.rs:113:22
   into 0x10006952 firmware/debugger-test/src/lib.rs:331:34
          331 |     let internal_depth_measure = stack_depth + 1;
+  over returns to 0x100069ae
 
 #4 test_deep_stack @ 0x100069ac
      at firmware/debugger-test/src/lib.rs:337:9
@@ -37,6 +39,7 @@ expression: report
   out  0x100069b2 core/src/fmt/rt.rs:113:22
   into 0x10006952 firmware/debugger-test/src/lib.rs:331:34
          331 |     let internal_depth_measure = stack_depth + 1;
+  over returns to 0x100069ae
 
 #5 test_deep_stack @ 0x100069ac
      at firmware/debugger-test/src/lib.rs:337:9
@@ -45,6 +48,7 @@ expression: report
          326 |     (loop_counter, rtt_channels.up.1)
   into 0x10006952 firmware/debugger-test/src/lib.rs:331:34
          331 |     let internal_depth_measure = stack_depth + 1;
+  over returns to 0x100069ae
 
 #6 setup_data_types @ 0x100068b6
      at firmware/debugger-test/src/lib.rs:324:5
@@ -53,6 +57,7 @@ expression: report
          110 |         loop {
   into 0x10006952 firmware/debugger-test/src/lib.rs:331:34
          331 |     let internal_depth_measure = stack_depth + 1;
+  over returns to 0x100068b8
 
 #7 full_unwind @ 0x10001af8
      at firmware/rp2040/tests/cases.rs:109:58
@@ -60,6 +65,7 @@ expression: report
   out  error: Could not identify a valid breakpoint for address: 0x10001eda. Please consider using instruction level stepping.
   into 0x10005d04 firmware/debugger-test/src/lib.rs:203:9
          203 |     let int8_minus_twenty_three: i8 = -23;
+  over returns to 0x10001afa
 
 #8 __embedded_test_start::{closure#0} @ 0x10001ed8
      at firmware/rp2040/tests/cases.rs:103:1
@@ -67,37 +73,44 @@ expression: report
   out  error: Function "__embedded_test_start::{closure#0}" is marked as `noreturn`. Cannot step out of this function.
   into 0x10001af6 firmware/rp2040/tests/cases.rs:109:58
          109 |         let (mut loop_counter, mut binary_rtt_channel) = setup_data_types();
+  over returns to 0x10001eda
 
 #9 call_once<__embedded_test_start::{closure_env#0}, ()> @ 0x10000db6
      at core/src/ops/function.rs:250:5
   out  error: Function "call_once<__embedded_test_start::{closure_env#0}, ()>" is marked as `noreturn`. Cannot step out of this function.
   into 0x10001ed4 firmware/rp2040/tests/cases.rs:103:1
          103 | #[embedded_test::tests]
+  over returns to 0x10000db8
 
 #10 run_tests<795> @ 0x10000bcc
      at embedded-test-0.6.2/src/export.rs:96:13
   out  error: Function "run_tests<795>" is marked as `noreturn`. Cannot step out of this function.
   into 0x10000db4 core/src/ops/function.rs:250:5
+  over returns to 0x10000bce
 
 #11 __embedded_test_start @ 0x10001aa2
      at firmware/rp2040/tests/cases.rs:103:1
          103 | #[embedded_test::tests]
   out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
   into 0x10000a40 embedded-test-0.6.2/src/export.rs:57:17
+  over returns to 0x10001aa4
 
 #12 ensure_linker_file_was_added_to_rustflags @ 0x100035e6
      at embedded-test-0.6.2/src/export.rs:15:14
   out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
   into 0x1000183a firmware/rp2040/tests/cases.rs:103:1
          103 | #[embedded_test::tests]
+  over returns to 0x100035e8
 
 #13 __embedded_test_entry @ 0x1000182e
      at firmware/rp2040/tests/cases.rs:103:1
          103 | #[embedded_test::tests]
   out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
   into 0x100035e4 embedded-test-0.6.2/src/export.rs:15:14
+  over returns to 0x10001830
 
 #14 Reset @ 0x100001e4
   out  error: No function DIE's at address 0x100001e4.
   into 0x1000182c firmware/rp2040/tests/cases.rs:103:1
          103 | #[embedded_test::tests]
+  over error: No debug information available for the instruction at 0x100001e4. Please consider using instruction level stepping.

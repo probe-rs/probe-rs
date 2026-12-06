@@ -5,7 +5,7 @@ expression: report
 #0 halt<4> (inlined) @ 0x08000ab2
      at firmware/stm32u545/tests/cases.rs:55:18
           55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
-  over error: Function "halt<4>" is marked as `noreturn`. Cannot step out of this function.
+  over steps through 0x08000ab2..0x08000ab6
   into steps through 0x08000ab2..0x08000ab6
   out  error: Function "halt<4>" is marked as `noreturn`. Cannot step out of this function.
 
@@ -43,6 +43,7 @@ expression: report
          133 |     fp_level_b();
   out  error: Could not identify a valid breakpoint for address: 0x08000956. Please consider using instruction level stepping.
   into 0x080009ae core/src/ptr/mod.rs:2182:9
+  over returns to 0x0800099a
 
 #7 __hardfault_fp_entrypoint @ 0x08000954
      at firmware/stm32u545/tests/cases.rs:248:1
@@ -50,23 +51,28 @@ expression: report
   out  error: Function "__hardfault_fp_entrypoint" is marked as `noreturn`. Cannot step out of this function.
   into 0x08000996 firmware/stm32u545/tests/cases.rs:133:5
          133 |     fp_level_b();
+  over returns to 0x08000956
 
 #8 __embedded_test_start @ 0x08000f7e
      at embedded-test-0.7.3/src/export.rs:88:13
   out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
   into 0x08000952 firmware/stm32u545/tests/cases.rs:248:1
          248 | #[embedded_test::tests]
+  over returns to 0x08000f80
 
 #9 ensure_linker_file_was_added_to_rustflags @ 0x08000c84
      at embedded-test-0.7.3/src/export.rs:54:14
   out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
   into 0x08000e6c embedded-test-0.7.3/src/semihosting.rs:14:14
+  over returns to 0x08000c86
 
 #10 __embedded_test_entry @ 0x0800100a
      at embedded-test-0.7.3/src/export.rs:43:5
   out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
   into 0x08000c82 embedded-test-0.7.3/src/export.rs:54:14
+  over returns to 0x0800100c
 
 #11 Reset @ 0x080007fa
   out  error: No function DIE's at address 0x80007fa.
   into 0x08001008 embedded-test-0.7.3/src/export.rs:43:5
+  over error: No debug information available for the instruction at 0x080007fa. Please consider using instruction level stepping.
