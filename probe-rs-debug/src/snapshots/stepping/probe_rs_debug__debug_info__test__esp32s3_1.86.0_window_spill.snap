@@ -6,7 +6,9 @@ expression: report
      at firmware/esp-common/common.rs:26:13
           26 |             asm!("break 1, 15")
   over steps through 0x42017c65..0x42017c6b
+       stops at 0x42017c5c, 0x42017c65
   into steps through 0x42017c65..0x42017c6b
+       stops at 0x42017c5c, 0x42017c65
   out  error: Function "halt<7>" is marked as `noreturn`. Cannot step out of this function.
 
 #1 window_spill @ 0x42017c59

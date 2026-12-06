@@ -6,7 +6,9 @@ expression: report
      at firmware/esp-common/common.rs:22:13
           22 |             asm!("ebreak")
   over steps through 0x42011336..0x4201133a
+       stops at 0x4201131e, 0x42011336
   into steps through 0x42011336..0x4201133a
+       stops at 0x4201131e, 0x42011336
   out  error: Function "halt<13>" is marked as `noreturn`. Cannot step out of this function.
 
 #1 async async_level_b @ 0x4201131c

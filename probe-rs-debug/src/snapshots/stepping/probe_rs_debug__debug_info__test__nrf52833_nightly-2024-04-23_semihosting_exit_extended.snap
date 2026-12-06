@@ -6,7 +6,9 @@ expression: report
      at firmware/nrf52833/tests/cases.rs:92:18
           92 |         unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x20u32, in("r1") parameters.as_ptr()) };
   over steps through 0x00002fbc..0x00002fca
+       stops at 0x00002fc6
   into steps through 0x00002fbc..0x00002fca
+       stops at 0x00002fc6
   out  error: Function "semihosting_exit_extended" is marked as `noreturn`. Cannot step out of this function.
 
 #1 semihosting_exit_extended @ 0x000036a8

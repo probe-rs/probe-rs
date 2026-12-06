@@ -6,7 +6,9 @@ expression: report
      at firmware/esp-common/common.rs:61:9
           61 |         asm!(
   over steps through 0x4200b83e..0x4200b85e
+       stops at 0x4200b856, 0x4200b85e
   into steps through 0x4200b83e..0x4200b85e
+       stops at 0x4200b856, 0x4200b85e
   out  0x4200b85e firmware/esp-common/common.rs:89:9
           89 |         semihosting_call(0x18, 0x2_0024);
 

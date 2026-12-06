@@ -6,7 +6,9 @@ expression: report
      at firmware/rp2040/tests/cases.rs:98:18
           98 |         unsafe { core::arch::asm!("bkpt #0xAB", in("r0") 0x20u32, in("r1") parameters.as_ptr()) };
   over steps through 0x10002e84..0x10002e98
+       stops at 0x10002e8e, 0x10002e98
   into steps through 0x10002e84..0x10002e98
+       stops at 0x10002e8e, 0x10002e98
   out  error: Function "semihosting_exit_extended" is marked as `noreturn`. Cannot step out of this function.
 
 #1 semihosting_exit_extended @ 0x10001bf2

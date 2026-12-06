@@ -6,7 +6,9 @@ expression: report
      at firmware/debugger-test/src/lib.rs:364:9
          364 |         core::arch::asm!("bkpt");
   over steps through 0x1000be76..0x1000be78
+       stops at 0x1000be76
   into steps through 0x1000be76..0x1000be78
+       stops at 0x1000be76
   out  0x1000be78 firmware/rp2040/tests/cases.rs:71:9
           71 |         software_breakpoint();
 

@@ -5,7 +5,9 @@ expression: report
 #0 syscall_readonly (inlined) @ 0x4201958d
      at semihosting-0.1.25/src/sys/arm_compat/syscall/xtensa.rs:35:9
   over steps through 0x4201958d..0x42019592
+       stops at 0x4201958d, 0x42019592
   into steps through 0x4201958d..0x42019592
+       stops at 0x4201958d, 0x42019592
   out  0x4201959a semihosting-0.1.25/src/sys/arm_compat/syscall/xtensa.rs:111:9
 
 #1 sys_exit_extended (inlined) @ 0x4201958d

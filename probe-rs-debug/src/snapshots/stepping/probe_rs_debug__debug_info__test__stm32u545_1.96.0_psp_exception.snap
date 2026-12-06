@@ -6,7 +6,9 @@ expression: report
      at firmware/stm32u545/tests/cases.rs:55:18
           55 |         unsafe { asm!("bkpt #{id}", id = const ID) };
   over steps through 0x08000a5a..0x08000a5e
+       stops at 0x08000a5a
   into steps through 0x08000a5a..0x08000a5e
+       stops at 0x08000a5a
   out  error: Function "halt<5>" is marked as `noreturn`. Cannot step out of this function.
 
 #1 psp_handler_inner @ 0x08000a5a

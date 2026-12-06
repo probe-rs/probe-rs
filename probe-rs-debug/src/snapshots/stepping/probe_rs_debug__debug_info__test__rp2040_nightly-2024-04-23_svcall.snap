@@ -6,7 +6,9 @@ expression: report
      at firmware/debugger-test/src/lib.rs:364:9
          364 |         core::arch::asm!("bkpt");
   over steps through 0x10002ede..0x10002ee0
+       stops at 0x10002ede
   into steps through 0x10002ede..0x10002ee0
+       stops at 0x10002ede
   out  0x10002ee0 firmware/rp2040/tests/cases.rs:78:2
           78 | }
 

@@ -6,7 +6,9 @@ expression: report
      at firmware/esp-common/common.rs:22:13
           22 |             asm!("ebreak")
   over steps through 0x4200a55e..0x4200a562
+       stops at 0x4200a54e, 0x4200a55e
   into steps through 0x4200a55e..0x4200a562
+       stops at 0x4200a54e, 0x4200a55e
   out  error: Function "halt<14>" is marked as `noreturn`. Cannot step out of this function.
 
 #1 ExceptionHandler @ 0x4200a54c

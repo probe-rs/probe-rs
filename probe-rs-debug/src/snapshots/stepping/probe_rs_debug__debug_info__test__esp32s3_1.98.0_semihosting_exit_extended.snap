@@ -6,7 +6,9 @@ expression: report
      at firmware/esp-common/common.rs:76:9
           76 |         asm!("break 1, 14", inout("a2") op => _, in("a3") parameter)
   over steps through 0x4201331f..0x42013331
+       stops at 0x4201332e
   into steps through 0x4201331f..0x42013331
+       stops at 0x4201332e
   out  0x42013331 firmware/esp-common/common.rs:99:9
           99 |         semihosting_call(0x20, parameters.as_ptr() as usize);
 

@@ -6,7 +6,9 @@ expression: report
      at firmware/esp-common/common.rs:22:13
           22 |             asm!("ebreak")
   over steps through 0x4201622c..0x42016234
+       stops at 0x4201621c, 0x4201622c, 0x42016234
   into steps through 0x4201622c..0x42016234
+       stops at 0x4201621c, 0x4201622c, 0x42016234
   out  error: Function "halt<1>" is marked as `noreturn`. Cannot step out of this function.
 
 #1 walk_sensors @ 0x4201621a

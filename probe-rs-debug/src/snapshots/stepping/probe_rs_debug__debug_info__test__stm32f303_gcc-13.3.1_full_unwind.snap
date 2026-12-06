@@ -5,7 +5,9 @@ expression: report
 #0 record @ 0x08000112
      at ././main.cpp:81:17
   over steps through 0x08000112..0x08000114
+       stops at 0x08000112
   into steps through 0x08000112..0x08000114
+       stops at 0x08000112
   out  0x08000158 ././main.cpp:90:5
 
 #1 poll @ 0x08000156

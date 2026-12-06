@@ -5,7 +5,9 @@ expression: report
 #0 panic_handler : ERROR : The coredump does not include the memory for address 0x3fceb320 of size 0x10 @ 0x420045e3
      at C:/_Espressif/esp-coredump/src/lib.rs:34:9
   over steps through 0x420045e3..0x420045e6
+       stops at 0x420045e3
   into steps through 0x420045e3..0x420045e6
+       stops at 0x420045e3
   out  error: Function "panic_handler" is marked as `noreturn`. Cannot step out of this function.
 
 #1 panic_fmt @ 0x4200587a
