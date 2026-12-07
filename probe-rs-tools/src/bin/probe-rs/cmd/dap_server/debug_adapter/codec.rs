@@ -8,16 +8,22 @@ pub mod decoder;
 pub mod encoder;
 
 pub(crate) struct DapCodec<T: Serialize + for<'a> Deserialize<'a>> {
-    length: Option<usize>,
-    header_received: bool,
+    state: DecodeState,
     _pd: PhantomData<T>,
+}
+
+/// The part of a frame that the decoder reads next.
+enum DecodeState {
+    /// Header lines, with the `Content-Length` read so far.
+    Header { length: Option<usize> },
+    /// The content, after the header.
+    Content { length: usize },
 }
 
 impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> DapCodec<T> {
     pub(crate) fn new() -> Self {
         Self {
-            length: None,
-            header_received: false,
+            state: DecodeState::Header { length: None },
             _pd: PhantomData,
         }
     }
