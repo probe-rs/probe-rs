@@ -303,7 +303,6 @@ pub async fn connect(
 
     let req = ClientRequestBuilder::new(uri).with_header("User-Agent", user_agent);
 
-    // TODO: implement something more secure
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let rustls_connector = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
