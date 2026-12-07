@@ -64,7 +64,7 @@ itm = { version = "0.9.0-rc.1", default-features = false }
 parse_int = "0.9"
 libtest-mimic = "0.8.2"
 fastrand = "2.1"
-object = { version = "0.40", default-features = false, features = [
+object = { version = "0.41", default-features = false, features = [
     "elf",
     "read_core",
     "std",

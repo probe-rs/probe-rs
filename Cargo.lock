@@ -2883,6 +2883,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11dbdb66876026054e4ffc8d757d862bdf5df5aebd5c0b95a41f17832a94f7d2"
+dependencies = [
+ "flate2",
+ "memchr",
+ "ruzstd",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3190,7 +3201,7 @@ dependencies = [
  "md-5 0.11.0",
  "nix 0.32.0",
  "nusb",
- "object 0.40.0",
+ "object 0.41.0",
  "parking_lot 0.13.0",
  "pretty_assertions",
  "probe-rs-target",
@@ -3218,7 +3229,7 @@ dependencies = [
  "gimli 0.34.0",
  "insta",
  "itertools 0.15.0",
- "object 0.40.0",
+ "object 0.41.0",
  "parse_int",
  "pretty_assertions",
  "probe-rs",
@@ -3358,7 +3369,7 @@ dependencies = [
  "linkme",
  "num-traits",
  "nusb",
- "object 0.40.0",
+ "object 0.41.0",
  "parking_lot 0.13.0",
  "parse_int",
  "postcard-rpc",
@@ -3410,7 +3421,7 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "flate2",
- "object 0.40.0",
+ "object 0.41.0",
  "pretty_assertions",
  "serde",
  "serde_json",
