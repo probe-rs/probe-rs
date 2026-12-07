@@ -25,6 +25,7 @@ bincode = { version = "2", features = ["serde"], optional = true }
 yaml_serde = { version = "0.10", optional = true }
 
 [dev-dependencies]
+proptest = "1"
 yaml_serde.workspace = true
 
 [features]

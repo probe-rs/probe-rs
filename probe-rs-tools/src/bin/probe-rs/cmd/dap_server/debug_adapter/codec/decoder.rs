@@ -19,8 +19,6 @@ impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> Decoder for DapCodec<T>
                 })?;
 
                 if line.is_empty() {
-                    // Make sure to also split off bytes at the end of the line.
-                    let _ = src.split_to(line.len() + b"\r\n".len());
                     if self.length.is_some() {
                         // The header is done parsing. Content start next line.
                         self.header_received = true;
@@ -35,11 +33,8 @@ impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> Decoder for DapCodec<T>
                     self.length = Some(length);
                     // FIXME: This reservation does not account for possible additional headers.
                     src.reserve(length + b"\r\n".len());
-                    // Make sure to also split off bytes at the end of the line.
-                    let _ = src.split_to(line.len() + b"\r\n".len());
                 } else {
                     tracing::warn!("Unknown header payload: {line}");
-                    let _ = src.split_to(line.len() + b"\r\n".len());
                 }
             }
         }
@@ -71,12 +66,15 @@ impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> Decoder for DapCodec<T>
     }
 }
 
+/// Removes a complete line from the start of `bytes` and returns it without its line end.
 fn read_line(bytes: &mut BytesMut) -> Option<Result<String, std::io::Error>> {
     let mut buf = String::new();
     match (&bytes[..]).read_line(&mut buf) {
         Ok(0) => None,
-        Ok(_n) => {
+        Ok(n) => {
             if buf.ends_with('\n') {
+                // The line end may be a lone `\n`, so remove what was read.
+                let _ = bytes.split_to(n);
                 buf.pop();
                 if buf.ends_with('\r') {
                     buf.pop();
@@ -137,6 +135,18 @@ mod tests {
 
         assert_eq!(result.unwrap().unwrap(), Frame { content });
         assert_eq!(buf.len(), 0)
+    }
+
+    #[test]
+    fn frame_with_lf_line_ends() {
+        let mut decoder = DapCodec::<Value>::new();
+        let mut buf = BytesMut::from("Content-Length: 2\n\n{}\n");
+
+        let result = decoder.decode(&mut buf);
+        assert_eq!(result.unwrap().unwrap(), Frame { content: json!({}) });
+
+        // The remaining lone line end must not panic.
+        assert!(decoder.decode(&mut buf).unwrap().is_none());
     }
 
     #[test]
@@ -245,7 +255,8 @@ mod tests {
         let result = decoder.decode(&mut buf);
 
         assert_eq!(result.unwrap(), None);
-        assert_eq!(buf.len(), 0)
+        // The payload's last line has no line end yet, so it stays.
+        assert_eq!(&buf[..], b"}")
     }
 
     #[test]
@@ -304,5 +315,101 @@ mod tests {
         let header = "Content: 234\r\n";
 
         assert!(get_content_len(header).is_none());
+    }
+}
+
+#[cfg(test)]
+mod proptests {
+    use proptest::prelude::*;
+    use serde_json::{Value, json};
+    use tokio_util::{bytes::BytesMut, codec::Decoder};
+
+    use super::DapCodec;
+
+    /// The pieces of `decoding_does_not_panic`'s input.
+    const DECODER_TOKENS: &[&[u8]] = &[
+        b"Content-Length: 2",
+        b"\r\n",
+        b"\n",
+        b"\r",
+        b"{}",
+        b"x",
+        b"\xff",
+    ];
+
+    proptest! {
+        /// How the transport splits the byte stream must not change the decoded frames.
+        #[test]
+        fn frames_do_not_depend_on_how_the_stream_is_split(
+            values in prop::collection::vec(any::<u32>(), 1..4),
+            chunk_sizes in prop::collection::vec(1usize..9, 1..40),
+        ) {
+            let frames = values.iter().map(|value| json!({ "value": value })).collect::<Vec<_>>();
+            let mut stream = Vec::new();
+            for frame in &frames {
+                let payload = frame.to_string();
+                stream.extend_from_slice(format!("Content-Length: {}\r\n\r\n", payload.len()).as_bytes());
+                stream.extend_from_slice(payload.as_bytes());
+            }
+
+            let mut decoder = DapCodec::<Value>::new();
+            let mut buf = BytesMut::new();
+            let mut decoded = Vec::new();
+            let mut rest = &stream[..];
+            for size in chunk_sizes.iter().cycle() {
+                if rest.is_empty() {
+                    break;
+                }
+                let (chunk, tail) = rest.split_at((*size).min(rest.len()));
+                rest = tail;
+                buf.extend_from_slice(chunk);
+                while let Some(frame) = decoder.decode(&mut buf).unwrap() {
+                    decoded.push(frame.content);
+                }
+            }
+
+            prop_assert_eq!(decoded, frames);
+        }
+
+        /// A header line can end in `\n` as well as in `\r\n`.
+        #[test]
+        fn header_line_ends_do_not_change_the_frames(
+            frames in prop::collection::vec((any::<u32>(), any::<bool>(), any::<bool>()), 1..4),
+        ) {
+            let line_end = |crlf: bool| if crlf { "\r\n" } else { "\n" };
+            let expected = frames.iter().map(|(value, ..)| json!({ "value": value })).collect::<Vec<_>>();
+            let mut stream = Vec::new();
+            for (frame, (_, length_crlf, end_crlf)) in expected.iter().zip(&frames) {
+                let payload = frame.to_string();
+                let header = format!(
+                    "Content-Length: {}{}{}",
+                    payload.len(),
+                    line_end(*length_crlf),
+                    line_end(*end_crlf),
+                );
+                stream.extend_from_slice(header.as_bytes());
+                stream.extend_from_slice(payload.as_bytes());
+            }
+
+            let mut decoder = DapCodec::<Value>::new();
+            let mut buf = BytesMut::from(&stream[..]);
+            let mut decoded = Vec::new();
+            while let Some(frame) = decoder.decode(&mut buf).unwrap() {
+                decoded.push(frame.content);
+            }
+
+            prop_assert_eq!(decoded, expected);
+        }
+
+        /// Headers with small lengths, broken line ends and invalid UTF-8 do not panic the
+        /// decoder. It may return an error, and it keeps decoding after one, as the server does.
+        #[test]
+        fn decoding_does_not_panic(
+            tokens in prop::collection::vec(prop::sample::select(DECODER_TOKENS), 0..16),
+        ) {
+            let mut decoder = DapCodec::<Value>::new();
+            let mut buf = BytesMut::from(&tokens.concat()[..]);
+            while !matches!(decoder.decode(&mut buf), Ok(None)) {}
+        }
     }
 }
