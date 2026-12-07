@@ -21,6 +21,7 @@ default = []
 remote = [
     "probe-rs-rpc/remote",
     "dep:rustls",
+    "dep:rustls-platform-verifier",
     "dep:tokio-tungstenite",
     "dep:http",
     "dep:futures-util",
@@ -47,6 +48,7 @@ rustls = { version = "0.23", default-features = false, features = [
     "std",
     "aws-lc-rs",
 ], optional = true }
+rustls-platform-verifier = { version = "0.7", optional = true }
 tokio-tungstenite = { version = "0.30", features = [
     "rustls-tls-webpki-roots",
 ], optional = true }
