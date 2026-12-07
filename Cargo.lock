@@ -3375,6 +3375,7 @@ dependencies = [
  "bincode",
  "indexmap",
  "jep106",
+ "proptest",
  "serde",
  "serde_with",
  "yaml_serde",

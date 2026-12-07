@@ -762,3 +762,27 @@ mod test {
         assert_eq!(merged_regions, vec![region(0..8, &["ahb-ap"])]);
     }
 }
+
+#[cfg(test)]
+mod proptests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        /// Two ranges intersect when they share an address. Small bounds reach empty and
+        /// reversed ranges often.
+        #[test]
+        fn intersects_range_matches_shared_addresses(
+            a in 0u64..16,
+            b in 0u64..16,
+            c in 0u64..16,
+            d in 0u64..16,
+        ) {
+            let (first, second) = (a..b, c..d);
+            let shares_an_address = first.clone().any(|address| second.contains(&address));
+
+            prop_assert_eq!(first.intersects_range(&second), shares_an_address);
+        }
+    }
+}

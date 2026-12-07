@@ -315,6 +315,17 @@ mod proptests {
 
     use super::DapCodec;
 
+    /// The pieces of `decoding_does_not_panic`'s input.
+    const DECODER_TOKENS: &[&[u8]] = &[
+        b"Content-Length: 2",
+        b"\r\n",
+        b"\n",
+        b"\r",
+        b"{}",
+        b"x",
+        b"\xff",
+    ];
+
     proptest! {
         /// How the transport splits the byte stream must not change the decoded frames.
         #[test]
@@ -347,6 +358,47 @@ mod proptests {
             }
 
             prop_assert_eq!(decoded, frames);
+        }
+
+        /// A header line can end in `\n` as well as in `\r\n`.
+        #[test]
+        fn header_line_ends_do_not_change_the_frames(
+            frames in prop::collection::vec((any::<u32>(), any::<bool>(), any::<bool>()), 1..4),
+        ) {
+            let line_end = |crlf: bool| if crlf { "\r\n" } else { "\n" };
+            let expected = frames.iter().map(|(value, ..)| json!({ "value": value })).collect::<Vec<_>>();
+            let mut stream = Vec::new();
+            for (frame, (_, length_crlf, end_crlf)) in expected.iter().zip(&frames) {
+                let payload = frame.to_string();
+                let header = format!(
+                    "Content-Length: {}{}{}",
+                    payload.len(),
+                    line_end(*length_crlf),
+                    line_end(*end_crlf),
+                );
+                stream.extend_from_slice(header.as_bytes());
+                stream.extend_from_slice(payload.as_bytes());
+            }
+
+            let mut decoder = DapCodec::<Value>::new();
+            let mut buf = BytesMut::from(&stream[..]);
+            let mut decoded = Vec::new();
+            while let Some(frame) = decoder.decode(&mut buf).unwrap() {
+                decoded.push(frame.content);
+            }
+
+            prop_assert_eq!(decoded, expected);
+        }
+
+        /// Headers with small lengths, broken line ends and invalid UTF-8 do not panic the
+        /// decoder. It may return an error, and it keeps decoding after one, as the server does.
+        #[test]
+        fn decoding_does_not_panic(
+            tokens in prop::collection::vec(prop::sample::select(DECODER_TOKENS), 0..16),
+        ) {
+            let mut decoder = DapCodec::<Value>::new();
+            let mut buf = BytesMut::from(&tokens.concat()[..]);
+            while !matches!(decoder.decode(&mut buf), Ok(None)) {}
         }
     }
 }
