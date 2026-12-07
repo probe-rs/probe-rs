@@ -25,7 +25,7 @@ pub(super) const ICDI_WRITE_ENDPOINT: u8 = 0x02;
 pub(super) const TIMEOUT: Duration = Duration::from_secs(1);
 
 pub fn list_icdi_devices() -> Vec<ProbeListItem> {
-    let devices = match nusb::list_devices().wait() {
+    let devices = match crate::probe::usb_util::list_usb_devices() {
         Ok(d) => d,
         Err(e) => {
             tracing::warn!("listing ICDI devices failed: {e}");
@@ -78,8 +78,7 @@ impl IcdiUsbInterface {
         let DebugProbeSelector::Usb(selector) = selector else {
             return Err(ProbeCreationError::NotFound);
         };
-        let devices = nusb::list_devices()
-            .wait()
+        let devices = crate::probe::usb_util::list_usb_devices()
             .map_err(|e| ProbeCreationError::Usb(e.into()))?;
         let device = devices
             .filter(is_icdi_device)

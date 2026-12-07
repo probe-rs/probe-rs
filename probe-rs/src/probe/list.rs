@@ -5,6 +5,7 @@ use crate::probe::{
 };
 
 use super::DRIVERS;
+use super::usb_util::DeviceSnapshot;
 
 /// Whether the current process can access a listed probe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -196,6 +197,7 @@ impl ProbeLister for AllProbesLister {
     fn open(&self, selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
         let mut open_error = None;
         let mut fallback_error = ProbeCreationError::NotFound;
+        let _snapshot = DeviceSnapshot::take();
 
         for probe_ctor in DRIVERS.read().iter() {
             match probe_ctor.open(selector) {
@@ -213,6 +215,7 @@ impl ProbeLister for AllProbesLister {
 
     fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
         let mut list = vec![];
+        let _snapshot = DeviceSnapshot::take();
 
         for driver in DRIVERS.read().iter() {
             list.extend(driver.list_probes_filtered(selector));

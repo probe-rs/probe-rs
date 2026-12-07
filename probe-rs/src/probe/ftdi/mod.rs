@@ -26,7 +26,7 @@ use crate::{
     },
 };
 use bitvec::prelude::*;
-use nusb::{DeviceInfo, MaybeFuture};
+use nusb::DeviceInfo;
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
@@ -375,8 +375,7 @@ impl ProbeFactory for FtdiProbeFactory {
             ));
         };
 
-        let devices = nusb::list_devices()
-            .wait()
+        let devices = crate::probe::usb_util::list_usb_devices()
             .map_err(|e| DebugProbeError::from(FtdiError::Usb(e.into())))?;
 
         let mut probes = devices
@@ -875,7 +874,7 @@ fn get_device_info(device: &DeviceInfo) -> Option<ProbeListItem> {
 
 #[tracing::instrument(skip_all)]
 fn list_ftdi_devices() -> Vec<ProbeListItem> {
-    match nusb::list_devices().wait() {
+    match crate::probe::usb_util::list_usb_devices() {
         Ok(devices) => devices
             .filter_map(|device| get_device_info(&device))
             .collect(),

@@ -113,8 +113,7 @@ impl StLinkUsbDevice {
         let DebugProbeSelector::Usb(selector) = selector else {
             return Err(ProbeCreationError::NotFound);
         };
-        let device = nusb::list_devices()
-            .wait()
+        let device = crate::probe::usb_util::list_usb_devices()
             .map_err(|e| ProbeCreationError::Usb(e.into()))?
             .filter(is_stlink_device)
             .find(|device| selector.matches(device))

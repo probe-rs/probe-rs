@@ -1,12 +1,56 @@
 //! USB bulk transfer and USB serial port utilities.
 
 use nusb::{
-    Endpoint, Interface,
+    Endpoint, Interface, MaybeFuture,
     transfer::{Buffer, Bulk, In, Out},
 };
 use serialport::{SerialPortType, UsbPortInfo};
+use std::cell::RefCell;
 use std::fmt::Write;
 use std::{io, time::Duration};
+
+thread_local! {
+    /// The USB devices that the [`DeviceSnapshot`] of this thread holds.
+    static USB_DEVICES: RefCell<Option<Vec<nusb::DeviceInfo>>> = const { RefCell::new(None) };
+
+    /// The USB serial ports that the [`DeviceSnapshot`] of this thread holds.
+    static USB_SERIAL_PORTS: RefCell<Option<Vec<UsbSerialPort>>> = const { RefCell::new(None) };
+}
+
+/// A snapshot of the USB devices and USB serial ports on the system.
+///
+/// Until it is dropped, [`list_usb_devices`] and [`usb_serial_ports`] return the same devices
+/// to every caller on this thread.
+pub(crate) struct DeviceSnapshot(());
+
+impl DeviceSnapshot {
+    /// Lists the USB devices. The first call to [`usb_serial_ports`] lists the serial ports.
+    pub(crate) fn take() -> Self {
+        // If listing fails, each caller of `list_usb_devices` lists again and reports the error.
+        if let Ok(devices) = nusb::list_devices().wait() {
+            USB_DEVICES.set(Some(devices.collect()));
+        }
+        Self(())
+    }
+}
+
+impl Drop for DeviceSnapshot {
+    fn drop(&mut self) {
+        USB_DEVICES.set(None);
+        USB_SERIAL_PORTS.set(None);
+    }
+}
+
+/// Lists the USB devices on the system.
+///
+/// While the probe lister lists or opens a probe, returns the devices that the lister found.
+pub fn list_usb_devices() -> Result<impl Iterator<Item = nusb::DeviceInfo>, nusb::Error> {
+    let devices = match USB_DEVICES.with_borrow(Clone::clone) {
+        Some(devices) => devices,
+        None => nusb::list_devices().wait()?.collect(),
+    };
+    Ok(devices.into_iter())
+}
 
 /// Encode a usb serial number as a hex
 pub(crate) fn to_hex(s: &str) -> String {
@@ -204,7 +248,11 @@ fn interface_from_port_name(port_name: &str) -> Option<u8> {
 ///
 /// On macOS, lists only `/dev/cu.*` ports, because each port also has a `/dev/tty.*` copy.
 pub(crate) fn usb_serial_ports() -> Result<Vec<UsbSerialPort>, serialport::Error> {
-    let ports = serialport::available_ports()?
+    if let Some(ports) = USB_SERIAL_PORTS.with_borrow(Clone::clone) {
+        return Ok(ports);
+    }
+
+    let ports: Vec<_> = serialport::available_ports()?
         .into_iter()
         .filter(|port| !cfg!(target_os = "macos") || port.port_name.contains("/cu."))
         .filter_map(|port| match port.port_type {
@@ -218,6 +266,11 @@ pub(crate) fn usb_serial_ports() -> Result<Vec<UsbSerialPort>, serialport::Error
             }
         })
         .collect();
+
+    // Keep the ports only while there is a snapshot to clear them.
+    if USB_DEVICES.with_borrow(Option::is_some) {
+        USB_SERIAL_PORTS.set(Some(ports.clone()));
+    }
 
     Ok(ports)
 }

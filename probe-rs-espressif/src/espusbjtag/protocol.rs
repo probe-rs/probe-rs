@@ -13,7 +13,7 @@ use std::{
 use probe_rs::probe::{
     DebugProbeError, DebugProbeInfo, DebugProbeSelector, ProbeCreationError, ProbeError,
     list::{ProbeListItem, usb_probe_accessibility},
-    usb_util::{BulkReadExt, UsbSerialFilter},
+    usb_util::{BulkReadExt, UsbSerialFilter, list_usb_devices},
 };
 
 use super::EspUsbJtagFactory;
@@ -140,9 +140,7 @@ impl ProtocolHandler {
         let DebugProbeSelector::Usb(selector) = selector else {
             return Err(ProbeCreationError::NotFound);
         };
-        let devices = nusb::list_devices()
-            .wait()
-            .map_err(|e| ProbeCreationError::Usb(e.into()))?;
+        let devices = list_usb_devices().map_err(|e| ProbeCreationError::Usb(e.into()))?;
         let device = devices
             .filter(is_espjtag_device)
             .find(|device| selector.matches(device))
@@ -789,7 +787,7 @@ pub(super) fn is_espjtag_device(device: &DeviceInfo) -> bool {
 
 #[tracing::instrument(skip_all)]
 pub(super) fn list_espjtag_devices() -> Vec<ProbeListItem> {
-    match nusb::list_devices().wait() {
+    match list_usb_devices() {
         Ok(devices) => devices
             .filter(is_espjtag_device)
             .map(|device| ProbeListItem {

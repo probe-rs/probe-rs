@@ -52,8 +52,7 @@ impl GlasgowUsbDevice {
             serial_number: Some(serial.to_owned()),
             ..selector.clone()
         };
-        let device_info = nusb::list_devices()
-            .wait()
+        let device_info = crate::probe::usb_util::list_usb_devices()
             .map_err(|e| ProbeCreationError::Usb(e.into()))?
             .find(|device| selector.matches(device))
             .ok_or(ProbeCreationError::NotFound)?;
