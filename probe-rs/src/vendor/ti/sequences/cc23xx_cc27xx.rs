@@ -3,7 +3,7 @@ use std::ops::{DerefMut, Range};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::saci;
 use super::saci::{DeviceStatusRegister, SaciResult};
@@ -579,21 +579,19 @@ fn reset_into_saci_mode(
     saci::reset_device(interface);
     interface.reinitialize()?;
 
-    // Give the ROM time to reach the SACI handler after reinitialize.
-    thread::sleep(Duration::from_millis(100));
-
-    // Confirm SACI mode
-    let start = Instant::now();
-    loop {
-        if matches!(saci::read_device_status(interface), Ok(s) if !s.ahb_ap_available()) {
+    // Confirm SACI mode. debug_port_start has waited for the ROM to boot that far.
+    let in_saci = |status: &DeviceStatusRegister| {
+        status.boot_status() == saci::BOOT_STATUS_BOOT_ENTERED_SACI && !status.ahb_ap_available()
+    };
+    match saci::wait_for_device_status(interface, Duration::from_secs(3), in_saci) {
+        Ok(_) => {
             tracing::info!("CC23xx/CC27xx: Device is in SACI mode, ready for flash");
-            return Ok(());
+            Ok(())
         }
-        if start.elapsed() >= Duration::from_secs(3) {
-            tracing::error!("CC23xx/CC27xx: Timeout waiting for SACI mode.");
-            return Err(ArmError::Timeout);
+        Err(error) => {
+            tracing::error!("CC23xx/CC27xx: Failed to confirm SACI mode: {error}");
+            Err(error)
         }
-        thread::sleep(Duration::from_millis(50));
     }
 }
 
