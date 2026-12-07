@@ -6,7 +6,7 @@ use std::ops::Range;
 #[derive(thiserror::Error, Debug)]
 pub enum FlashError {
     /// No flash algorithm was found by the given name.
-    #[error("The {name} target has no flash algorithm called {name}")]
+    #[error("The {name} target has no flash algorithm called {algo_name}")]
     AlgorithmNotFound {
         /// The name of the target.
         name: String,

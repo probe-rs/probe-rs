@@ -1265,19 +1265,10 @@ impl<'op, 'p, O: Operation> ActiveFlasher<'op, 'p, O> {
                 Ok(())
             }
         } else {
-            let mut data = vec![0; size as usize];
-            self.core
-                .read(address, &mut data)
-                .map_err(FlashError::Core)?;
-            if !data
-                .iter()
-                .all(|v| *v == self.flash_algorithm.flash_properties.erased_byte_value)
-            {
-                return Err(FlashError::ChipEraseFailed {
-                    source: "Not all sectors were erased".into(),
-                });
-            }
-            Ok(())
+            Err(FlashError::AlgorithmNotFound {
+                name: self.core.target().name.clone(),
+                algo_name: self.flash_algorithm.name.clone(),
+            })
         }
     }
 }
