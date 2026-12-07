@@ -69,9 +69,8 @@ pub const VENDOR_FUNCTION_PREFIX: &str = "VendorFunc_";
 /// vendor-specific entry points. Their code-section-relative offsets are inserted into
 /// [`RawFlashAlgorithm::vendor_functions`] with the prefix stripped from the key.
 ///
-/// When `existing_algo` is `Some`, its `vendor_functions` map is used as the starting point;
-/// entries for symbols found in the ELF are overwritten, while any entries that were already in the
-/// map but whose symbols are absent from the ELF are left untouched.
+/// When `existing_algo` is `Some`, its non-symbol fields are kept. Every entry point, the vendor
+/// functions and the RTT location come from the ELF alone, so those that the ELF lacks are cleared.
 pub fn extract_flash_algo(
     existing_algo: Option<RawFlashAlgorithm>,
     buffer: &[u8],
@@ -93,6 +92,19 @@ pub fn extract_flash_algo(
     algo.instructions = algorithm_binary.blob();
 
     let code_section_offset = algorithm_binary.code_section.start;
+
+    // The symbols of this ELF decide which functions the algorithm has. An entry point that an
+    // existing algorithm kept would point into unrelated code.
+    algo.pc_init = None;
+    algo.pc_uninit = None;
+    algo.pc_program_page = None;
+    algo.pc_erase_sector = None;
+    algo.pc_erase_all = None;
+    algo.pc_verify = None;
+    algo.pc_blank_check = None;
+    algo.pc_read = None;
+    algo.vendor_functions.clear();
+    algo.rtt_location = None;
 
     // Extract the function pointers,
     // and check if an RTT symbol is present.
@@ -188,5 +200,62 @@ impl From<FlashDevice> for FlashProperties {
 
             sectors,
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use std::io::Read;
+    use std::path::Path;
+
+    use probe_rs_target::RawFlashAlgorithm;
+
+    use super::extract_flash_algo;
+
+    /// Reads `nrf52xxx.flm` from the Nordic pack in the test data. It has `Verify` and
+    /// `BlankCheck`, but no `ReadFlash`, no vendor functions and no RTT control block.
+    fn nrf52_flm() -> Vec<u8> {
+        let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/test_data/NordicSemiconductor.nRF_DeviceFamilyPack.8.32.1.pack");
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(pack).unwrap()).unwrap();
+        let mut file = archive.by_name("Flash/nrf52xxx.flm").unwrap();
+        let mut elf = Vec::new();
+        file.read_to_end(&mut elf).unwrap();
+        elf
+    }
+
+    #[test]
+    fn an_update_takes_the_functions_from_the_elf_and_keeps_the_rest() {
+        let elf = nrf52_flm();
+        let path = Path::new("nrf52xxx.flm");
+        let existing = RawFlashAlgorithm {
+            pc_verify: Some(0x9990),
+            pc_read: Some(0x9994),
+            vendor_functions: [("Signatures_md5".to_string(), 0x9998)]
+                .into_iter()
+                .collect(),
+            rtt_location: Some(0x2000_0000),
+            data_load_address: Some(0x2000_4000),
+            stack_size: Some(0x800),
+            ..RawFlashAlgorithm::default()
+        };
+
+        let updated = extract_flash_algo(Some(existing), &elf, path, true, false).unwrap();
+        let fresh = extract_flash_algo(None, &elf, path, true, false).unwrap();
+
+        assert_eq!(updated.pc_init, fresh.pc_init);
+        assert_eq!(updated.pc_uninit, fresh.pc_uninit);
+        assert_eq!(updated.pc_program_page, fresh.pc_program_page);
+        assert_eq!(updated.pc_erase_sector, fresh.pc_erase_sector);
+        assert_eq!(updated.pc_erase_all, fresh.pc_erase_all);
+        assert_eq!(updated.pc_verify, fresh.pc_verify);
+        assert_eq!(updated.pc_blank_check, fresh.pc_blank_check);
+        assert_eq!(updated.pc_read, None);
+        assert!(updated.vendor_functions.is_empty());
+        assert_eq!(updated.rtt_location, None);
+
+        // The ELF has no `PAGE_BUFFER`, so a template's data address stays.
+        assert_eq!(updated.data_load_address, Some(0x2000_4000));
+        assert_eq!(updated.stack_size, Some(0x800));
     }
 }
