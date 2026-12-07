@@ -99,7 +99,17 @@ impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> DapCodec<T> {
             };
             // We have not received the full header yet, so scan for more header entries.
             let Some(line) = next_line(src.unread()) else {
-                return Ok(None);
+                let unread = src.unread().len();
+                if unread < MAX_HEADER_LINE_LENGTH {
+                    // The line may still be on its way.
+                    return Ok(None);
+                }
+                src.consume(unread);
+                self.state = DecodeState::Header { length: None };
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    format!("A header line is longer than {MAX_HEADER_LINE_LENGTH} bytes"),
+                ));
             };
             let line_length = line.len();
             let header_line = parse_header_line(line);
@@ -148,9 +158,16 @@ impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> DapCodec<T> {
     }
 }
 
-/// Returns the first complete line of `bytes`, with its line end.
+/// The longest header line, with its line end, that the decoder accepts.
+const MAX_HEADER_LINE_LENGTH: usize = 4096;
+
+/// Returns the first complete line of `bytes`, with its line end, if it is not longer than
+/// [`MAX_HEADER_LINE_LENGTH`].
 fn next_line(bytes: &[u8]) -> Option<&[u8]> {
-    let end = bytes.iter().position(|&byte| byte == b'\n')?;
+    let end = bytes
+        .iter()
+        .take(MAX_HEADER_LINE_LENGTH)
+        .position(|&byte| byte == b'\n')?;
     Some(&bytes[..=end])
 }
 
@@ -199,7 +216,7 @@ mod tests {
     use crate::cmd::dap_server::debug_adapter::codec::decoder::Frame;
 
     use super::get_content_len;
-    use super::{DapCodec, InputBuffer};
+    use super::{DapCodec, InputBuffer, MAX_HEADER_LINE_LENGTH};
 
     #[test]
     fn good_single_empty_frame() {
@@ -465,6 +482,46 @@ mod tests {
     }
 
     #[test]
+    fn header_line_at_the_limit() {
+        let mut decoder = DapCodec::<Value>::new();
+        let mut line = "x".repeat(MAX_HEADER_LINE_LENGTH - 2);
+        line.push_str("\r\n");
+        let mut buf = InputBuffer::from(line.as_bytes());
+
+        assert_eq!(decoder.decode(&mut buf).unwrap(), None);
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn header_line_over_the_limit() {
+        let mut decoder = DapCodec::<Value>::new();
+        let mut line = "x".repeat(MAX_HEADER_LINE_LENGTH - 1);
+        line.push_str("\r\n");
+        let mut buf = InputBuffer::from(line.as_bytes());
+
+        let error = decoder.decode(&mut buf).unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn header_line_without_line_end() {
+        let mut decoder = DapCodec::<Value>::new();
+        let mut buf = InputBuffer::from("x".repeat(MAX_HEADER_LINE_LENGTH - 1).as_bytes());
+
+        // The line end may still arrive.
+        assert_eq!(decoder.decode(&mut buf).unwrap(), None);
+        assert_eq!(buf.unread().len(), MAX_HEADER_LINE_LENGTH - 1);
+
+        buf.extend_from_slice(b"x").unwrap();
+        let error = decoder.decode(&mut buf).unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+        assert!(buf.is_empty());
+    }
+
+    #[test]
     fn parse_valid_length_header() {
         let header = "Content-Length: 234\r\n";
 
@@ -505,7 +562,7 @@ mod proptests {
     use proptest::prelude::*;
     use serde_json::{Value, json};
 
-    use super::{DapCodec, InputBuffer};
+    use super::{DapCodec, InputBuffer, MAX_HEADER_LINE_LENGTH};
 
     /// The pieces of `decoding_does_not_panic`'s input.
     const DECODER_TOKENS: &[&[u8]] = &[
@@ -516,6 +573,7 @@ mod proptests {
         b"{}",
         b"x",
         b"\xff",
+        &[b'x'; MAX_HEADER_LINE_LENGTH],
     ];
 
     proptest! {
@@ -582,8 +640,8 @@ mod proptests {
             prop_assert_eq!(decoded, expected);
         }
 
-        /// Headers with small lengths, broken line ends and invalid UTF-8 do not panic the
-        /// decoder. It may return an error, and it keeps decoding after one, as the server does.
+        /// Headers with small lengths, broken line ends, invalid UTF-8 and overlong lines do not
+        /// panic the decoder. It may return an error, and each call after one still reads bytes.
         #[test]
         fn decoding_does_not_panic(
             tokens in prop::collection::vec(prop::sample::select(DECODER_TOKENS), 0..16),
