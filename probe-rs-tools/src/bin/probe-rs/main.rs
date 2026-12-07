@@ -44,6 +44,11 @@ Accepted URL prefixes:
 A ws:// or wss:// URL can have a path, for example the prefix of a reverse
 proxy.
 
+A wss:// connection checks the server's certificate against the operating
+system's trust store. To use a self-signed certificate, add it to the trust
+store. It must name the host in its subjectAltName and must not be a CA
+certificate.
+
 The ssh:// form takes [user@]destination[:port] and runs
 `ssh <destination> -W 127.0.0.1:<port>`, so the server must listen on the
 loopback interface of the remote host. The port defaults to 3000.

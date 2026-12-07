@@ -3338,6 +3338,7 @@ dependencies = [
  "postcard-schema",
  "probe-rs-rpc",
  "rustls",
+ "rustls-platform-verifier",
  "serde",
  "sha2",
  "thiserror 2.0.21",
