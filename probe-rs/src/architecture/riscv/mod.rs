@@ -455,6 +455,31 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         Ok(tselect_index as u32)
     }
 
+    /// Returns whether a breakpoint stops the core on its current instruction when it runs.
+    fn breakpoint_at_pc(&mut self) -> Result<bool, Error> {
+        let status = self.status()?;
+        let on_ebreak = matches!(
+            status,
+            CoreStatus::Halted(HaltReason::Breakpoint(
+                BreakpointCause::Software | BreakpointCause::Semihosting(_)
+            ))
+        );
+        Ok(on_ebreak || self.trigger_at_pc(status)?)
+    }
+
+    /// Returns whether a hardware breakpoint is set on the current instruction of the core, which
+    /// has `status`.
+    fn trigger_at_pc(&mut self, status: CoreStatus) -> Result<bool, Error> {
+        match status {
+            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware)) => Ok(true),
+            CoreStatus::Halted(_) => {
+                let pc = self.interface.read_csr(X::program_counter().id.0)?;
+                Ok(self.hw_breakpoints()?.contains(&Some(pc)))
+            }
+            _ => Ok(false),
+        }
+    }
+
     fn on_halted(&mut self) -> Result<(), Error> {
         let status = self.status()?;
         tracing::debug!("Core halted: {:#?}", status);
@@ -573,13 +598,11 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
     }
 
     fn run(&mut self) -> Result<(), Error> {
-        // Before we run, we always perform a single instruction step, to
-        // account for possible breakpoints that might get us stuck on the
-        // current instruction.
-        if !self.state.pc_written {
+        // Step past a breakpoint on the current instruction first, or the core halts on it
+        // again. Step only then: a hart that the firmware stalled cannot step.
+        if !self.state.pc_written && self.breakpoint_at_pc()? {
             self.step()?;
         }
-        // resume the core.
         self.resume_core()?;
         Ok(())
     }
@@ -641,11 +664,12 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
             return Ok(CoreInformation {
                 pc: debug_pc.try_into()?,
             });
-        } else if matches!(
-            halt_reason,
-            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware))
-        ) {
-            // If we are halted on a hardware breakpoint.
+        }
+
+        // A hardware breakpoint on the current instruction would halt the step before the
+        // instruction runs, also when the core halted for another reason, such as a step.
+        let on_trigger = self.trigger_at_pc(halt_reason)?;
+        if on_trigger {
             self.enable_breakpoints(false)?;
         }
 
@@ -679,11 +703,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         self.interface.write_csr(0x7b0, u64::from(dcsr.0))?;
 
         // Re-enable breakpoints before we continue.
-        if matches!(
-            halt_reason,
-            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware))
-        ) {
-            // If we are halted on a hardware breakpoint.
+        if on_trigger {
             self.enable_breakpoints(true)?;
         }
 
