@@ -1,0 +1,1 @@
+Added the TI CC1311R3, CC1311P3, CC2651R3 and CC2651P3 targets.
