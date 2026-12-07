@@ -45,7 +45,7 @@ tokio-util = { version = "0.7", optional = true }
 http = { version = "1.4", optional = true }
 rustls = { version = "0.23", default-features = false, features = [
     "std",
-    "ring",
+    "aws-lc-rs",
 ], optional = true }
 tokio-tungstenite = { version = "0.30", features = [
     "rustls-tls-webpki-roots",
