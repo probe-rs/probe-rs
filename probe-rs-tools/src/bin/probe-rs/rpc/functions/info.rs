@@ -347,12 +347,13 @@ impl TapKind {
     fn classify(tap: &JtagTapInfo) -> Self {
         let designer = tap.idcode.map(idcode_designer);
 
-        // ADIv5 and ADIv6 set the IR length of a JTAG-DP to 4. The RISC-V and Xtensa TAPs that
+        // ADIv5 and ADIv6 set the IR length of a JTAG-DP to 4. SoC-600 can use 8, which other TAPs,
+        // such as FPGAs, also use, so it needs an Arm IDCODE. The RISC-V and Xtensa TAPs that
         // probe-rs supports have an IR length of 5. The RISC-V DTM instructions do other things
         // on other TAPs, for example they start the configuration of a Xilinx FPGA.
         match (tap.ir_len, designer) {
             (_, Some(JEP_ST)) => Self::Unsupported,
-            (4, _) => Self::Arm,
+            (4, _) | (8, Some(JEP_ARM)) => Self::Arm,
             (5, Some(JEP_TENSILICA)) => Self::Xtensa,
             (5, Some(_)) => Self::Riscv,
             (5, None) => Self::RiscvOrXtensa,
@@ -364,6 +365,7 @@ impl TapKind {
 /// STM32 and GD32 devices put a boundary-scan TAP with this designer next to the JTAG-DP.
 const JEP_ST: JEP106Code = JEP106Code::new(0, 0x20);
 const JEP_TENSILICA: JEP106Code = JEP106Code::new(4, 0x72);
+const JEP_ARM: JEP106Code = JEP106Code::new(4, 0x3b);
 
 fn idcode_designer(idcode: u32) -> JEP106Code {
     let manufacturer = (idcode >> 1) & 0x7ff;
@@ -1260,7 +1262,7 @@ pub(crate) mod convert {
 
 #[cfg(test)]
 mod tests {
-    use super::{JEP_ST, JEP_TENSILICA, JtagTapInfo, TapKind, wire_flash_sectors};
+    use super::{JEP_ARM, JEP_ST, JEP_TENSILICA, JtagTapInfo, TapKind, wire_flash_sectors};
     use probe_rs::config::Registry;
 
     fn kind(ir_len: u8, idcode: Option<u32>) -> TapKind {
@@ -1271,6 +1273,7 @@ mod tests {
     fn jep_codes() {
         assert_eq!(JEP_ST.get(), Some("STMicroelectronics"));
         assert_eq!(JEP_TENSILICA.get(), Some("Tensilica"));
+        assert_eq!(JEP_ARM.get(), Some("ARM Ltd"));
     }
 
     #[test]
@@ -1287,7 +1290,11 @@ mod tests {
         assert_eq!(kind(5, Some(0x0641_3041)), TapKind::Unsupported);
         // Xilinx Zynq-7000 PL
         assert_eq!(kind(6, Some(0x0372_7093)), TapKind::Unsupported);
+        // SoC-600 JTAG-DP of PSOC Control C3
+        assert_eq!(kind(8, Some(0x6ba0_7477)), TapKind::Arm);
         assert_eq!(kind(8, None), TapKind::Unsupported);
+        // 8-bit IR, non-Arm IDCODE
+        assert_eq!(kind(8, Some(0x4111_1043)), TapKind::Unsupported);
     }
 
     fn flash_sectors(target: &str) -> Vec<(u64, u64, u64)> {
