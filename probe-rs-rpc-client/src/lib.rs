@@ -74,7 +74,6 @@ use probe_rs_rpc::rtt_client::{
     RttDownRequest, RttPollResult, ScanRegion,
 };
 use probe_rs_rpc::rtt_config::RttChannelConfig;
-use probe_rs_rpc::semihosting_options::SemihostingOptions;
 use probe_rs_rpc::stack_trace::{
     LoadDebugInfoRequest, RichStackTraces, StackTraces, TakeRichStackTraceRequest,
     TakeStackTraceRequest,
@@ -94,17 +93,17 @@ use probe_rs_rpc::{
     CoreStatusEndpoint, CoreStepEndpoint, CoreWriteRegEndpoint, CoresStatusEndpoint,
     CreateRttClientEndpoint, CreateTempFileEndpoint, DisassembleEndpoint, EraseAllEndpoint,
     EraseRangeEndpoint, EvaluateEndpoint, FlashEndpoint, GetRttChannelsEndpoint, HaltCoresEndpoint,
-    HandleSemihostingEndpoint, ListChipFamiliesEndpoint, ListProbesEndpoint, ListTestsEndpoint,
-    LoadChipFamilyEndpoint, LoadDebugInfoEndpoint, LoadRegionEndpoint, LoadSvdEndpoint,
-    MonitorEndpoint, NewFlashLoaderEndpoint, PollRttUpEndpoint, ProgressEventTopic,
-    ReadBytesEndpoint, ReadMemory8Endpoint, ReadMemory16Endpoint, ReadMemory32Endpoint,
-    ReadMemory64Endpoint, ResetCoreAndHaltEndpoint, ResetCoreEndpoint, ResetTargetEndpoint,
-    ResolveSourceBreakpointsEndpoint, ResolveSourceLocationsEndpoint, ResumeCoresEndpoint,
-    RpcError, RpcResult, RttDownEndpoint, RttTopic, RunTestEndpoint, ScopesEndpoint,
-    SelectProbeEndpoint, SemihostingTopic, SerialTopic, SerialWriteEndpoint, SetVariableEndpoint,
-    TakeRichStackTraceEndpoint, TakeStackTraceEndpoint, TargetInfoDataTopic, TargetInfoEndpoint,
-    TargetMetadataEndpoint, TempFileDataEndpoint, TestKickoffEndpoint, TokioSpawner,
-    VariablesEndpoint, VerifyEndpoint, WriteBytesEndpoint, WriteMemory8Endpoint,
+    HandleSemihostingEndpoint, HostCallTopic, ListChipFamiliesEndpoint, ListProbesEndpoint,
+    ListTestsEndpoint, LoadChipFamilyEndpoint, LoadDebugInfoEndpoint, LoadRegionEndpoint,
+    LoadSvdEndpoint, MonitorEndpoint, NewFlashLoaderEndpoint, PollRttUpEndpoint,
+    ProgressEventTopic, ReadBytesEndpoint, ReadMemory8Endpoint, ReadMemory16Endpoint,
+    ReadMemory32Endpoint, ReadMemory64Endpoint, ResetCoreAndHaltEndpoint, ResetCoreEndpoint,
+    ResetTargetEndpoint, ResolveSourceBreakpointsEndpoint, ResolveSourceLocationsEndpoint,
+    ResumeCoresEndpoint, RpcError, RpcResult, RttDownEndpoint, RttTopic, RunTestEndpoint,
+    ScopesEndpoint, SelectProbeEndpoint, SemihostingTopic, SerialTopic, SerialWriteEndpoint,
+    SetVariableEndpoint, TakeRichStackTraceEndpoint, TakeStackTraceEndpoint, TargetInfoDataTopic,
+    TargetInfoEndpoint, TargetMetadataEndpoint, TempFileDataEndpoint, TestKickoffEndpoint,
+    TokioSpawner, VariablesEndpoint, VerifyEndpoint, WriteBytesEndpoint, WriteMemory8Endpoint,
     WriteMemory16Endpoint, WriteMemory32Endpoint, WriteMemory64Endpoint,
 };
 use probe_rs_rpc::{FlashLoader, Key, RttClient, Session};
@@ -140,6 +139,8 @@ pub enum ClientError {
     ///
     /// Use the same probe-rs version for the client and the server.
     IncompatibleServer,
+    /// Another monitor or test call of this connection already uses semihosting files.
+    HostFilesInUse,
     /// The server refused the request.
     #[display("{0}")]
     Remote(RpcError),
@@ -165,11 +166,16 @@ fn from_io_closed(_: IoClosed) -> ClientError {
     ClientError::Transport(TransportError::Closed)
 }
 
+mod host_files;
+mod semihosting_mappings;
+mod semihosting_options;
+
+pub use host_files::HostFiles;
+pub use semihosting_mappings::MappingError;
+pub use semihosting_options::{Mapping, SemihostingOptions};
+
 #[cfg(feature = "remote")]
 mod ssh;
-
-pub mod host_files;
-pub mod semihosting_mappings;
 
 #[cfg(feature = "remote")]
 async fn rpc_client_from_websocket<S>(
@@ -369,6 +375,9 @@ pub struct RpcClient {
     client: HostClient<WireError>,
     upload_cache: Arc<Mutex<UploadCache>>,
     is_localhost: bool,
+    /// Held by the monitor or test call that answers host calls. The connection has one host call
+    /// topic, so only one call at a time can.
+    host_files_lock: Arc<Mutex<()>>,
     closer: Option<Closer>,
 }
 
@@ -405,6 +414,7 @@ impl RpcClient {
             ),
             upload_cache: Arc::new(Mutex::new(UploadCache::default())),
             is_localhost: false,
+            host_files_lock: Arc::new(Mutex::new(())),
             closer: None,
         }
     }
@@ -613,6 +623,38 @@ impl RpcClient {
             req_fut,
         };
         res
+    }
+
+    /// Like [`Self::send_and_read_stream`], for a request that runs the target. It also answers the
+    /// host calls of the server.
+    async fn run_monitored<E, R>(
+        &self,
+        req: &E::Request,
+        host_files: Option<HostFiles>,
+        on_msg: impl AsyncFnMut(MonitorEvent),
+    ) -> Result<R, ClientError>
+    where
+        E: postcard_rpc::Endpoint<Response = RpcResult<R>>,
+        E::Request: Serialize + Schema,
+        E::Response: DeserializeOwned + Schema,
+    {
+        let run = self.send_and_read_stream::<E, MonitorEvent, R>(req, on_msg);
+        let Some(host_files) = host_files else {
+            return run.await;
+        };
+
+        let _lock = self
+            .host_files_lock
+            .try_lock()
+            .map_err(|_| ClientError::HostFilesInUse)?;
+        // Each core has at most one call, so this queue does not drop a call.
+        let mut host_calls = <HostCallTopic as MultiTopic>::subscribe(&self.client, 64).await?;
+
+        tokio::pin!(run);
+        tokio::select! {
+            result = &mut run => result,
+            _ = host_files.serve(self, &mut host_calls) => run.await,
+        }
     }
 
     /// Resolve a local file to the path the RPC server should use, along with
@@ -1018,15 +1060,18 @@ impl SessionInterface {
         &self,
         mode: MonitorMode,
         options: MonitorOptions,
+        host_files: Option<HostFiles>,
         on_msg: impl AsyncFnMut(MonitorEvent),
     ) -> Result<MonitorExitReason, ClientError> {
         self.client
-            .send_and_read_stream::<MonitorEndpoint, MonitorEvent, _>(
+            .run_monitored::<MonitorEndpoint, _>(
                 &MonitorRequest {
                     sessid: self.sessid,
                     mode,
                     options,
+                    host_calls: host_files.is_some(),
                 },
+                host_files,
                 on_msg,
             )
             .await
@@ -1066,15 +1111,18 @@ impl SessionInterface {
         &self,
         boot_info: BootInfo,
         options: MonitorOptions,
+        host_files: Option<HostFiles>,
         on_msg: impl AsyncFnMut(MonitorEvent),
     ) -> Result<Tests, ClientError> {
         self.client
-            .send_and_read_stream::<ListTestsEndpoint, MonitorEvent, _>(
+            .run_monitored::<ListTestsEndpoint, _>(
                 &ListTestsRequest {
                     sessid: self.sessid,
                     boot_info,
                     options,
+                    host_calls: host_files.is_some(),
                 },
+                host_files,
                 on_msg,
             )
             .await
@@ -1084,17 +1132,18 @@ impl SessionInterface {
         &self,
         test: Test,
         rtt_client: Option<Key<RttClient>>,
-        semihosting_options: SemihostingOptions,
+        host_files: Option<HostFiles>,
         on_msg: impl AsyncFnMut(MonitorEvent),
     ) -> Result<TestResult, ClientError> {
         self.client
-            .send_and_read_stream::<RunTestEndpoint, MonitorEvent, _>(
+            .run_monitored::<RunTestEndpoint, _>(
                 &RunTestRequest {
                     sessid: self.sessid,
                     test,
                     rtt_client,
-                    semihosting_options,
+                    host_calls: host_files.is_some(),
                 },
+                host_files,
                 on_msg,
             )
             .await

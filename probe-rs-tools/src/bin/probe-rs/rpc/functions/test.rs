@@ -8,8 +8,6 @@ use probe_rs_rpc::test::{
     TestKickoffResponse, TestOutcome, TestResult, Tests,
 };
 
-use probe_rs_rpc_client::semihosting_mappings::Mappings;
-
 use crate::rpc::{
     functions::{
         RpcContext, RpcSpawnContext, WireTxImpl,
@@ -18,10 +16,9 @@ use crate::rpc::{
     },
     utils::{
         run_loop::{ReturnReason, RunLoop, VectorCatchConfig},
-        semihosting::SemihostingFileManager,
+        semihosting::SemihostingHandler,
     },
 };
-use probe_rs_rpc::monitor::SemihostingEvent;
 use probe_rs_rpc::{ListTestsEndpoint, RunTestEndpoint};
 
 pub async fn list_tests(
@@ -44,10 +41,8 @@ fn list_tests_impl(
     sender: MonitorSender,
 ) -> anyhow::Result<Tests> {
     let shared_session = ctx.shared_session(request.sessid);
-    let mut list_handler = ListEventHandler::new(
-        Mappings::new(&ctx.semihosting_options(request.options.semihosting_options)?)?,
-        |event| _ = sender.send_semihosting_event(event),
-    );
+    let mut host = SemihostingHandler::new(&sender, ctx.host_replies(request.host_calls)?);
+    let mut list_handler = ListEventHandler::new();
 
     let core_id = request
         .options
@@ -88,7 +83,8 @@ fn list_tests_impl(
         },
         poller,
         Some(Duration::from_secs(5)),
-        |halt_reason, core| list_handler.handle_halt(halt_reason, core),
+        &mut host,
+        |halt_reason, core, host| list_handler.handle_halt(halt_reason, core, host),
     )? {
         ReturnReason::Predicate(tests) => Ok(tests),
         ReturnReason::Timeout => {
@@ -125,7 +121,7 @@ fn run_test_impl(
 ) -> anyhow::Result<TestResult> {
     tracing::info!("Running test {}", request.test.name);
 
-    let mappings = Mappings::new(&ctx.semihosting_options(request.semihosting_options)?)?;
+    let mut host = SemihostingHandler::new(&sender, ctx.host_replies(request.host_calls)?);
 
     let timeout = request.test.timeout.map(|t| Duration::from_secs(t as u64));
     let timeout = timeout.unwrap_or(Duration::from_secs(60));
@@ -144,9 +140,7 @@ fn run_test_impl(
     }
 
     let expected_outcome = request.test.expected_outcome;
-    let mut run_handler = RunEventHandler::new(request.test, mappings, |event| {
-        _ = sender.send_semihosting_event(event)
-    });
+    let mut run_handler = RunEventHandler::new(request.test);
 
     let mut run_loop = RunLoop {
         core_id,
@@ -179,7 +173,8 @@ fn run_test_impl(
         },
         poller,
         Some(timeout),
-        |halt_reason, core| run_handler.handle_halt(halt_reason, core),
+        &mut host,
+        |halt_reason, core, host| run_handler.handle_halt(halt_reason, core, host),
     )?;
     match return_reason {
         ReturnReason::Timeout => Ok(TestResult::Failed(format!(
@@ -236,20 +231,16 @@ fn test_command_line(test: &Test) -> String {
     }
 }
 
-struct ListEventHandler<F: FnMut(SemihostingEvent)> {
-    semihosting_file_manager: SemihostingFileManager,
+struct ListEventHandler {
     cmdline_requested: bool,
-    sender: F,
 }
 
-impl<F: FnMut(SemihostingEvent)> ListEventHandler<F> {
+impl ListEventHandler {
     const SEMIHOSTING_USER_LIST: u32 = 0x100;
 
-    fn new(mappings: Mappings, sender: F) -> Self {
+    fn new() -> Self {
         Self {
-            semihosting_file_manager: SemihostingFileManager::new(mappings),
             cmdline_requested: false,
-            sender,
         }
     }
 
@@ -257,6 +248,7 @@ impl<F: FnMut(SemihostingEvent)> ListEventHandler<F> {
         &mut self,
         halt_reason: HaltReason,
         core: &mut Core<'_>,
+        host: &mut SemihostingHandler<'_>,
     ) -> anyhow::Result<Option<Tests>> {
         let HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd)) = halt_reason else {
             anyhow::bail!(
@@ -278,7 +270,7 @@ impl<F: FnMut(SemihostingEvent)> ListEventHandler<F> {
                 tracing::debug!("target asked for cmdline. send 'list'");
                 self.cmdline_requested = true;
                 request.write_command_line_to_target(core, "list")?;
-                Ok(None) // Continue running
+                Ok(None)
             }
             SemihostingCommand::Unknown(details)
                 if details.operation == Self::SEMIHOSTING_USER_LIST && self.cmdline_requested =>
@@ -292,16 +284,14 @@ impl<F: FnMut(SemihostingEvent)> ListEventHandler<F> {
 
                 Ok(Some(list.into()))
             }
-            other if SemihostingFileManager::can_handle(other) => {
-                self.semihosting_file_manager
-                    .handle(other, core, &mut self.sender)?;
+            other if SemihostingHandler::can_handle(other) => {
+                host.on_command(other, core)?;
                 Ok(None)
             }
             SemihostingCommand::Time(request) => {
                 request.write_current_time(core)?;
                 Ok(None)
             }
-            SemihostingCommand::Errno(_) => Ok(None),
             other => anyhow::bail!(
                 "Unexpected semihosting command {:?} cmdline_requested: {:?}",
                 other,
@@ -325,20 +315,16 @@ fn read_test_list(
     Ok(list)
 }
 
-struct RunEventHandler<F: FnMut(SemihostingEvent)> {
-    semihosting_file_manager: SemihostingFileManager,
+struct RunEventHandler {
     cmdline_requested: bool,
     test: Test,
-    sender: F,
 }
 
-impl<F: FnMut(SemihostingEvent)> RunEventHandler<F> {
-    fn new(test: Test, mappings: Mappings, sender: F) -> Self {
+impl RunEventHandler {
+    fn new(test: Test) -> Self {
         Self {
             test,
-            semihosting_file_manager: SemihostingFileManager::new(mappings),
             cmdline_requested: false,
-            sender,
         }
     }
 
@@ -346,6 +332,7 @@ impl<F: FnMut(SemihostingEvent)> RunEventHandler<F> {
         &mut self,
         halt_reason: HaltReason,
         core: &mut Core<'_>,
+        host: &mut SemihostingHandler<'_>,
     ) -> anyhow::Result<Option<TestOutcome>> {
         let cmd = match halt_reason {
             HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd)) => cmd,
@@ -362,7 +349,7 @@ impl<F: FnMut(SemihostingEvent)> RunEventHandler<F> {
                 tracing::debug!("target asked for cmdline. send '{cmdline}'");
                 self.cmdline_requested = true;
                 request.write_command_line_to_target(core, &cmdline)?;
-                Ok(None) // Continue running
+                Ok(None)
             }
             SemihostingCommand::ExitSuccess if self.cmdline_requested => {
                 Ok(Some(TestOutcome::Pass))
@@ -371,16 +358,14 @@ impl<F: FnMut(SemihostingEvent)> RunEventHandler<F> {
             SemihostingCommand::ExitError(_) if self.cmdline_requested => {
                 Ok(Some(TestOutcome::Panic))
             }
-            other if SemihostingFileManager::can_handle(other) => {
-                self.semihosting_file_manager
-                    .handle(other, core, &mut self.sender)?;
+            other if SemihostingHandler::can_handle(other) => {
+                host.on_command(other, core)?;
                 Ok(None)
             }
             SemihostingCommand::Time(request) => {
                 request.write_current_time(core)?;
                 Ok(None)
             }
-            SemihostingCommand::Errno(_) => Ok(None),
             // Invalid sequence of semihosting calls => Abort testing altogether
             other => anyhow::bail!(
                 "Unexpected semihosting command {:?} cmdline_requested: {:?}",

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
-use probe_rs_rpc::semihosting_options::{Mapping, SemihostingOptions};
+use crate::semihosting_options::{Mapping, SemihostingOptions};
 
 /// A semihosting mapping that the client refuses.
 #[derive(Debug, thiserror::Error)]

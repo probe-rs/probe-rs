@@ -255,6 +255,7 @@ impl Cmd {
         let run_mode = detect_run_mode(&self)?;
 
         let file_meta = parse_metadata(&self.path).await?;
+        cli::check_semihosting_options(&self.monitor_options)?;
 
         // TODO: Skip attach_probe & flashing, if user only wants to list tests (only possible when using embedded_test with protocol version >= 1)
 
