@@ -166,6 +166,7 @@ pub mod disassemble;
 pub mod file;
 pub mod flash;
 pub mod format;
+pub mod host_calls;
 pub mod info;
 pub mod memory;
 pub mod monitor;

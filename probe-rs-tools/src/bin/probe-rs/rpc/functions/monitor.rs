@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use probe_rs_rpc_client::semihosting_mappings::Mappings;
+
 use crate::rpc::{
     Key, ObjectStorageSlot, RttClient, Session, SharedTargetSerial,
     functions::{
@@ -14,7 +16,6 @@ use crate::rpc::{
     utils::{
         run_loop::{ReturnReason, RunLoop, RunLoopPoller, VectorCatchConfig},
         semihosting::SemihostingFileManager,
-        semihosting_mappings::Mappings,
     },
 };
 use anyhow::Context;
