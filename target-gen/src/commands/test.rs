@@ -25,6 +25,7 @@ pub fn cmd_test(
     test_start_sector_address: Option<u64>,
     chip: Option<String>,
     name: Option<String>,
+    fixed_load_address: bool,
     probe: Option<DebugProbeSelector>,
     speed: Option<u32>,
     protocol: Option<WireProtocol>,
@@ -50,7 +51,7 @@ pub fn cmd_test(
 
     cmd_elf(
         target_artifact,
-        true,
+        fixed_load_address,
         Some(definition_export_path),
         true,
         name,

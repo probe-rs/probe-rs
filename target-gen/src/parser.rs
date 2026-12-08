@@ -71,6 +71,9 @@ pub const VENDOR_FUNCTION_PREFIX: &str = "VendorFunc_";
 ///
 /// When `existing_algo` is `Some`, its non-symbol fields are kept. Every entry point, the vendor
 /// functions and the RTT location come from the ELF alone, so those that the ELF lacks are cleared.
+///
+/// An ELF linked to a non-zero address is loaded there. One linked to 0, as the CMSIS-Pack format
+/// requires, is position independent unless `fixed_load_address` is set.
 pub fn extract_flash_algo(
     existing_algo: Option<RawFlashAlgorithm>,
     buffer: &[u8],
@@ -143,7 +146,7 @@ pub fn extract_flash_algo(
         }
     }
 
-    if fixed_load_address {
+    if fixed_load_address || algorithm_binary.code_section.load_address != 0 {
         log::debug!(
             "Flash algorithm will be loaded at fixed address {:#010x}",
             algorithm_binary.code_section.load_address
@@ -242,6 +245,9 @@ mod test {
 
         let updated = extract_flash_algo(Some(existing), &elf, path, true, false).unwrap();
         let fresh = extract_flash_algo(None, &elf, path, true, false).unwrap();
+
+        // The `.flm` is linked at 0, so it is position independent.
+        assert_eq!(fresh.load_address, None);
 
         assert_eq!(updated.pc_init, fresh.pc_init);
         assert_eq!(updated.pc_uninit, fresh.pc_uninit);
