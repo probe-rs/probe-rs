@@ -1,7 +1,7 @@
-//! The host side of semihosting: the files and sockets that the user mapped.
+//! The host side of semihosting.
 //!
-//! The firmware of the target is not trusted. A request opens only what the mappings of the user
-//! allow.
+//! The firmware and the server are not trusted. A call opens only what the mappings of the user
+//! allow, and the checks here do not depend on the checks of the server.
 
 use std::{
     collections::HashMap,
@@ -9,11 +9,124 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     net::TcpStream,
     path::{Component, Path, PathBuf},
+    sync::Arc,
+    time::Duration,
 };
 
-use probe_rs_rpc::host_calls::{HostError, HostRequest, HostValue, OpenMode};
+use postcard_rpc::host_client::Subscription;
+use probe_rs_rpc::HostReplyTopic;
+use probe_rs_rpc::host_calls::{
+    FileKind, HostCall, HostError, HostReply, HostRequest, HostValue, MAX_CHUNK, MAX_OPEN_FILES,
+    MAX_PATH, OpenMode,
+};
+use tokio::sync::{Mutex, Notify, oneshot};
 
-use crate::semihosting_mappings::{HostTarget, Mappings};
+use crate::RpcClient;
+use crate::semihosting_mappings::{HostTarget, MappingError, Mappings};
+use crate::semihosting_options::SemihostingOptions;
+
+/// How long a call waits for the file operation of the previous call to finish.
+const PREVIOUS_CALL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Gives the firmware of a target access to the files and sockets that the user mapped.
+#[derive(Clone)]
+pub struct HostFiles {
+    mappings: Arc<Mappings>,
+    /// Finishes when the file thread of the previous call ends.
+    previous_call: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
+}
+
+impl HostFiles {
+    /// Parses and checks the mappings.
+    pub fn new(options: &SemihostingOptions) -> Result<Self, MappingError> {
+        Ok(Self {
+            mappings: Arc::new(Mappings::new(options)?),
+            previous_call: Arc::new(Mutex::new(None)),
+        })
+    }
+
+    /// Fails if the directory of a prefix or regex mapping does not exist.
+    pub fn check_roots(&self) -> Result<(), MappingError> {
+        self.mappings.check_roots()
+    }
+
+    /// Answers host calls until `stop` fires. A new thread does the file operations, so that a stuck
+    /// operation cannot stop the client or its exit.
+    pub(crate) async fn serve(
+        &self,
+        client: &RpcClient,
+        calls: &mut Subscription<HostCall>,
+        stop: Arc<Notify>,
+    ) {
+        let (requests, done) = start_file_thread(self.mappings.clone());
+
+        let mut previous_call = self.previous_call.lock().await;
+        // A late write of the previous call must not mix with the calls of this one.
+        if let Some(previous) = previous_call.take()
+            && tokio::time::timeout(PREVIOUS_CALL_TIMEOUT, previous)
+                .await
+                .is_err()
+        {
+            tracing::warn!("A semihosting file operation of the previous call is stuck.");
+        }
+        *previous_call = Some(done);
+        drop(previous_call);
+
+        let answer_calls = async {
+            // One call at a time, so that a server that ignores the window cannot start more work.
+            while let Some(call) = calls.recv().await {
+                let reply = HostReply {
+                    id: call.id,
+                    result: run_on_thread(&requests, call.request).await,
+                };
+                if client.publish::<HostReplyTopic>(&reply).await.is_err() {
+                    break;
+                }
+            }
+        };
+
+        tokio::select! {
+            _ = answer_calls => {}
+            _ = stop.notified() => {}
+        }
+    }
+}
+
+type FileRequest = (HostRequest, oneshot::Sender<Result<HostValue, HostError>>);
+
+fn start_file_thread(
+    mappings: Arc<Mappings>,
+) -> (std::sync::mpsc::Sender<FileRequest>, oneshot::Receiver<()>) {
+    let (requests, receiver) = std::sync::mpsc::channel::<FileRequest>();
+    let (done_sender, done) = oneshot::channel();
+
+    let thread = std::thread::Builder::new()
+        .name("semihosting-files".to_owned())
+        .spawn(move || {
+            let mut table = HandleTable::new(mappings);
+            while let Ok((request, reply)) = receiver.recv() {
+                _ = reply.send(table.run(request));
+            }
+            drop(table);
+            _ = done_sender.send(());
+        });
+    if let Err(error) = thread {
+        tracing::error!("Failed to start the semihosting file thread: {error}");
+    }
+
+    (requests, done)
+}
+
+async fn run_on_thread(
+    requests: &std::sync::mpsc::Sender<FileRequest>,
+    request: HostRequest,
+) -> Result<HostValue, HostError> {
+    let (reply, result) = oneshot::channel();
+    if requests.send((request, reply)).is_err() {
+        return Err(HostError::Other);
+    }
+    result.await.unwrap_or(Err(HostError::Other))
+}
 
 enum Handle {
     File(File),
@@ -37,14 +150,14 @@ trait ReadWrite: Read + Write {}
 impl<T: Read + Write> ReadWrite for T {}
 
 /// The files and sockets of one monitor or test call.
-pub struct HandleTable {
-    mappings: Mappings,
+struct HandleTable {
+    mappings: Arc<Mappings>,
     handles: HashMap<u32, Handle>,
     next_handle: u32,
 }
 
 impl HandleTable {
-    pub fn new(mappings: Mappings) -> Self {
+    fn new(mappings: Arc<Mappings>) -> Self {
         Self {
             mappings,
             handles: HashMap::new(),
@@ -52,7 +165,7 @@ impl HandleTable {
         }
     }
 
-    pub fn run(&mut self, request: HostRequest) -> Result<HostValue, HostError> {
+    fn run(&mut self, request: HostRequest) -> Result<HostValue, HostError> {
         match request {
             HostRequest::Open { path, mode } => self.open(&path, mode),
             HostRequest::Close { handle } => {
@@ -60,12 +173,18 @@ impl HandleTable {
                 Ok(HostValue::Done)
             }
             HostRequest::Read { handle, len } => {
+                if len > MAX_CHUNK {
+                    return Err(HostError::InvalidInput);
+                }
                 let mut buf = vec![0; len as usize];
                 let read = self.handle(handle)?.stream().read(&mut buf)?;
                 buf.truncate(read);
                 Ok(HostValue::Read(buf))
             }
             HostRequest::Write { handle, bytes } => {
+                if bytes.len() > MAX_CHUNK as usize {
+                    return Err(HostError::InvalidInput);
+                }
                 let written = self.handle(handle)?.stream().write(&bytes)?;
                 Ok(HostValue::Written(written as u32))
             }
@@ -90,6 +209,13 @@ impl HandleTable {
     }
 
     fn open(&mut self, path: &str, mode: OpenMode) -> Result<HostValue, HostError> {
+        if path.len() > MAX_PATH as usize {
+            return Err(HostError::InvalidInput);
+        }
+        if self.handles.len() >= MAX_OPEN_FILES {
+            return Err(HostError::TooManyFiles);
+        }
+
         let Some(target) = self.mappings.resolve(path) else {
             tracing::warn!("The target wanted to open {path:?}, which no mapping allows.");
             return Err(HostError::NotMapped);
@@ -99,11 +225,15 @@ impl HandleTable {
             tracing::warn!("The target wanted to open {path:?}, but it failed: {error}");
             HostError::from(error)
         })?;
+        let kind = match handle {
+            Handle::File(_) => FileKind::File,
+            _ => FileKind::Stream,
+        };
 
         let id = self.next_handle;
         self.next_handle += 1;
         self.handles.insert(id, handle);
-        Ok(HostValue::Opened { handle: id })
+        Ok(HostValue::Opened { handle: id, kind })
     }
 }
 
@@ -148,8 +278,8 @@ fn open_beneath(root: &Path, path: &str, mode: OpenMode) -> io::Result<File> {
 /// Returns the path of `path` beneath `root`. A symbolic link cannot lead out of `root`.
 ///
 /// The open comes after this check, and `w` truncates at the open, so the check cannot use the open
-/// file. Semihosting has no call that creates a link or renames a file, so the target cannot change
-/// a link between the check and the open.
+/// file. Semihosting has no call that creates a link or renames a file, so the target and the server
+/// cannot change a link between the check and the open.
 fn resolve_beneath(root: &Path, path: &str) -> io::Result<PathBuf> {
     let root = root.canonicalize()?;
 
@@ -194,8 +324,6 @@ fn resolve_beneath(root: &Path, path: &str) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod test {
-    use probe_rs_rpc::semihosting_options::SemihostingOptions;
-
     use super::*;
 
     const CONTENTS: &[u8] = b"0123456789";
@@ -205,7 +333,7 @@ mod test {
         options
             .add_file_prefix("in/".to_owned(), format!("{}/", root.display()))
             .unwrap();
-        HandleTable::new(Mappings::new(&options).unwrap())
+        HandleTable::new(Arc::new(Mappings::new(&options).unwrap()))
     }
 
     fn open(table: &mut HandleTable, path: &str, mode: OpenMode) -> Result<u32, HostError> {
@@ -213,7 +341,7 @@ mod test {
             path: path.to_owned(),
             mode,
         })? {
-            HostValue::Opened { handle } => Ok(handle),
+            HostValue::Opened { handle, .. } => Ok(handle),
             _ => panic!("open returned another value"),
         }
     }
@@ -268,13 +396,49 @@ mod test {
     }
 
     #[test]
-    fn handle_zero_is_invalid() {
+    fn a_hostile_server_gets_errors() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut table = table_for(dir.path());
 
         assert_eq!(
-            table.run(HostRequest::Read { handle: 0, len: 1 }),
+            table.run(HostRequest::Read {
+                handle: 1,
+                len: MAX_CHUNK + 1
+            }),
+            Err(HostError::InvalidInput)
+        );
+        assert_eq!(
+            table.run(HostRequest::Read { handle: 1, len: 1 }),
             Err(HostError::BadHandle)
+        );
+        assert_eq!(
+            table.run(HostRequest::Write {
+                handle: 1,
+                bytes: vec![0; MAX_CHUNK as usize + 1]
+            }),
+            Err(HostError::InvalidInput)
+        );
+        assert_eq!(
+            open(
+                &mut table,
+                &format!("in/{}", "a".repeat(MAX_PATH as usize)),
+                OpenMode::Read
+            ),
+            Err(HostError::InvalidInput)
+        );
+    }
+
+    #[test]
+    fn the_open_files_are_limited() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut table = table_for(dir.path());
+
+        for _ in 0..MAX_OPEN_FILES {
+            open(&mut table, "in/file.txt", OpenMode::Append).unwrap();
+        }
+        assert_eq!(
+            open(&mut table, "in/file.txt", OpenMode::Append),
+            Err(HostError::TooManyFiles)
         );
     }
 
