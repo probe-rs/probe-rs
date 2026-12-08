@@ -288,7 +288,9 @@ impl<'a> CompareChain<'a> {
         backends.extend(session.target().debug_sequence.flash_compare());
         if algorithm.pc_verify.is_some() {
             backends.push(Arc::new(CmsisVerifyCompare));
-        } else if algorithm.pc_read.is_some() {
+        }
+        // After CMSIS Verify, these check the sectors that it cannot check.
+        if algorithm.pc_read.is_some() {
             backends.push(Arc::new(ReadFlashCompare));
         } else {
             backends.push(Arc::new(ReadBackCore));

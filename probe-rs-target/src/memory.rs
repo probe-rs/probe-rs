@@ -358,7 +358,7 @@ pub trait MemoryRange {
     /// Returns true if `self` contains `range` fully.
     fn contains_range(&self, range: &Range<u64>) -> bool;
 
-    /// Returns true if `self` intersects `range` partially.
+    /// Returns true if `self` and `range` share at least one address.
     fn intersects_range(&self, range: &Range<u64>) -> bool;
 
     /// Ensure memory reads using this memory range, will be aligned to 32 bits.
@@ -376,14 +376,8 @@ impl MemoryRange for Range<u64> {
     }
 
     fn intersects_range(&self, range: &Range<u64>) -> bool {
-        if range.end == 0 {
-            false
-        } else {
-            self.contains(&range.start) && !self.contains(&(range.end - 1))
-                || !self.contains(&range.start) && self.contains(&(range.end - 1))
-                || self.contains_range(range)
-                || range.contains_range(self)
-        }
+        // An empty range holds no address, so it intersects nothing.
+        !self.is_empty() && !range.is_empty() && self.start < range.end && range.start < self.end
     }
 
     fn align_to_32_bits(&mut self) {
@@ -597,6 +591,14 @@ mod test {
     }
 
     #[test]
+    fn empty_range_intersects_nothing() {
+        let range = 4..8;
+        let empty = 6..6;
+        assert!(!range.intersects_range(&empty));
+        assert!(!empty.intersects_range(&range));
+    }
+
+    #[test]
     fn test_align_to_32_bits_case1() {
         // Test case 1: start and end are already aligned
         let mut range = Range { start: 0, end: 8 };
@@ -760,5 +762,29 @@ mod test {
         let merged_regions: Vec<RamRegion> = regions.iter().merge_consecutive().collect();
 
         assert_eq!(merged_regions, vec![region(0..8, &["ahb-ap"])]);
+    }
+}
+
+#[cfg(test)]
+mod proptests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        /// Two ranges intersect when they share an address. Small bounds reach empty and
+        /// reversed ranges often.
+        #[test]
+        fn intersects_range_matches_shared_addresses(
+            a in 0u64..16,
+            b in 0u64..16,
+            c in 0u64..16,
+            d in 0u64..16,
+        ) {
+            let (first, second) = (a..b, c..d);
+            let shares_an_address = first.clone().any(|address| second.contains(&address));
+
+            prop_assert_eq!(first.intersects_range(&second), shares_an_address);
+        }
     }
 }

@@ -438,12 +438,29 @@ pub fn run_blank_check(
         tracing::debug!("     -- using algorithm: {}", algo.name);
     }
 
+    // Ranges whose algorithm has no `BlankCheck` function. The compare methods of a download
+    // check them, which also works on flash that the core cannot read.
+    let mut loader = session.target().flash_loader();
+    loader.read_rtt_output(read_flasher_rtt);
+    let mut compare = false;
+
     for ((algo_name, core_name), regions) in algos {
         tracing::debug!("Blank-checking with algorithm: {}", algo_name);
 
         // This can't fail, algo_name comes from the target.
         let algo = session.target().flash_algorithm_by_name(&algo_name);
         let algo = algo.unwrap();
+
+        if algo.pc_blank_check.is_none() {
+            let erased = algo.flash_properties.erased_byte_value;
+            for region in &regions {
+                let start = address_start.max(region.range.start);
+                let end = address_end.min(region.range.end);
+                loader.add_data(start, &vec![erased; (end - start) as usize])?;
+            }
+            compare = true;
+            continue;
+        }
 
         let core_index = session.target().core_index_by_name(&core_name).unwrap();
         let mut flasher = Flasher::new(session.target(), core_index, algo)?;
@@ -478,6 +495,17 @@ pub fn run_blank_check(
             }
             Ok(())
         })?;
+    }
+
+    if compare {
+        match loader.verify(session, progress) {
+            Err(FlashError::Verify) => {
+                return Err(FlashError::ChipEraseFailed {
+                    source: "Not all sectors were erased".into(),
+                });
+            }
+            result => result?,
+        }
     }
 
     Ok(())

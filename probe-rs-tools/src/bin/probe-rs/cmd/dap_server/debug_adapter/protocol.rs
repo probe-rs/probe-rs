@@ -16,13 +16,9 @@ use std::{
     str,
     time::{Duration, Instant},
 };
-use tokio_util::{
-    bytes::BytesMut,
-    codec::{Decoder, Encoder},
-};
 use tracing::instrument;
 
-use super::codec::{DapCodec, Frame, Message};
+use super::codec::{DapCodec, Frame, Message, decoder::InputBuffer};
 
 fn would_block(error: &std::io::Error) -> bool {
     error.kind() == ErrorKind::WouldBlock
@@ -380,7 +376,7 @@ pub struct DapAdapter<R: Read, W: Write> {
     pending_requests: HashMap<i64, String>,
 
     codec: DapCodec<Message>,
-    input_buffer: BytesMut,
+    input_buffer: InputBuffer,
 }
 
 impl<R: Read, W: Write> DapAdapter<R, W> {
@@ -393,13 +389,13 @@ impl<R: Read, W: Write> DapAdapter<R, W> {
             pending_requests: HashMap::new(),
 
             codec: DapCodec::new(),
-            input_buffer: BytesMut::with_capacity(4096),
+            input_buffer: InputBuffer::new(),
         }
     }
 
     #[instrument(level = "trace", skip_all)]
     fn send_data(&mut self, item: Frame<Message>) -> Result<(), std::io::Error> {
-        let mut buf = BytesMut::with_capacity(4096);
+        let mut buf = Vec::with_capacity(4096);
         self.codec.encode(item, &mut buf)?;
         self.write_all_slowly(&buf)?;
 
@@ -458,7 +454,9 @@ impl<R: Read, W: Write> DapAdapter<R, W> {
                 // The input is at its end.
                 Ok([]) => return Ok(None),
                 Ok(data) => {
-                    self.input_buffer.extend_from_slice(data);
+                    self.input_buffer
+                        .extend_from_slice(data)
+                        .map_err(|error| std::io::Error::new(ErrorKind::OutOfMemory, error))?;
                     let consumed = data.len();
                     self.input.consume(consumed);
                     idle_since = Instant::now();

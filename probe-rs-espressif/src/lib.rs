@@ -43,11 +43,10 @@ pub fn register_plugin() {
 }
 
 fn targets() -> Vec<ChipFamily> {
-    const ESPRESSIF_TARGETS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/targets.bincode"));
+    const ESPRESSIF_TARGETS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/targets.postcard"));
 
-    bincode::serde::decode_from_slice(ESPRESSIF_TARGETS, bincode::config::standard())
+    postcard::from_bytes(ESPRESSIF_TARGETS)
         .expect("Failed to deserialize builtin targets. This is a bug")
-        .0
 }
 
 fn get_target_by_magic(info: &EspressifDetection, read_magic: u32) -> Option<String> {

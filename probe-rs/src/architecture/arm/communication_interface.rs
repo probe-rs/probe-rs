@@ -283,6 +283,9 @@ pub(crate) trait DapTransport: Send + Debug {
     fn ap_batch(&mut self) -> Option<&mut dyn ApBatch> {
         None
     }
+
+    /// Sets the version of the selected DP, `None` until DPIDR is read.
+    fn set_debug_port_version(&mut self, _version: Option<DebugPortVersion>) {}
 }
 
 /// Runs a mix of AP reads and writes as one batch.
@@ -426,15 +429,20 @@ impl ApBatch for SwdTransport {
 struct JtagTransport {
     probe: Box<dyn JtagChainAccess>,
     settings: SwdSettings,
+    dp_version: Option<DebugPortVersion>,
 }
 
 impl JtagTransport {
     fn with_chain<R>(
         &mut self,
-        f: impl FnOnce(&mut JtagChain<'_>, &SwdSettings) -> Result<R, ArmError>,
+        f: impl FnOnce(
+            &mut JtagChain<'_>,
+            &SwdSettings,
+            Option<DebugPortVersion>,
+        ) -> Result<R, ArmError>,
     ) -> Result<R, ArmError> {
         let mut chain = JtagChain::new(self.probe.as_mut());
-        f(&mut chain, &self.settings)
+        f(&mut chain, &self.settings, self.dp_version)
     }
 }
 
@@ -459,25 +467,38 @@ impl DapTransport for JtagTransport {
         Box::new(JtagDebugPortWire {
             probe: self.probe.as_mut(),
             settings: self.settings.clone(),
+            dp_version: self.dp_version,
         })
     }
 
     fn read(&mut self, register: RegisterAddress) -> Result<u32, ArmError> {
-        self.with_chain(|chain, settings| jtag_read_register(chain, register, settings))
+        self.with_chain(|chain, settings, dp_version| {
+            jtag_read_register(chain, register, settings, dp_version)
+        })
     }
 
     fn write(&mut self, register: RegisterAddress, value: u32) -> Result<(), ArmError> {
-        self.with_chain(|chain, settings| jtag_write_register(chain, register, value, settings))
+        self.with_chain(|chain, settings, dp_version| {
+            jtag_write_register(chain, register, value, settings, dp_version)
+        })
     }
 
     fn read_ap_repeated(&mut self, address: u8, values: &mut [u32]) -> Result<(), ArmError> {
         let register = RegisterAddress::ApRegister(address);
-        self.with_chain(|chain, settings| jtag_read_block(chain, register, values, settings))
+        self.with_chain(|chain, settings, dp_version| {
+            jtag_read_block(chain, register, values, settings, dp_version)
+        })
     }
 
     fn write_ap_repeated(&mut self, address: u8, values: &[u32]) -> Result<(), ArmError> {
         let register = RegisterAddress::ApRegister(address);
-        self.with_chain(|chain, settings| jtag_write_block(chain, register, values, settings))
+        self.with_chain(|chain, settings, dp_version| {
+            jtag_write_block(chain, register, values, settings, dp_version)
+        })
+    }
+
+    fn set_debug_port_version(&mut self, version: Option<DebugPortVersion>) {
+        self.dp_version = version;
     }
 }
 
@@ -584,6 +605,7 @@ impl DebugPortWire for SwdDebugPortWire<'_> {
 struct JtagDebugPortWire<'a> {
     probe: &'a mut dyn JtagChainAccess,
     settings: SwdSettings,
+    dp_version: Option<DebugPortVersion>,
 }
 
 impl JtagDebugPortWire<'_> {
@@ -669,14 +691,14 @@ impl DebugPortWire for JtagDebugPortWire<'_> {
         let register = dp_wire_register(port, addr);
         let settings = self.settings.clone();
         let mut chain = JtagChain::new(self.probe);
-        jtag_read_register(&mut chain, register, &settings)
+        jtag_read_register(&mut chain, register, &settings, self.dp_version)
     }
 
     fn raw_write_register(&mut self, port: Port, addr: u8, value: u32) -> Result<(), ArmError> {
         let register = dp_wire_register(port, addr);
         let settings = self.settings.clone();
         let mut chain = JtagChain::new(self.probe);
-        jtag_write_register(&mut chain, register, value, &settings)
+        jtag_write_register(&mut chain, register, value, &settings, self.dp_version)
     }
 
     fn try_jtag_chain(&mut self) -> Option<JtagChain<'_>> {
@@ -709,6 +731,7 @@ pub(crate) fn probe_debug_port_wire<R>(
         let mut wire = JtagDebugPortWire {
             probe: jtag,
             settings,
+            dp_version: None,
         };
         return f(&mut wire);
     }
@@ -723,6 +746,7 @@ pub(crate) fn probe_debug_port_wire<R>(
         let mut wire = JtagDebugPortWire {
             probe: jtag,
             settings,
+            dp_version: None,
         };
         return f(&mut wire);
     }
@@ -1068,7 +1092,11 @@ impl ArmCommunicationInterface {
         use_overrun_detect: bool,
     ) -> Box<dyn ArmDebugInterface> {
         Self::create(
-            Box::new(JtagTransport { probe, settings }),
+            Box::new(JtagTransport {
+                probe,
+                settings,
+                dp_version: None,
+            }),
             sequence,
             use_overrun_detect,
         )
@@ -1104,6 +1132,9 @@ impl ArmCommunicationInterface {
             // If the switch fails, the wire does not select any known DP.
             let previous_dp = self.current_dp.take();
 
+            let version = self.dps.get(&dp).map(|state| state.debug_port_version);
+            self.transport().set_debug_port_version(version);
+
             self.with_debug_port_wire(|wire| {
                 wire.raw_flush()?;
 
@@ -1128,6 +1159,7 @@ impl ArmCommunicationInterface {
             let sequence = self.sequence.clone();
 
             entry.insert(DpState::new());
+            self.transport().set_debug_port_version(None);
 
             self.forget_memory_aps();
             let start_span = tracing::debug_span!("debug_port_start").entered();
@@ -1138,10 +1170,15 @@ impl ArmCommunicationInterface {
             // For "bit-banging" probes, such as JLink or FTDI, we rely on it for good, stable communication.
             // This is required as the default sequence (and most special implementations) does not do this.
             let mut ctrl_reg: Ctrl = self.read_dp_register(dp)?;
-            if ctrl_reg.orun_detect() != self.use_overrun_detect {
-                tracing::debug!("Setting orun_detect: {}", self.use_overrun_detect);
+            // ERRMODE (DPv3 only) clears STICKYERR on a FAULT, which JTAG finds through STICKYERR.
+            if ctrl_reg.orun_detect() != self.use_overrun_detect || ctrl_reg.errmode() {
+                tracing::debug!(
+                    "Setting orun_detect to {} and ERRMODE to 0",
+                    self.use_overrun_detect
+                );
                 // only write if there’s a need for it.
                 ctrl_reg.set_orun_detect(self.use_overrun_detect);
+                ctrl_reg.set_errmode(false);
                 self.write_dp_register(dp, ctrl_reg)?;
             }
 
@@ -1151,6 +1188,7 @@ impl ArmCommunicationInterface {
                 idr.version,
                 idr.min_dp_support
             );
+            self.transport().set_debug_port_version(Some(idr.version));
 
             let state = self
                 .dps
@@ -2149,6 +2187,7 @@ mod tests {
         let mut wire = JtagDebugPortWire {
             probe: &mut probe,
             settings: SwdSettings::default(),
+            dp_version: None,
         };
 
         let switch = BitSequence::from_u64(16, 0xE73C);
@@ -2183,6 +2222,7 @@ mod tests {
             JtagDebugPortWire {
                 probe: &mut probe,
                 settings: SwdSettings::default(),
+                dp_version: None,
             }
             .swj_sequence(&BitSequence::from_u64(len, bits))
             .unwrap();
@@ -2214,6 +2254,7 @@ mod tests {
                     let result = JtagDebugPortWire {
                         probe: &mut probe,
                         settings: SwdSettings::default(),
+                        dp_version: None,
                     }
                     .jtag_sequence(tms, &tdi);
 

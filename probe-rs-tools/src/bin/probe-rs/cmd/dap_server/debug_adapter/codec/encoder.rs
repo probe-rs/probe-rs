@@ -1,12 +1,12 @@
+use std::io;
+
 use serde::{Deserialize, Serialize};
-use tokio_util::{bytes::BytesMut, codec::Encoder};
 
 use super::{DapCodec, Frame};
 
-impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> Encoder<Frame<T>> for DapCodec<T> {
-    type Error = std::io::Error;
-
-    fn encode(&mut self, item: Frame<T>, dst: &mut BytesMut) -> Result<(), Self::Error> {
+impl<T: Serialize + for<'a> Deserialize<'a> + PartialEq> DapCodec<T> {
+    /// Appends `item` to `dst`, with its header.
+    pub(crate) fn encode(&mut self, item: Frame<T>, dst: &mut Vec<u8>) -> Result<(), io::Error> {
         let response_body = serde_json::to_string(&item.content)?;
 
         let response_header = format!("Content-Length: {}\r\n\r\n", response_body.len());
@@ -24,8 +24,6 @@ mod tests {
 
     use pretty_assertions::assert_eq;
     use serde_json::json;
-    use tokio_util::bytes::BytesMut;
-    use tokio_util::codec::Encoder;
 
     use crate::cmd::dap_server::debug_adapter::codec::Frame;
 
@@ -34,7 +32,7 @@ mod tests {
     #[test]
     fn encode_frame() {
         let mut codec = DapCodec::new();
-        let mut buf = BytesMut::new();
+        let mut buf = Vec::new();
 
         codec
             .encode(

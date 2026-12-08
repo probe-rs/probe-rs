@@ -1,10 +1,14 @@
 use tokio_util::sync::CancellationToken;
 
+use std::ops::ControlFlow;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use probe_rs::{Core, CoreType, Error, HaltReason, MemoryInterface, VectorCatchCondition};
+use probe_rs::{
+    BreakpointCause, Core, CoreStatus, CoreType, Error, HaltReason, MemoryInterface, Session,
+    VectorCatchCondition, semihosting::SemihostingCommand,
+};
 
 use crate::rpc::SessionState;
 
@@ -59,13 +63,14 @@ impl RunLoop {
         }
     }
 
-    /// Attaches to RTT and runs the primary core until it, or another enabled core, halts.
+    /// Attaches to RTT and runs the primary core until it halts, or until a semihosting call on
+    /// another enabled core ends the run.
     ///
     /// Vector catch, the initial resume, and the poller run only on [`Self::core_id`]. Other cores
-    /// are observed with `status()` only. A disabled hart is skipped and retried later. An
-    /// unexpected halt or semihosting result on any observed core uses the same predicate as the
-    /// primary core. A lock-up of another core does not end the run loop. A non-primary core that
-    /// is already halted when the loop starts is ignored until it has been seen running.
+    /// are observed with `status()` only. A semihosting call on another core goes to the same
+    /// predicate as on the primary core. Another core that is disabled, locked up, or halted for
+    /// any other reason does not end the run loop: the loop polls it until it runs again. An error
+    /// on any core, including one that the predicate returns, ends the run loop.
     ///
     /// Upon halt the predicate is invoked with the halt reason:
     /// * If the predicate returns `Ok(Some(r))` the run loop returns `Ok(ReturnReason::Predicate(r))`.
@@ -180,16 +185,16 @@ impl RunLoop {
     {
         let start = Instant::now();
         let core_count = shared_session.session_blocking().target().cores.len();
-        let mut next_wakeup = vec![start; core_count];
-        let mut parked = vec![false; core_count];
+        let mut watched = (0..core_count)
+            .filter(|&id| id != self.core_id)
+            .map(|id| WatchedCore::new(id, start))
+            .collect::<Vec<_>>();
         {
+            // Before the first primary poll, which can take long while RTT attaches: an exit
+            // that a core calls after this is not left over from an earlier run.
             let mut session = shared_session.session_blocking();
-            for (idx, parked) in parked.iter_mut().enumerate() {
-                if idx != self.core_id
-                    && let Ok(mut core) = session.core(idx)
-                {
-                    *parked = core.core_halted().unwrap_or(false);
-                }
+            for core in &mut watched {
+                core.record_start(&mut session)?;
             }
         }
 
@@ -228,79 +233,10 @@ impl RunLoop {
                     next_poll = next_poll.min(poller_result?);
                 }
 
-                let now = Instant::now();
-                for (idx, wakeup) in next_wakeup.iter_mut().enumerate() {
-                    if idx == self.core_id {
-                        continue;
-                    }
-
-                    if now < *wakeup {
-                        next_poll = next_poll.min(wakeup.saturating_duration_since(now));
-                        continue;
-                    }
-
-                    let mut core = match session.core(idx) {
-                        Ok(core) => core,
-                        Err(Error::CoreDisabled(_)) => {
-                            // Retry on the next primary poll so a hart that leaves reset is
-                            // configured before it can panic.
-                            continue;
-                        }
-                        Err(error) => {
-                            tracing::debug!(
-                                "Skipping core {idx} while the run loop observes it: {error}"
-                            );
-                            *wakeup = Instant::now() + WATCH_POLL_INTERVAL;
-                            next_poll = next_poll.min(WATCH_POLL_INTERVAL);
-                            continue;
-                        }
-                    };
-
-                    if parked[idx] {
-                        match core.core_halted() {
-                            Ok(false) => parked[idx] = false,
-                            result => {
-                                if let Err(error) = result {
-                                    tracing::debug!(
-                                        "Skipping core {idx} while the run loop observes it: {error}"
-                                    );
-                                }
-                                *wakeup = Instant::now() + WATCH_POLL_INTERVAL;
-                                next_poll = next_poll.min(WATCH_POLL_INTERVAL);
-                                continue;
-                            }
-                        }
-                    }
-
-                    let mut duration = WATCH_POLL_INTERVAL;
-                    match self
-                        .check_core(&mut core, &mut duration, predicate)
-                        .and_then(Option::transpose)
-                    {
-                        // A core that is not being run, e.g. one with nothing flashed, may lock up
-                        // without affecting the program on the primary core.
-                        Ok(Some(ReturnReason::LockedUp)) => {
-                            tracing::debug!("Core {idx} is locked up");
-                            *wakeup = Instant::now() + WATCH_POLL_INTERVAL;
-                            next_poll = next_poll.min(WATCH_POLL_INTERVAL);
-                        }
-                        Ok(Some(reason)) => return Ok(reason),
-                        Ok(None) => {
-                            *wakeup = Instant::now() + duration;
-                            next_poll = next_poll.min(duration);
-                        }
-                        Err(error) => {
-                            tracing::debug!(
-                                "Skipping core {idx} while the run loop observes it: {error}"
-                            );
-                            *wakeup = Instant::now() + WATCH_POLL_INTERVAL;
-                            next_poll = next_poll.min(WATCH_POLL_INTERVAL);
-                        }
-                    }
-
-                    if self.cancellation_token.is_cancelled() {
-                        return Ok(ReturnReason::Cancelled);
-                    }
+                match self.poll_watched(&mut watched, &mut session, predicate)? {
+                    ControlFlow::Break(reason) => return Ok(reason),
+                    ControlFlow::Continue(Some(due)) => next_poll = next_poll.min(due),
+                    ControlFlow::Continue(None) => {}
                 }
             }
 
@@ -316,7 +252,39 @@ impl RunLoop {
         }
     }
 
-    /// Checks the core for a halt, and runs the predicate on one.
+    /// Polls the other cores that are due. Returns a reason to end the run loop, or the time
+    /// until the next core is due.
+    fn poll_watched<F, R>(
+        &self,
+        watched: &mut [WatchedCore],
+        session: &mut Session,
+        predicate: &mut F,
+    ) -> Result<ControlFlow<ReturnReason<R>, Option<Duration>>>
+    where
+        F: FnMut(HaltReason, &mut Core) -> Result<Option<R>>,
+    {
+        let mut next_due = None::<Duration>;
+        for core in watched {
+            let due = match core.due_in(Instant::now()) {
+                Some(due) => Some(due),
+                None => match core.poll(session, predicate)? {
+                    Poll::Return(output) => {
+                        return Ok(ControlFlow::Break(ReturnReason::Predicate(output)));
+                    }
+                    Poll::Again(_) if self.cancellation_token.is_cancelled() => {
+                        return Ok(ControlFlow::Break(ReturnReason::Cancelled));
+                    }
+                    Poll::Again(interval) => interval,
+                },
+            };
+            if let Some(due) = due {
+                next_due = Some(next_due.map_or(due, |next| next.min(due)));
+            }
+        }
+        Ok(ControlFlow::Continue(next_due))
+    }
+
+    /// Checks the primary core for a halt, and runs the predicate on one.
     fn check_core<F, R>(
         &self,
         core: &mut Core<'_>,
@@ -327,7 +295,7 @@ impl RunLoop {
         F: FnMut(HaltReason, &mut Core) -> Result<Option<R>>,
     {
         Ok(match core.status()? {
-            probe_rs::CoreStatus::Halted(reason) => match predicate(reason, core) {
+            CoreStatus::Halted(reason) => match predicate(reason, core) {
                 Ok(Some(r)) => Some(Ok(ReturnReason::Predicate(r))),
                 Err(e) => Some(Err(e)),
                 Ok(None) => {
@@ -338,16 +306,178 @@ impl RunLoop {
                     None
                 }
             },
-            probe_rs::CoreStatus::Running
-            | probe_rs::CoreStatus::Sleeping
-            | probe_rs::CoreStatus::Unknown => {
+            CoreStatus::Running | CoreStatus::Sleeping | CoreStatus::Unknown => {
                 // Carry on
                 None
             }
 
-            probe_rs::CoreStatus::LockedUp => Some(Ok(ReturnReason::LockedUp)),
+            CoreStatus::LockedUp => Some(Ok(ReturnReason::LockedUp)),
         })
     }
+}
+
+/// What the run loop last saw of a core other than the primary one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum WatchState {
+    /// The run loop has not seen the core yet.
+    Unseen,
+    /// The core runs or sleeps.
+    Running,
+    /// The core is disabled.
+    Disabled,
+    /// The core is halted for a reason other than a semihosting call.
+    Halted(HaltReason),
+    /// The core is locked up.
+    LockedUp,
+}
+
+/// What the run loop does with a core other than the primary one after a status read.
+#[derive(Debug, PartialEq)]
+enum WatchAction {
+    /// The predicate handles the semihosting call of the halted core.
+    Semihosting(HaltReason),
+    /// The run loop polls the core again later.
+    Wait,
+}
+
+/// A core other than the primary one, which the run loop observes with `status()` only.
+///
+/// Such a core ends the run loop only through a semihosting call or an error. A core that is
+/// disabled, locked up, or halted for another reason is polled until it runs again.
+struct WatchedCore {
+    id: usize,
+    state: WatchState,
+    next_poll: Instant,
+}
+
+impl WatchedCore {
+    fn new(id: usize, start: Instant) -> Self {
+        Self {
+            id,
+            state: WatchState::Unseen,
+            next_poll: start,
+        }
+    }
+
+    /// Records the state of the core when the run loop starts. A semihosting call other than an
+    /// exit goes to the predicate at the first poll.
+    fn record_start(&mut self, session: &mut Session) -> Result<()> {
+        match session.core(self.id) {
+            Ok(mut core) => _ = self.observe(core.status()?),
+            Err(Error::CoreDisabled(_)) => self.enter(WatchState::Disabled),
+            Err(error) => return Err(error.into()),
+        }
+        Ok(())
+    }
+
+    /// Returns the time until the core is due, or `None` if it is due now.
+    fn due_in(&self, now: Instant) -> Option<Duration> {
+        (now < self.next_poll).then(|| self.next_poll - now)
+    }
+
+    /// Polls the core, and runs the predicate on a semihosting call.
+    fn poll<F, R>(&mut self, session: &mut Session, predicate: &mut F) -> Result<Poll<R>>
+    where
+        F: FnMut(HaltReason, &mut Core) -> Result<Option<R>>,
+    {
+        let poll = self.check(session, predicate)?;
+        if let Poll::Again(interval) = &poll {
+            self.next_poll = Instant::now() + interval.unwrap_or_default();
+        }
+        Ok(poll)
+    }
+
+    fn check<F, R>(&mut self, session: &mut Session, predicate: &mut F) -> Result<Poll<R>>
+    where
+        F: FnMut(HaltReason, &mut Core) -> Result<Option<R>>,
+    {
+        let mut core = match session.core(self.id) {
+            Ok(core) => core,
+            Err(Error::CoreDisabled(_)) => {
+                self.enter(WatchState::Disabled);
+                // Retry on the next primary poll so a hart that leaves reset is configured
+                // before it can panic.
+                return Ok(Poll::Again(None));
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        match self.observe(core.status()?) {
+            WatchAction::Wait => Ok(Poll::Again(Some(WATCH_POLL_INTERVAL))),
+            WatchAction::Semihosting(reason) => {
+                if let Some(output) = predicate(reason, &mut core)? {
+                    return Ok(Poll::Return(output));
+                }
+                // Re-poll immediately, to speed up reading strings from semihosting.
+                core.run()?;
+                Ok(Poll::Again(Some(Duration::ZERO)))
+            }
+        }
+    }
+
+    /// Records the status of the core, and decides what to do with it.
+    fn observe(&mut self, status: CoreStatus) -> WatchAction {
+        match status {
+            // An exit that the core called before the run loop started belongs to an earlier
+            // run, for example one that ended on this exit. It stays stale until the core runs.
+            CoreStatus::Halted(
+                reason @ HaltReason::Breakpoint(BreakpointCause::Semihosting(
+                    SemihostingCommand::ExitSuccess | SemihostingCommand::ExitError(_),
+                )),
+            ) if self.state == WatchState::Unseen || self.state == WatchState::Halted(reason) => {
+                self.enter(WatchState::Halted(reason));
+                WatchAction::Wait
+            }
+            CoreStatus::Halted(
+                reason @ HaltReason::Breakpoint(BreakpointCause::Semihosting(_)),
+            ) => {
+                // The predicate runs the core, or ends the run loop.
+                self.state = WatchState::Running;
+                WatchAction::Semihosting(reason)
+            }
+            CoreStatus::Halted(reason) => {
+                self.enter(WatchState::Halted(reason));
+                WatchAction::Wait
+            }
+            CoreStatus::LockedUp => {
+                self.enter(WatchState::LockedUp);
+                WatchAction::Wait
+            }
+            CoreStatus::Running | CoreStatus::Sleeping | CoreStatus::Unknown => {
+                self.enter(WatchState::Running);
+                WatchAction::Wait
+            }
+        }
+    }
+
+    /// Changes the state, and logs the change.
+    fn enter(&mut self, state: WatchState) {
+        let previous = std::mem::replace(&mut self.state, state);
+        if previous == state {
+            return;
+        }
+        let id = self.id;
+        match state {
+            // A core that halts while the program runs is news. One that was already halted
+            // when the run loop started, for example after an attach under reset, is not.
+            WatchState::Halted(reason) if previous == WatchState::Running => tracing::warn!(
+                "Core {id} halted ({reason:?}). The run goes on, and the core is polled until it runs again."
+            ),
+            WatchState::Halted(reason) => tracing::debug!("Core {id} is halted ({reason:?})"),
+            WatchState::Disabled => tracing::debug!("Core {id} is disabled"),
+            WatchState::LockedUp => tracing::debug!("Core {id} is locked up"),
+            WatchState::Running => tracing::debug!("Core {id} runs"),
+            WatchState::Unseen => {}
+        }
+    }
+}
+
+/// The result of one poll of a [`WatchedCore`].
+enum Poll<R> {
+    /// The predicate ends the run loop with this output.
+    Return(R),
+    /// Poll again after this time, or at every poll of the primary core if `None`.
+    Again(Option<Duration>),
 }
 
 pub trait RunLoopPoller {
@@ -435,5 +565,108 @@ where
         } else {
             NoopPoller.exit(core)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use probe_rs::semihosting::UnknownCommandDetails;
+
+    const EXIT: HaltReason = HaltReason::Breakpoint(BreakpointCause::Semihosting(
+        SemihostingCommand::ExitSuccess,
+    ));
+
+    const WRITE: HaltReason = HaltReason::Breakpoint(BreakpointCause::Semihosting(
+        SemihostingCommand::Unknown(UnknownCommandDetails {
+            operation: 0x05,
+            parameter: 0,
+        }),
+    ));
+
+    fn watched() -> WatchedCore {
+        WatchedCore::new(1, Instant::now())
+    }
+
+    #[test]
+    fn a_core_halted_at_start_is_polled_until_it_runs() {
+        let mut core = watched();
+
+        let halted = CoreStatus::Halted(HaltReason::Request);
+        assert_eq!(core.observe(halted), WatchAction::Wait);
+        assert_eq!(core.observe(halted), WatchAction::Wait);
+        assert_eq!(core.state, WatchState::Halted(HaltReason::Request));
+
+        assert_eq!(core.observe(CoreStatus::Running), WatchAction::Wait);
+        assert_eq!(core.state, WatchState::Running);
+    }
+
+    #[test]
+    fn a_core_that_halts_while_running_does_not_end_the_run() {
+        let mut core = watched();
+        core.observe(CoreStatus::Running);
+
+        let breakpoint = HaltReason::Breakpoint(BreakpointCause::Software);
+        assert_eq!(
+            core.observe(CoreStatus::Halted(breakpoint)),
+            WatchAction::Wait
+        );
+        assert_eq!(core.state, WatchState::Halted(breakpoint));
+    }
+
+    #[test]
+    fn a_semihosting_call_goes_to_the_predicate_in_any_state() {
+        for status in [
+            None,
+            Some(CoreStatus::Running),
+            Some(CoreStatus::Halted(HaltReason::Exception)),
+            Some(CoreStatus::LockedUp),
+        ] {
+            let mut core = watched();
+            if let Some(status) = status {
+                core.observe(status);
+            }
+
+            assert_eq!(
+                core.observe(CoreStatus::Halted(WRITE)),
+                WatchAction::Semihosting(WRITE)
+            );
+        }
+    }
+
+    #[test]
+    fn an_exit_from_before_the_run_is_polled_until_the_core_runs() {
+        let mut core = watched();
+
+        assert_eq!(core.observe(CoreStatus::Halted(EXIT)), WatchAction::Wait);
+        assert_eq!(core.state, WatchState::Halted(EXIT));
+        assert_eq!(core.observe(CoreStatus::Halted(EXIT)), WatchAction::Wait);
+
+        core.observe(CoreStatus::Running);
+        assert_eq!(
+            core.observe(CoreStatus::Halted(EXIT)),
+            WatchAction::Semihosting(EXIT)
+        );
+    }
+
+    #[test]
+    fn an_exit_after_a_disabled_start_goes_to_the_predicate() {
+        let mut core = watched();
+        core.enter(WatchState::Disabled);
+
+        assert_eq!(
+            core.observe(CoreStatus::Halted(EXIT)),
+            WatchAction::Semihosting(EXIT)
+        );
+    }
+
+    #[test]
+    fn a_locked_up_core_is_polled_until_it_runs() {
+        let mut core = watched();
+
+        assert_eq!(core.observe(CoreStatus::LockedUp), WatchAction::Wait);
+        assert_eq!(core.state, WatchState::LockedUp);
+        assert_eq!(core.observe(CoreStatus::Sleeping), WatchAction::Wait);
+        assert_eq!(core.state, WatchState::Running);
     }
 }

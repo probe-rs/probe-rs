@@ -196,6 +196,10 @@ mod tests {
         assert_eq!(name(0x3bb4_102f, 0x3302_f000), None);
         // Unknown family.
         assert_eq!(name(0x0b9b_e02f, 0x3002_f000), None);
+
+        // CC1311R3: protocol 0xC, CC13 set. CC2641R3 has no target.
+        assert_eq!(name(0x0bb7_a02f, 0x0080_c000), Some("CC1311R3"));
+        assert_eq!(name(0x0bb7_a02f, 0x0000_9000), None);
     }
 
     #[test]

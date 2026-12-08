@@ -280,7 +280,6 @@ pub async fn connect(
     token: Option<&str>,
     user_agent: &str,
 ) -> Result<RpcClient, ClientError> {
-    use rustls::ClientConfig;
     use tokio_tungstenite::{connect_async_tls_with_config, tungstenite::ClientRequestBuilder};
 
     #[cfg(unix)]
@@ -301,31 +300,21 @@ pub async fn connect(
     // there are setups where the user uses port forwarding and the file actually needs to be
     // uploaded for correct behavior. Therefore, this check is not performed.
 
+    // Loading the platform's root certificates fails on a Linux system without a CA bundle, so
+    // only a wss:// connection sets up TLS.
+    let connector = if uri.scheme_str() == Some("wss") {
+        Some(tls_connector()?)
+    } else {
+        None
+    };
+
     let req = ClientRequestBuilder::new(uri).with_header("User-Agent", user_agent);
 
-    // TODO: implement something more secure
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let rustls_connector = ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|error| TransportError::Message(format!("Failed to configure TLS: {error}")))?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(tls::NoCertificateVerification::new(
-            (*provider).clone(),
-        )))
-        .with_no_client_auth();
-
-    let (ws_stream, resp) = connect_async_tls_with_config(
-        req,
-        None,
-        false,
-        Some(tokio_tungstenite::Connector::Rustls(Arc::new(
-            rustls_connector,
-        ))),
-    )
-    .await
-    .map_err(|error| {
-        TransportError::Message(format!("Failed to connect to {shown_uri}: {error}"))
-    })?;
+    let (ws_stream, resp) = connect_async_tls_with_config(req, None, false, connector)
+        .await
+        .map_err(|error| {
+            TransportError::Message(format!("Failed to connect to {shown_uri}: {error}"))
+        })?;
 
     // Respond to the challenge
     let challenge = resp
@@ -336,6 +325,22 @@ pub async fn connect(
         .map_err(|_| TransportError::Message("Failed to parse challenge header".into()))?;
 
     rpc_client_from_websocket(ws_stream, challenge, token).await
+}
+
+/// Builds a TLS connector that checks the server's certificate against the platform's trust store.
+#[cfg(feature = "remote")]
+fn tls_connector() -> Result<tokio_tungstenite::Connector, ClientError> {
+    use rustls::ClientConfig;
+    use rustls_platform_verifier::BuilderVerifierExt;
+
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .and_then(|builder| builder.with_platform_verifier())
+        .map_err(|error| TransportError::Message(format!("Failed to configure TLS: {error}")))?
+        .with_no_client_auth();
+
+    Ok(tokio_tungstenite::Connector::Rustls(Arc::new(config)))
 }
 
 #[cfg(all(feature = "remote", unix))]
@@ -353,68 +358,6 @@ pub async fn connect_unix(path: &str) -> Result<RpcClient, ClientError> {
     let rx = UnixStreamRx::new(reader);
 
     RpcClient::new_from_wire(tx, rx).ensure_compatible().await
-}
-
-#[cfg(feature = "remote")]
-mod tls {
-    use rustls::DigitallySignedStruct;
-    use rustls::client::danger::HandshakeSignatureValid;
-    use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
-    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-
-    #[derive(Debug)]
-    pub struct NoCertificateVerification(CryptoProvider);
-
-    impl NoCertificateVerification {
-        pub fn new(provider: CryptoProvider) -> Self {
-            Self(provider)
-        }
-    }
-
-    impl rustls::client::danger::ServerCertVerifier for NoCertificateVerification {
-        fn verify_server_cert(
-            &self,
-            _end_entity: &CertificateDer<'_>,
-            _intermediates: &[CertificateDer<'_>],
-            _server_name: &ServerName<'_>,
-            _ocsp: &[u8],
-            _now: UnixTime,
-        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-            Ok(rustls::client::danger::ServerCertVerified::assertion())
-        }
-
-        fn verify_tls12_signature(
-            &self,
-            message: &[u8],
-            cert: &CertificateDer<'_>,
-            dss: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            verify_tls12_signature(
-                message,
-                cert,
-                dss,
-                &self.0.signature_verification_algorithms,
-            )
-        }
-
-        fn verify_tls13_signature(
-            &self,
-            message: &[u8],
-            cert: &CertificateDer<'_>,
-            dss: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            verify_tls13_signature(
-                message,
-                cert,
-                dss,
-                &self.0.signature_verification_algorithms,
-            )
-        }
-
-        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-            self.0.signature_verification_algorithms.supported_schemes()
-        }
-    }
 }
 
 /// Websocket-backed connection to a remote probe-rs server.

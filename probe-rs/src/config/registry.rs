@@ -172,11 +172,10 @@ pub fn add_builtin_target(family: ChipFamily) {
 
 #[cfg(feature = "builtin-targets")]
 fn builtin_targets() -> Vec<ChipFamily> {
-    const BUILTIN_TARGETS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/targets.bincode"));
+    const BUILTIN_TARGETS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/targets.postcard"));
 
-    bincode::serde::decode_from_slice(BUILTIN_TARGETS, bincode::config::standard())
+    postcard::from_bytes(BUILTIN_TARGETS)
         .expect("Failed to deserialize builtin targets. This is a bug")
-        .0
 }
 
 #[cfg(not(feature = "builtin-targets"))]

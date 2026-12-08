@@ -114,7 +114,7 @@ probe-rs-rpc-client.workspace = true
 
 # Server-only
 tokio = { version = "1.0", features = ["full"] }
-tokio-util = { version = "0.7", features = ["codec"] }
+tokio-util = "0.7"
 futures-util = { version = "0.3" }
 axum = { version = "0.8", features = ["ws"], optional = true }
 tempfile = "3.0"
@@ -140,6 +140,7 @@ git-version = "0.3"
 
 [dev-dependencies]
 pretty_assertions = "1.4.0"
+proptest = "1"
 test-case = "3"
 tokio-tungstenite = "0.30"
 probe-rs = { version = "0.32.0", path = "../probe-rs", features = ["test"] }
