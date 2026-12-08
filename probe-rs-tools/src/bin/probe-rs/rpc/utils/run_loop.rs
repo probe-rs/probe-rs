@@ -198,6 +198,8 @@ impl RunLoop {
             }
         }
 
+        let mut primary_calls = CallBackoff::default();
+
         loop {
             let mut next_poll;
 
@@ -208,7 +210,11 @@ impl RunLoop {
                     next_poll = DEFAULT_POLL_INTERVAL;
                     let mut core = session.core(self.core_id)?;
                     let memory_port = poller.memory_port(&core);
-                    let return_reason = self.check_core(&mut core, &mut next_poll, predicate)?;
+                    let return_reason =
+                        self.check_core(&mut core, &mut next_poll, predicate, &mut primary_calls)?;
+                    if let Some(delay) = primary_calls.delay(DEFAULT_POLL_INTERVAL) {
+                        next_poll = next_poll.min(delay);
+                    }
 
                     // Poll RTT after the halt check, so one last poll after a halt flushes
                     // messages the core printed before halting, such as a panic message.
@@ -290,6 +296,7 @@ impl RunLoop {
         core: &mut Core<'_>,
         next_poll: &mut Duration,
         predicate: &mut F,
+        calls: &mut CallBackoff,
     ) -> Result<Option<Result<ReturnReason<R>>>>
     where
         F: FnMut(HaltReason, &mut Core) -> Result<Option<R>>,
@@ -303,6 +310,7 @@ impl RunLoop {
                     // from semihosting. The core is not expected to be halted for other reasons.
                     *next_poll = Duration::ZERO;
                     core.run()?;
+                    calls.answered();
                     None
                 }
             },
@@ -348,6 +356,7 @@ struct WatchedCore {
     id: usize,
     state: WatchState,
     next_poll: Instant,
+    calls: CallBackoff,
 }
 
 impl WatchedCore {
@@ -356,6 +365,7 @@ impl WatchedCore {
             id,
             state: WatchState::Unseen,
             next_poll: start,
+            calls: CallBackoff::default(),
         }
     }
 
@@ -403,13 +413,17 @@ impl WatchedCore {
         };
 
         match self.observe(core.status()?) {
-            WatchAction::Wait => Ok(Poll::Again(Some(WATCH_POLL_INTERVAL))),
+            WatchAction::Wait => {
+                let delay = self.calls.delay(WATCH_POLL_INTERVAL);
+                Ok(Poll::Again(Some(delay.unwrap_or(WATCH_POLL_INTERVAL))))
+            }
             WatchAction::Semihosting(reason) => {
                 if let Some(output) = predicate(reason, &mut core)? {
                     return Ok(Poll::Return(output));
                 }
                 // Re-poll immediately, to speed up reading strings from semihosting.
                 core.run()?;
+                self.calls.answered();
                 Ok(Poll::Again(Some(Duration::ZERO)))
             }
         }
@@ -470,6 +484,37 @@ impl WatchedCore {
             WatchState::Unseen => {}
         }
     }
+}
+
+/// When a core last made a semihosting call that the predicate answered.
+///
+/// Firmware that made a semihosting call often makes the next one soon, so a core is polled again
+/// after about as long as its last call is old. This costs a few polls per call, no more than RTT
+/// output, which polls with no delay while data comes.
+#[derive(Default)]
+struct CallBackoff {
+    last: Option<Instant>,
+}
+
+impl CallBackoff {
+    fn answered(&mut self) {
+        self.last = Some(Instant::now());
+    }
+
+    /// Returns the delay of the next poll, or `None` if the normal poll `interval` applies again.
+    fn delay(&mut self, interval: Duration) -> Option<Duration> {
+        let delay = backoff_delay(self.last?.elapsed(), interval);
+        if delay.is_none() {
+            self.last = None;
+        }
+        delay
+    }
+}
+
+/// Returns the delay of the next poll of a core whose last semihosting call is `since` old, or
+/// `None` if its normal poll `interval` applies again.
+fn backoff_delay(since: Duration, interval: Duration) -> Option<Duration> {
+    (since < interval).then(|| since.max(Duration::from_millis(1)))
 }
 
 /// The result of one poll of a [`WatchedCore`].
@@ -658,6 +703,29 @@ mod tests {
             core.observe(CoreStatus::Halted(EXIT)),
             WatchAction::Semihosting(EXIT)
         );
+    }
+
+    #[test]
+    fn the_backoff_grows_with_the_age_of_the_call() {
+        let delay = |since_ms| {
+            backoff_delay(Duration::from_millis(since_ms), DEFAULT_POLL_INTERVAL)
+                .map(|delay| delay.as_millis())
+        };
+
+        assert_eq!(delay(0), Some(1));
+        assert_eq!(delay(1), Some(1));
+        assert_eq!(delay(40), Some(40));
+        assert_eq!(delay(99), Some(99));
+        // The normal poll interval applies again.
+        assert_eq!(delay(100), None);
+    }
+
+    #[test]
+    fn the_backoff_of_another_core_ends_at_its_own_interval() {
+        let since = Duration::from_millis(200);
+
+        assert_eq!(backoff_delay(since, DEFAULT_POLL_INTERVAL), None);
+        assert_eq!(backoff_delay(since, WATCH_POLL_INTERVAL), Some(since));
     }
 
     #[test]
