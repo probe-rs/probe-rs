@@ -10,8 +10,7 @@ use probe_rs::{
 };
 
 use crate::rpc::SessionState;
-use crate::rpc::utils::semihosting::SemihostingHandler;
-use probe_rs_rpc::host_calls::HostReply;
+use crate::rpc::utils::semihosting::{HostEvent, SemihostingHandler};
 
 pub struct RunLoop {
     pub core_id: usize,
@@ -175,7 +174,7 @@ impl RunLoop {
         let mut deadline = Deadline::new(start, timeout);
         let mut reply = None;
 
-        let result = (|| loop {
+        let result: Result<ReturnReason<R>> = (|| loop {
             // After a reply, the handler can send the next call, maybe of a core that this pass
             // checks before the reply's core.
             let had_reply = reply.is_some();
@@ -220,7 +219,12 @@ impl RunLoop {
         })();
 
         cores.end_calls(&mut shared_session.session_blocking(), handler.host);
-        result
+
+        // The writes that the target already saw succeed must finish, without the session lock.
+        let drained = handler.host.drain(&self.cancellation_token);
+        let reason = result?;
+        drained?;
+        Ok(reason)
     }
 
     /// Polls the cores that are due. Returns a reason to end the run loop.
@@ -229,7 +233,7 @@ impl RunLoop {
         cores: &mut Cores,
         session: &mut Session,
         handler: &mut Handler<'_, '_, F>,
-        reply: &mut Option<(usize, HostReply)>,
+        reply: &mut Option<(usize, HostEvent)>,
     ) -> Result<Option<ReturnReason<R>>>
     where
         F: FnMut(HaltReason, &mut Core<'_>, &mut SemihostingHandler<'_>) -> Result<HaltAction<R>>,
@@ -406,7 +410,7 @@ impl Cores {
         &mut self,
         session: &mut Session,
         handler: &mut Handler<'_, '_, F>,
-        reply: &mut Option<(usize, HostReply)>,
+        reply: &mut Option<(usize, HostEvent)>,
     ) -> Result<ControlFlow<ReturnReason<R>>>
     where
         F: FnMut(HaltReason, &mut Core<'_>, &mut SemihostingHandler<'_>) -> Result<HaltAction<R>>,
@@ -621,7 +625,7 @@ where
     fn continue_call(
         &mut self,
         halt: HostCallHalt,
-        reply: Option<HostReply>,
+        reply: Option<HostEvent>,
         core: &mut Core<'_>,
     ) -> Result<CallStep<R>> {
         let Some(reply) = reply else {
@@ -712,7 +716,7 @@ impl Halt {
 }
 
 /// Takes `reply` if it belongs to `core_id`.
-fn take_reply(reply: &mut Option<(usize, HostReply)>, core_id: usize) -> Option<HostReply> {
+fn take_reply(reply: &mut Option<(usize, HostEvent)>, core_id: usize) -> Option<HostEvent> {
     reply
         .take_if(|(id, _)| *id == core_id)
         .map(|(_, reply)| reply)
@@ -822,7 +826,7 @@ impl WatchedCore {
         session: &mut Session,
         vector_catch: VectorCatchConfig,
         handler: &mut Handler<'_, '_, F>,
-        reply: Option<HostReply>,
+        reply: Option<HostEvent>,
     ) -> Result<Poll<R>>
     where
         F: FnMut(HaltReason, &mut Core<'_>, &mut SemihostingHandler<'_>) -> Result<HaltAction<R>>,
@@ -844,7 +848,7 @@ impl WatchedCore {
         session: &mut Session,
         vector_catch: VectorCatchConfig,
         handler: &mut Handler<'_, '_, F>,
-        reply: Option<HostReply>,
+        reply: Option<HostEvent>,
     ) -> Result<Poll<R>>
     where
         F: FnMut(HaltReason, &mut Core<'_>, &mut SemihostingHandler<'_>) -> Result<HaltAction<R>>,
