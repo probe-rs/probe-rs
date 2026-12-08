@@ -44,7 +44,8 @@ pub const ZERO: CoreRegister = CoreRegister {
     id: RegisterId(0x1000),
     dwarf_id: Some(0),
     data_type: RegisterDataType::UnsignedInteger(32),
-    unwind_rule: UnwindRule::Clear,
+    // Hardwired to zero, so every frame has the same value.
+    unwind_rule: UnwindRule::Preserve,
 };
 
 pub(crate) const RA: CoreRegister = CoreRegister {

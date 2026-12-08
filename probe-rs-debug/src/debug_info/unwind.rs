@@ -1380,6 +1380,28 @@ mod test {
         assert_eq!(value, DwarfUnwind::Value(expected_value));
     }
 
+    #[test]
+    fn riscv_zero_register_keeps_its_value_in_the_caller() {
+        let zero = RISCV_CORE_REGISTERS
+            .core_registers()
+            .find(|register| register.dwarf_id() == Some(0))
+            .unwrap();
+        let callee_frame_registers = riscv_debug_registers(&RISCV_CORE_REGISTERS, &[]);
+
+        let value = unwind_register_using_rule(
+            zero,
+            &callee_frame_registers,
+            None,
+            &mut MockMemory::new(),
+            RegisterRule::Undefined,
+            &RiscvExceptionHandler,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(value, DwarfUnwind::Value(Some(RegisterValue::U32(0))));
+    }
+
     fn riscv_debug_registers(
         registers: &'static CoreRegisters,
         values: &[(u16, u32)],
