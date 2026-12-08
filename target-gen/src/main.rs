@@ -65,10 +65,10 @@ enum TargetGen {
         /// ELF file containing a flash algorithm
         #[clap(value_parser)]
         elf: PathBuf,
-        /// Specify a fixed load address for the flash algorithm
+        /// Load the flash algorithm at the address that the ELF file is linked to, even if it is 0.
         ///
-        /// If the flash algorithm should be loaded to a fixed address, this flag can be set.
-        /// The load address will be read from the ELF file.
+        /// An ELF file linked to a non-zero address is always loaded there. One linked to 0, such
+        /// as a CMSIS-Pack `.flm` file, is position independent without this flag.
         #[clap(long)]
         fixed_load_address: bool,
         /// Name of the extracted flash algorithm
@@ -105,6 +105,12 @@ enum TargetGen {
         /// Name of the flash algorithm to test
         #[clap(long = "name", short = 'n')]
         name: Option<String>,
+        /// Load the flash algorithm at the address that the ELF file is linked to, even if it is 0.
+        ///
+        /// An ELF file linked to a non-zero address is always loaded there. One linked to 0, such
+        /// as a CMSIS-Pack `.flm` file, is position independent without this flag.
+        #[clap(long)]
+        fixed_load_address: bool,
         /// Use this flag to select a specific probe in the list.
         ///
         /// Use '--probe VID:PID' or '--probe VID:PID:Serial' if you have more than one
@@ -176,6 +182,7 @@ async fn main() -> Result<()> {
             test_start_sector_address,
             chip,
             name,
+            fixed_load_address,
             speed,
             protocol,
             probe,
@@ -186,6 +193,7 @@ async fn main() -> Result<()> {
             test_start_sector_address,
             chip,
             name,
+            fixed_load_address,
             probe,
             speed,
             protocol,

@@ -78,10 +78,6 @@ pub fn cmd_elf(
             algorithm.name = name;
         }
 
-        // if a load address was specified, use it in the replacement
-        if let Some(load_addr) = current.load_address {
-            algorithm.load_address = Some(load_addr);
-        }
         // core access cannot be determined, use the current value
         algorithm.cores.clone_from(&current.cores);
         algorithm.description.clone_from(&current.description);
@@ -563,6 +559,59 @@ mod test {
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// Writes `nrf52xxx.flm` from the Nordic pack in the test data to `dir`.
+    fn write_nrf52_flm(dir: &Path) -> std::path::PathBuf {
+        use std::io::Read;
+
+        let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/test_data/NordicSemiconductor.nRF_DeviceFamilyPack.8.32.1.pack");
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(pack).unwrap()).unwrap();
+        let mut elf = Vec::new();
+        archive
+            .by_name("Flash/nrf52xxx.flm")
+            .unwrap()
+            .read_to_end(&mut elf)
+            .unwrap();
+
+        let path = dir.join("nrf52xxx.flm");
+        std::fs::write(&path, elf).unwrap();
+        path
+    }
+
+    /// Generates a target description from the ELF, moves its algorithm to `load_address`, and
+    /// updates it from the same ELF. Returns the load address after the update.
+    fn load_address_after_update(load_address: u64, fixed_load_address: bool) -> Option<u64> {
+        let dir = tempfile::tempdir().unwrap();
+        let elf = write_nrf52_flm(dir.path());
+        let yaml = dir.path().join("target.yaml");
+        cmd_elf(&elf, false, Some(&yaml), false, None).unwrap();
+
+        let mut family: ChipFamily =
+            yaml_serde::from_str(&std::fs::read_to_string(&yaml).unwrap()).unwrap();
+        family.flash_algorithms[0].load_address = Some(load_address);
+        std::fs::write(&yaml, serialize_to_yaml_string(&family).unwrap()).unwrap();
+
+        cmd_elf(&elf, fixed_load_address, Some(&yaml), true, None).unwrap();
+
+        let family: ChipFamily =
+            yaml_serde::from_str(&std::fs::read_to_string(&yaml).unwrap()).unwrap();
+        family.flash_algorithms[0].load_address
+    }
+
+    #[test]
+    fn an_update_keeps_a_chosen_load_address() {
+        assert_eq!(
+            load_address_after_update(0x2000_0020, false),
+            Some(0x2000_0020)
+        );
+    }
+
+    #[test]
+    fn an_update_with_a_fixed_load_address_takes_it_from_the_elf() {
+        // The `.flm` is linked at 0.
+        assert_eq!(load_address_after_update(0x2000_0020, true), Some(0));
     }
 
     #[test]
