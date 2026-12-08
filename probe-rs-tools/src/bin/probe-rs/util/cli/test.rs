@@ -16,9 +16,8 @@ use crate::rpc::RttClient;
 use crate::util::style::strip_ansi;
 use probe_rs_rpc::flash::BootInfo;
 use probe_rs_rpc::monitor::MonitorOptions;
-use probe_rs_rpc::semihosting_options::SemihostingOptions;
 use probe_rs_rpc::test::{Test, TestResult};
-use probe_rs_rpc_client::{ClientError, MonitorEvent, SessionInterface};
+use probe_rs_rpc_client::{ClientError, HostFiles, MonitorEvent, SessionInterface};
 
 use super::{
     TargetOutput, display_stack_trace, format_stack_trace, parse_semihosting_options, send_cancel,
@@ -37,7 +36,7 @@ pub async fn test(
     tracing::info!("libtest args {:?}", libtest_args);
     let token = CancellationToken::new();
 
-    let semihosting_options = parse_semihosting_options(&monitor_options.semihosting_file)?;
+    let host_files = parse_semihosting_options(&monitor_options.semihosting_file)?;
 
     let capture = !libtest_args.nocapture;
 
@@ -47,7 +46,7 @@ pub async fn test(
         session: session.clone(),
         path: path.to_path_buf(),
         rtt_client: output.rtt_handle(),
-        semihosting_options,
+        host_files,
         sender,
         token: token.clone(),
         error: Arc::new(std::sync::Mutex::new(None)),
@@ -120,7 +119,7 @@ struct TestRun {
     session: SessionInterface,
     path: PathBuf,
     rtt_client: Option<Key<RttClient>>,
-    semihosting_options: SemihostingOptions,
+    host_files: Option<HostFiles>,
     sender: UnboundedSender<TestLogEvent>,
     token: CancellationToken,
     /// The first client error. The test command returns it after the test run.
@@ -144,8 +143,9 @@ impl TestRun {
                     catch_svc: true,
                     catch_hlt: true,
                     rtt_client: self.rtt_client,
-                    semihosting_options: self.semihosting_options.clone(),
+                    host_calls: self.host_files.is_some(),
                 },
+                self.host_files.clone(),
                 async |msg| self.sender.send(TestLogEvent::Monitor(msg)).unwrap(),
             )
             .await;
@@ -193,7 +193,7 @@ impl TestRun {
             .run_test(
                 test,
                 self.rtt_client,
-                self.semihosting_options.clone(),
+                self.host_files.clone(),
                 async move |msg| monitor_sender.send(TestLogEvent::Monitor(msg)).unwrap(),
             )
             .await;

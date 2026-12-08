@@ -1,9 +1,20 @@
-//! The requests that semihosting makes of the host side.
+//! The host side of semihosting runs on the client. The server sends each call that needs a host
+//! resource to the client, and the client replies with a value.
 
-use std::io;
+use postcard_schema::Schema;
+use serde::{Deserialize, Serialize};
+
+/// The maximum number of bytes that one `Read` or `Write` moves.
+pub const MAX_CHUNK: u32 = 64 * 1024;
+
+/// The maximum length of a path.
+pub const MAX_PATH: u32 = 4 * 1024;
+
+/// The maximum number of open files and sockets in one monitor or test call.
+pub const MAX_OPEN_FILES: usize = 64;
 
 /// A semihosting open mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub enum OpenMode {
     /// `r`
     Read,
@@ -19,8 +30,22 @@ pub enum OpenMode {
     AppendUpdate,
 }
 
-/// A request to the host side.
-#[derive(Debug)]
+/// What an open handle is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
+pub enum FileKind {
+    File,
+    Stream,
+}
+
+/// A call from the server to the client.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub struct HostCall {
+    /// Increases for each call of a connection.
+    pub id: u64,
+    pub request: HostRequest,
+}
+
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub enum HostRequest {
     Open { path: String, mode: OpenMode },
     Close { handle: u32 },
@@ -30,21 +55,28 @@ pub enum HostRequest {
     FileLength { handle: u32 },
 }
 
-/// The value of a [`HostRequest`].
-#[derive(Debug, PartialEq, Eq)]
+/// The reply of the client to a [`HostCall`].
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub struct HostReply {
+    pub id: u64,
+    pub result: Result<HostValue, HostError>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub enum HostValue {
-    Opened { handle: u32 },
+    Opened { handle: u32, kind: FileKind },
     Done,
     Read(Vec<u8>),
     Written(u32),
     Length(u64),
 }
 
-/// Why a [`HostRequest`] failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A portable error. It has no text, so that no host path or OS message reaches the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub enum HostError {
     NotMapped,
     BadHandle,
+    TooManyFiles,
     NotFound,
     PermissionDenied,
     AlreadyExists,
@@ -54,15 +86,33 @@ pub enum HostError {
     Other,
 }
 
-impl From<io::Error> for HostError {
-    fn from(error: io::Error) -> Self {
+impl HostError {
+    /// Returns the value for `SYS_ERRNO`. These are fixed values, because the numbers of the host
+    /// differ between systems.
+    pub fn errno(self) -> i32 {
+        match self {
+            Self::NotFound => 2,
+            Self::Interrupted => 4,
+            Self::Other => 5,
+            Self::BadHandle => 9,
+            Self::NotMapped | Self::PermissionDenied => 13,
+            Self::AlreadyExists => 17,
+            Self::IsADirectory => 21,
+            Self::InvalidInput => 22,
+            Self::TooManyFiles => 24,
+        }
+    }
+}
+
+impl From<std::io::Error> for HostError {
+    fn from(error: std::io::Error) -> Self {
         match error.kind() {
-            io::ErrorKind::NotFound => Self::NotFound,
-            io::ErrorKind::PermissionDenied => Self::PermissionDenied,
-            io::ErrorKind::AlreadyExists => Self::AlreadyExists,
-            io::ErrorKind::IsADirectory => Self::IsADirectory,
-            io::ErrorKind::InvalidInput => Self::InvalidInput,
-            io::ErrorKind::Interrupted => Self::Interrupted,
+            std::io::ErrorKind::NotFound => Self::NotFound,
+            std::io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            std::io::ErrorKind::AlreadyExists => Self::AlreadyExists,
+            std::io::ErrorKind::IsADirectory => Self::IsADirectory,
+            std::io::ErrorKind::InvalidInput => Self::InvalidInput,
+            std::io::ErrorKind::Interrupted => Self::Interrupted,
             _ => Self::Other,
         }
     }
