@@ -109,7 +109,11 @@ impl RunLoop {
     where
         F: FnMut(HaltReason, &mut Core<'_>, &mut SemihostingHandler<'_>) -> Result<HaltAction<R>>,
     {
-        let mut handler = Handler { host, predicate };
+        let mut handler = Handler {
+            host,
+            predicate,
+            answered: Duration::ZERO,
+        };
         let result = self.do_run_until(
             shared_session,
             vector_catch,
@@ -168,12 +172,14 @@ impl RunLoop {
         let start = Instant::now();
         // `None` while the poller wants no poll.
         let mut next_rtt_poll = Some(start);
+        let mut deadline = Deadline::new(start, timeout);
         let mut reply = None;
 
         let result = (|| loop {
             // After a reply, the handler can send the next call, maybe of a core that this pass
             // checks before the reply's core.
             let had_reply = reply.is_some();
+            let waiting_since = cores.earliest_wait();
             {
                 let mut session = shared_session.session_blocking();
 
@@ -194,9 +200,10 @@ impl RunLoop {
                 }
             }
 
-            if let Some(timeout) = timeout
-                && start.elapsed() >= timeout
-            {
+            let answered = std::mem::take(&mut handler.answered);
+            let waits = waiting_since.into_iter().chain(cores.earliest_wait());
+            deadline.pause(Instant::now(), answered, waits);
+            if deadline.passed(Instant::now()) {
                 return Ok(ReturnReason::Timeout);
             }
 
@@ -444,6 +451,17 @@ impl Cores {
         Ok(flow)
     }
 
+    /// Returns when the earliest of the host calls that cores wait for began.
+    fn earliest_wait(&self) -> Option<Instant> {
+        self.cores
+            .iter()
+            .filter_map(|core| match core.state {
+                WatchState::Waiting(halt) => Some(halt.since),
+                _ => None,
+            })
+            .min()
+    }
+
     /// Fails the host call of each core that still waits, and runs the core. A core that left the
     /// call, for example after a reset by another request, does not get the result, and does not
     /// run if someone else halted it.
@@ -509,6 +527,49 @@ fn end_call(
     Ok(())
 }
 
+/// The deadline of the run loop.
+///
+/// The clock stops while a core is halted for a semihosting call, from the halt to the resume. A
+/// slow file system or network must not use up the time of a test, but a test that hangs while it
+/// prints still times out. The session is not locked during a wait, so other requests and a cancel
+/// still work. A call of any core stops the clock, and overlapping calls count once.
+struct Deadline {
+    at: Option<Instant>,
+    /// The end of the time that the deadline already moved for.
+    paused_until: Instant,
+}
+
+impl Deadline {
+    fn new(start: Instant, timeout: Option<Duration>) -> Self {
+        Self {
+            at: timeout.map(|timeout| start + timeout),
+            paused_until: start,
+        }
+    }
+
+    /// Moves the deadline by the time since the earliest of the calls that cores wait for or
+    /// waited for since the last move. Without such a call, moves it by `answered`, the time that
+    /// cores were halted for calls that were answered at once.
+    fn pause(&mut self, now: Instant, answered: Duration, waits: impl Iterator<Item = Instant>) {
+        // A wait covers the calls that other cores made meanwhile.
+        let paused = match waits.min() {
+            Some(since) => {
+                let paused = now.saturating_duration_since(since.max(self.paused_until));
+                self.paused_until = now;
+                paused
+            }
+            None => answered,
+        };
+        if let Some(at) = &mut self.at {
+            *at += paused;
+        }
+    }
+
+    fn passed(&self, now: Instant) -> bool {
+        self.at.is_some_and(|at| now >= at)
+    }
+}
+
 /// What the predicate decides about a halt, or about the reply to a host call.
 pub enum HaltAction<R> {
     /// The run loop returns.
@@ -523,6 +584,9 @@ pub enum HaltAction<R> {
 struct Handler<'a, 'h, F> {
     host: &'a mut SemihostingHandler<'h>,
     predicate: F,
+    /// The time that cores were halted for semihosting calls that were answered at once, since the
+    /// deadline last moved.
+    answered: Duration,
 }
 
 impl<F, R> Handler<'_, '_, F>
@@ -533,17 +597,17 @@ where
         (self.predicate)(reason, core, self.host)
     }
 
-    /// Starts the host call of a core that halted for `reason`. `waiting` is the call that the
+    /// Starts the host call of a core that halted with `halt`. `waiting` is the call that the
     /// core already waits at, if this is a reply.
     fn start_call(
         &mut self,
-        reason: HaltReason,
+        halt: Halt,
         waiting: Option<HostCallHalt>,
         core: &mut Core<'_>,
     ) -> Result<HostCallHalt> {
         let started = match waiting {
             Some(call) => Ok(call),
-            None => HostCallHalt::read(reason, core),
+            None => HostCallHalt::read(halt, core),
         };
         let started = started.and_then(|call| self.host.continue_pending(core).map(|()| call));
         if started.is_err() {
@@ -610,13 +674,16 @@ enum CallStep<R> {
 struct HostCallHalt {
     reason: HaltReason,
     pc: u64,
+    /// When the run loop saw the halt.
+    since: Instant,
 }
 
 impl HostCallHalt {
-    fn read(reason: HaltReason, core: &mut Core<'_>) -> Result<Self> {
+    fn read(halt: Halt, core: &mut Core<'_>) -> Result<Self> {
         Ok(Self {
-            reason,
+            reason: halt.reason,
             pc: core.read_core_reg(core.program_counter())?,
+            since: halt.seen,
         })
     }
 
@@ -624,6 +691,23 @@ impl HostCallHalt {
     fn is_current(&self, status: CoreStatus, core: &mut Core<'_>) -> Result<bool> {
         Ok(status == CoreStatus::Halted(self.reason)
             && self.pc == core.read_core_reg::<u64>(core.program_counter())?)
+    }
+}
+
+/// A halt that the run loop saw.
+#[derive(Clone, Copy)]
+struct Halt {
+    reason: HaltReason,
+    /// When the run loop saw the halt.
+    seen: Instant,
+}
+
+impl Halt {
+    fn now(reason: HaltReason) -> Self {
+        Self {
+            reason,
+            seen: Instant::now(),
+        }
     }
 }
 
@@ -797,7 +881,9 @@ impl WatchedCore {
             WatchState::Waiting(halt) => match handler.continue_call(halt, reply, &mut core)? {
                 CallStep::Waiting => return Ok(Poll::Waiting),
                 CallStep::Replied(action) => {
-                    return self.apply(action, halt.reason, &mut core, handler, Some(halt));
+                    // The wait for the reply already moved the deadline.
+                    let halt_now = Halt::now(halt.reason);
+                    return self.apply(action, halt_now, &mut core, handler, Some(halt));
                 }
                 CallStep::Left(status) => {
                     self.enter(WatchState::Running);
@@ -827,16 +913,17 @@ impl WatchedCore {
     where
         F: FnMut(HaltReason, &mut Core<'_>, &mut SemihostingHandler<'_>) -> Result<HaltAction<R>>,
     {
+        let halt = Halt::now(reason);
         let action = handler.on_halt(reason, core)?;
-        self.apply(action, reason, core, handler, None)
+        self.apply(action, halt, core, handler, None)
     }
 
-    /// Carries out `action` for the core, which is halted for `reason`. `waiting` is the call that
+    /// Carries out `action` for the core, which is halted with `halt`. `waiting` is the call that
     /// the core already waits at, if this is a reply.
     fn apply<F, R>(
         &mut self,
         action: HaltAction<R>,
-        reason: HaltReason,
+        halt: Halt,
         core: &mut Core<'_>,
         handler: &mut Handler<'_, '_, F>,
         waiting: Option<HostCallHalt>,
@@ -852,12 +939,13 @@ impl WatchedCore {
             HaltAction::Resume => {
                 core.run()?;
                 self.calls.answered();
+                handler.answered += halt.seen.elapsed();
                 self.leave_call();
                 // Re-poll immediately, to speed up reading strings from semihosting.
                 Poll::Again(Some(Duration::ZERO))
             }
             HaltAction::Wait => {
-                let call = handler.start_call(reason, waiting, core)?;
+                let call = handler.start_call(halt, waiting, core)?;
                 self.enter(WatchState::Waiting(call));
                 Poll::Waiting
             }
@@ -1263,15 +1351,18 @@ mod tests {
         assert!(!core.is_still_stopped(Some(CoreStatus::LockedUp)));
     }
 
-    const CALL: HostCallHalt = HostCallHalt {
-        reason: WRITE,
-        pc: 0x100,
-    };
+    fn call() -> HostCallHalt {
+        HostCallHalt {
+            reason: WRITE,
+            pc: 0x100,
+            since: Instant::now(),
+        }
+    }
 
     #[test]
     fn a_core_that_waits_for_a_host_call_is_not_stopped() {
         let mut core = watched();
-        core.enter(WatchState::Waiting(CALL));
+        core.enter(WatchState::Waiting(call()));
 
         assert!(!core.is_stopped());
         assert!(!core.is_still_stopped(Some(CoreStatus::Halted(WRITE))));
@@ -1280,10 +1371,72 @@ mod tests {
     #[test]
     fn a_core_whose_call_ended_runs() {
         let mut core = watched();
-        core.enter(WatchState::Waiting(CALL));
+        core.enter(WatchState::Waiting(call()));
 
         core.leave_call();
         assert_eq!(core.state, WatchState::Running);
+    }
+
+    #[test]
+    fn the_clock_stops_while_a_core_waits() {
+        let start = Instant::now();
+        let mut deadline = Deadline::new(start, Some(Duration::from_secs(1)));
+        let call = start + Duration::from_millis(500);
+
+        deadline.pause(
+            start + Duration::from_millis(900),
+            Duration::ZERO,
+            [call].into_iter(),
+        );
+        assert!(!deadline.passed(start + Duration::from_millis(1300)));
+        assert!(deadline.passed(start + Duration::from_millis(1400)));
+    }
+
+    #[test]
+    fn overlapping_waits_count_once() {
+        let start = Instant::now();
+        let mut deadline = Deadline::new(start, Some(Duration::from_secs(1)));
+        let first = start + Duration::from_millis(100);
+        let second = start + Duration::from_millis(200);
+
+        // Both calls wait at the first move, only the second one at the next move.
+        deadline.pause(
+            start + Duration::from_millis(300),
+            Duration::ZERO,
+            [first, second].into_iter(),
+        );
+        deadline.pause(
+            start + Duration::from_millis(400),
+            Duration::ZERO,
+            [second].into_iter(),
+        );
+        assert!(!deadline.passed(start + Duration::from_millis(1299)));
+        assert!(deadline.passed(start + Duration::from_millis(1300)));
+    }
+
+    #[test]
+    fn calls_answered_during_a_wait_count_once() {
+        let start = Instant::now();
+        let mut deadline = Deadline::new(start, Some(Duration::from_secs(1)));
+        let call = start + Duration::from_millis(100);
+
+        deadline.pause(
+            start + Duration::from_millis(300),
+            Duration::from_millis(50),
+            [call].into_iter(),
+        );
+        assert!(!deadline.passed(start + Duration::from_millis(1199)));
+        assert!(deadline.passed(start + Duration::from_millis(1200)));
+    }
+
+    #[test]
+    fn calls_answered_at_once_stop_the_clock() {
+        let start = Instant::now();
+        let mut deadline = Deadline::new(start, Some(Duration::from_secs(1)));
+
+        deadline.pause(start, Duration::from_millis(50), std::iter::empty());
+        assert!(!deadline.passed(start + Duration::from_millis(1049)));
+        assert!(deadline.passed(start + Duration::from_millis(1050)));
     }
 
     #[test]
@@ -1300,5 +1453,25 @@ mod tests {
         assert_eq!(cores.next_poll(None), now + CORE_POLL_INTERVAL);
         let rtt = now + Duration::from_millis(10);
         assert_eq!(cores.next_poll(Some(rtt)), rtt);
+    }
+
+    #[test]
+    fn the_earliest_wait_of_all_cores_counts() {
+        let now = Instant::now();
+        let waits_at = |id, since| {
+            let mut core = WatchedCore::new(id, now);
+            core.enter(WatchState::Waiting(HostCallHalt { since, ..call() }));
+            core
+        };
+        let cores = Cores {
+            cores: vec![
+                waits_at(0, now + Duration::from_millis(20)),
+                WatchedCore::new(1, now),
+                waits_at(2, now + Duration::from_millis(10)),
+            ],
+            vector_catch: VectorCatchConfig::default(),
+        };
+
+        assert_eq!(cores.earliest_wait(), Some(now + Duration::from_millis(10)));
     }
 }
