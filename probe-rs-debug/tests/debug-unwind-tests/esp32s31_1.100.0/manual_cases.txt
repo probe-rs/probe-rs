@@ -1,0 +1,17 @@
+# Breakpoints in esp-rtos's `swint_handler_trampoline` and the scheduler behind it, for this
+# folder's firmware.elf. After its `ebreak`, `tests::scheduler` sleeps, so the first switch goes
+# from the main task to the idle hook, and the second one back.
+# The halt at hit 1 delays the idle hook, so at hit 2 it has not run its first instruction yet.
+#
+# case                          test              address     hit
+switch_entry_from_task          tests::scheduler  0x2f0002c0  1   # t0 still in mscratch
+switch_entry_from_idle_hook     tests::scheduler  0x2f0002c0  2
+switch_saving_task              tests::scheduler  0x2f000366  1   # sp saved, mepc not yet
+switch_saving_idle_hook         tests::scheduler  0x2f0002e0  1   # half of the idle frame saved
+switch_scheduler_from_task      tests::scheduler  0x2f0018de  1   # `swint_handler` on the switch stack
+switch_scheduler_from_idle_hook tests::scheduler  0x2f0018de  2
+switch_resume_idle_hook         tests::scheduler  0x2f00042a  1   # after `lw sp, 0(sp)`
+switch_resume_task              tests::scheduler  0x2f00042a  2
+switch_restoring_task           tests::scheduler  0x2f0004e8  2   # half of the FPU registers restored
+switch_mret_to_idle_hook        tests::scheduler  0x2f000564  1
+switch_mret_to_task             tests::scheduler  0x2f000564  2
