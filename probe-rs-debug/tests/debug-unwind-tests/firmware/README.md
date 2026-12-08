@@ -16,6 +16,7 @@ the core in a state that the unwinder must handle. The captured fixtures are in
 | `esp-hal-1.0.0-beta.1` | ESP32-C3 | 1.86.0 | `cargo test --no-run --features esp32c3 --target riscv32imc-unknown-none-elf` | `esp32c3` |
 | `esp-hal-1.0.0-beta.1` | ESP32-C6 | 1.86.0 | `cargo test --no-run --features esp32c6 --target riscv32imac-unknown-none-elf` | `esp32c6` |
 | `esp-hal-1.0.0-beta.1` | ESP32-S3 | esp 1.86.0 | `cargo +esp-1.86.0 test --no-run --features esp32s3 --target xtensa-esp32s3-none-elf` | `esp32s3` |
+| `esp-hal-1.3` | ESP32-S31 | 1.100.0 | `cargo test --no-run` | `esp32s31` |
 
 `debugger-test` is not a firmware. It holds the variables and the deep call stack that the
 `full_unwind` cases of `nrf52833` and `rp2040` stop in. These two firmwares, and `debugger-test`,
@@ -25,6 +26,13 @@ The two ESP folders build the same cases for three devices each. `esp-common` ho
 doesn't depend on the esp-hal version. 1.86.0 is too old for esp-hal 1.2, so that firmware uses
 esp-hal 1.0.0-beta.1. The ESP32-S3 needs the Xtensa compiler; install it with
 `espup install --name esp-1.98.0 --toolchain-version 1.98.0.0` (and the same for 1.86.0).
+
+`esp-hal-1.3` tests the unwind info (CFI) in esp-hal's own assembly: the FPU interrupt wrapper of
+esp-riscv-rt, the IPC handlers of esp-hal and the context switch of esp-rtos. Its context switch
+cases are manual cases (see `capture.py`): they halt at breakpoints listed in
+`esp32s31_1.100.0/manual_cases.txt`. After a rebuild, check those addresses against the new ELF,
+copy the ELF to `firmware.elf`, capture the manual cases with `--manual`, then capture the other
+cases with `--elf ../../esp32s31_1.100.0/firmware.elf`.
 
 ## Capture the fixtures
 

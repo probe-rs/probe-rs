@@ -15,3 +15,6 @@
 
 # recorded profiles
 *.json.gz
+
+# Python bytecode, e.g. from capture.py
+__pycache__/

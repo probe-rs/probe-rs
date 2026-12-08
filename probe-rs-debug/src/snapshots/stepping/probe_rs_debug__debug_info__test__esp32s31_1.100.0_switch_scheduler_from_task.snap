@@ -1,0 +1,118 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 swint_handler @ 0x2f0018de
+     at esp-rtos-0.5.0/src/task/riscv.rs:970
+  over steps through 0x2f0018de..0x2f0018e8
+       stops at 0x2f0018e8
+  into steps through 0x2f0018de..0x2f0018e8
+       stops at 0x2f0018e8
+  out  error: No debug information available for the instruction at 0x2f000426. Please consider using instruction level stepping.
+
+#1 swint_handler_trampoline @ 0x2f000424
+  out  error: No function DIE's at address 0x2f000424.
+  into 0x2f0018e8 esp-rtos-0.5.0/src/scheduler.rs:659:14
+  over error: No debug information available for the instruction at 0x2f000424. Please consider using instruction level stepping.
+
+#2 nop (inlined) @ 0x40010e96
+     at riscv-0.15.0/src/asm.rs:19:22
+  out  0x40010e9e esp-sync-0.4.0/src/lib.rs:580:6
+  into error: No function DIE's at address 0x2f000424.
+  over returns to 0x40010e98
+
+#3 <SingleCoreInterruptLock as RawLock>::exit (inlined) @ 0x40010e96
+     at esp-sync-0.4.0/src/raw.rs:125:17
+  out  0x40010e9e esp-sync-0.4.0/src/lib.rs:580:6
+  into 0x40010e96 riscv-0.15.0/src/asm.rs:19:22
+
+#4 GenericRawMutex<SingleCoreInterruptLock>::release (inlined) @ 0x40010e7a
+     at esp-sync-0.4.0/src/lib.rs:335:27
+  out  0x40010e9e esp-sync-0.4.0/src/lib.rs:580:6
+  into 0x40010e7a esp-sync-0.4.0/src/raw.rs:108:20
+
+#5 <LockGuard<SingleCoreInterruptLock> as Drop>::drop @ 0x40010e66
+     at esp-sync-0.4.0/src/lib.rs:579:28
+  out  0x40009e84 esp-rtos-0.5.0/src/scheduler.rs:665:6
+  into 0x40010e66 esp-sync-0.4.0/src/lib.rs:331:13
+
+#6 drop_glue<LockGuard<SingleCoreInterruptLock>> (inlined) @ 0x40009e82
+     at core/src/ptr/mod.rs:848:1
+  out  0x40009e84 esp-rtos-0.5.0/src/scheduler.rs:665:6
+  into 0x40010e64 esp-sync-0.4.0/src/lib.rs:579:36
+  over returns to 0x40009e84
+
+#7 GenericRawMutex<SingleCoreInterruptLock>::lock<SingleCoreInterruptLock, (), {impl#6}::with_shared::{closure_env#0}> (inlined) @ 0x40009e7a
+     at esp-sync-0.4.0/src/lib.rs:355:5
+  out  0x40009e84 esp-rtos-0.5.0/src/scheduler.rs:665:6
+  into 0x40009e7a core/src/ptr/mod.rs:848:1
+
+#8 RawMutex::lock<(), {impl#6}::with_shared::{closure_env#0}> (inlined) @ 0x40009dd8
+     at esp-sync-0.4.0/src/lib.rs:458:20
+  out  0x40009e84 esp-rtos-0.5.0/src/scheduler.rs:665:6
+  into 0x40009dd8 esp-sync-0.4.0/src/raw.rs:48:21
+
+#9 Scheduler::with_shared<(), {impl#6}::with::{closure_env#0}> @ 0x40009dd8
+     at esp-rtos-0.5.0/src/scheduler.rs:664:19
+  out  error: Could not identify a valid breakpoint for address: 0x40008cda. Please consider using instruction level stepping.
+  into 0x40009dd8 esp-sync-0.4.0/src/raw.rs:48:21
+
+#10 Executor::run_inner<__scheduler_entrypoint::{closure_env#0}, NoHooks> @ 0x40008cd8
+     at esp-rtos-0.5.0/src/embassy/mod.rs:298:19
+  out  error: Function "Executor::run_inner<__scheduler_entrypoint::{closure_env#0}, NoHooks>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x40009dd8 esp-sync-0.4.0/src/raw.rs:48:21
+  over returns to 0x40008cda
+
+#11 Executor::run<__scheduler_entrypoint::{closure_env#0}> @ 0x40008c18
+     at esp-rtos-0.5.0/src/embassy/mod.rs:234:14
+  out  error: Function "Executor::run<__scheduler_entrypoint::{closure_env#0}>" is marked as `noreturn`. Cannot step out of this function.
+  into 0x40008c28 esp-rtos-0.5.0/src/embassy/mod.rs:275:27
+  over returns to 0x40008c1a
+
+#12 __scheduler_entrypoint @ 0x4000780c
+     at firmware/esp-hal-1.3/tests/cases.rs:86:1
+          86 | #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
+  out  error: Function "__scheduler_entrypoint" is marked as `noreturn`. Cannot step out of this function.
+  into 0x40008c06 esp-rtos-0.5.0/src/embassy/mod.rs:225:21
+  over returns to 0x4000780e
+
+#13 __embedded_test_start @ 0x4000b43a
+     at embedded-test-0.7.3/src/export.rs:88:13
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x400077f2 firmware/esp-hal-1.3/tests/cases.rs:86:35
+          86 | #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
+  over returns to 0x4000b43c
+
+#14 ensure_linker_file_was_added_to_rustflags @ 0x4000b0e4
+     at embedded-test-0.7.3/src/export.rs:54:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4000b2d4 embedded-test-0.7.3/src/semihosting.rs:14:14
+  over returns to 0x4000b0e6
+
+#15 __embedded_test_entry @ 0x4000b4e8
+     at embedded-test-0.7.3/src/export.rs:43:5
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4000b0de embedded-test-0.7.3/src/export.rs:54:14
+  over returns to 0x4000b4ea
+
+#16 start_main (inlined) @ 0x40006aae
+     at esp-hal-1.3.0/src/soc/mod.rs:208:9
+  out  error: Function "start_main" is marked as `noreturn`. Cannot step out of this function.
+  into 0x4000b4e2 embedded-test-0.7.3/src/export.rs:43:5
+  over returns to 0x40006ab0
+
+#17 hal_main @ 0x40006a9a
+     at esp-hal-1.3.0/src/soc/mod.rs:185:5
+  out  error: Function "hal_main" is marked as `noreturn`. Cannot step out of this function.
+  into 0x40006a9a esp-hal-1.3.0/src/soc/mod.rs:207:9
+
+#18 start_rust @ 0x40006ad8
+     at riscv-rt-0.16.0/src/lib.rs:705:5
+  out  error: Function "start_rust" is marked as `noreturn`. Cannot step out of this function.
+  into 0x40006a92 esp-hal-1.3.0/src/soc/mod.rs:182:14
+  over returns to 0x40006ada
+
+#19 _abs_start @ 0x400069fc
+  out  error: No function DIE's at address 0x400069fc.
+  into 0x40006ac4 riscv-rt-0.16.0/src/lib.rs:704:5
+  over error: No debug information available for the instruction at 0x400069fc. Please consider using instruction level stepping.
