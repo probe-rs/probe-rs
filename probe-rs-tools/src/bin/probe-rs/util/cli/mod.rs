@@ -331,7 +331,7 @@ pub(crate) fn parse_semihosting_options(arg: &[String]) -> anyhow::Result<Semiho
         }
     }
     // Report a bad mapping at the start, and not when the target uses it.
-    crate::rpc::utils::semihosting_mappings::Mappings::new(&options)?.check_roots()?;
+    probe_rs_rpc_client::semihosting_mappings::Mappings::new(&options)?.check_roots()?;
     Ok(options)
 }
 

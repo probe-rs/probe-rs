@@ -168,6 +168,9 @@ fn from_io_closed(_: IoClosed) -> ClientError {
 #[cfg(feature = "remote")]
 mod ssh;
 
+pub mod host_files;
+pub mod semihosting_mappings;
+
 #[cfg(feature = "remote")]
 async fn rpc_client_from_websocket<S>(
     ws_stream: tokio_tungstenite::WebSocketStream<S>,

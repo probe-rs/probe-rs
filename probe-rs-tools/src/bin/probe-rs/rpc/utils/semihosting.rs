@@ -14,10 +14,8 @@ use probe_rs::{
 };
 use probe_rs_rpc::monitor::SemihostingEvent;
 
-use crate::rpc::utils::{
-    host_files::{self, HostRequest, HostValue, OpenMode},
-    semihosting_mappings::Mappings,
-};
+use probe_rs_rpc::host_calls::{HostRequest, HostValue, OpenMode};
+use probe_rs_rpc_client::{host_files, semihosting_mappings::Mappings};
 
 #[derive(Clone, Copy)]
 enum TargetHandle {

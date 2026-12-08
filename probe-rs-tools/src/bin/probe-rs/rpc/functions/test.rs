@@ -8,6 +8,8 @@ use probe_rs_rpc::test::{
     TestKickoffResponse, TestOutcome, TestResult, Tests,
 };
 
+use probe_rs_rpc_client::semihosting_mappings::Mappings;
+
 use crate::rpc::{
     functions::{
         RpcContext, RpcSpawnContext, WireTxImpl,
@@ -17,7 +19,6 @@ use crate::rpc::{
     utils::{
         run_loop::{ReturnReason, RunLoop, VectorCatchConfig},
         semihosting::SemihostingFileManager,
-        semihosting_mappings::Mappings,
     },
 };
 use probe_rs_rpc::monitor::SemihostingEvent;
