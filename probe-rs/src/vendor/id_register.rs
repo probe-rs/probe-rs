@@ -5,13 +5,13 @@ use std::collections::HashMap;
 
 use probe_rs_target::{
     ApAddress,
-    chip_detection::{ChipDetectionMethod, IdRegister, RegisterWidth},
+    chip_detection::{ChipDetectionMethod, IdRegister, RegisterSpace, RegisterWidth},
 };
 
 use crate::{
     architecture::arm::{
         ApV2Address, ArmChipInfo, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
-        dp::DpAddress,
+        dp::{DpAddress, DpRegisterAddress},
     },
     config::Registry,
 };
@@ -85,32 +85,43 @@ fn fully_qualified_ap(dp: DpAddress, ap: &ApAddress) -> FullyQualifiedApAddress 
 /// are cached too.
 struct Reader<'a> {
     interface: &'a mut dyn ArmDebugInterface,
-    values: HashMap<(FullyQualifiedApAddress, u64, RegisterWidth), Option<u32>>,
+    values: HashMap<(FullyQualifiedApAddress, RegisterSpace, u64, RegisterWidth), Option<u32>>,
     accessible: HashMap<FullyQualifiedApAddress, bool>,
 }
 
 impl Reader<'_> {
     fn read(&mut self, ap: &FullyQualifiedApAddress, register: &IdRegister) -> Option<u32> {
-        if !self.is_accessible(ap) {
+        let (space, address) = (register.space, register.address);
+        if space == RegisterSpace::Memory && !self.is_accessible(ap) {
             return None;
         }
 
-        let address = register.address;
         let width = register.width.unwrap_or(RegisterWidth::U32);
-        let key = (ap.clone(), address, width);
+        let key = (ap.clone(), space, address, width);
         if let Some(value) = self.values.get(&key) {
             return *value;
         }
 
-        let value = match self.read_memory(ap, address, width) {
+        let value = match space {
+            RegisterSpace::Memory => self.read_memory(ap, address, width),
+            RegisterSpace::Ap => self.interface.read_raw_ap_register(ap, address),
+            RegisterSpace::Dp => {
+                let address = DpRegisterAddress {
+                    address: address as u8 & 0xf,
+                    bank: Some(address as u8 >> 4),
+                };
+                self.interface.read_raw_dp_register(ap.dp(), address)
+            }
+        };
+        let value = match value {
             Ok(value) => {
-                tracing::debug!(?ap, "ID register {address:#010x}: {value:#010x}");
+                tracing::debug!(?ap, "ID register {space:?} {address:#010x}: {value:#010x}");
                 Some(value)
             }
             Err(error) => {
                 tracing::debug!(
                     ?ap,
-                    "Failed to read the ID register {address:#010x}: {error}"
+                    "Failed to read the ID register {space:?} {address:#010x}: {error}"
                 );
                 None
             }

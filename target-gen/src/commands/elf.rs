@@ -475,6 +475,7 @@ fn default_like(key: &str, field: &Value) -> Option<String> {
         // These fields have a default that is not the default of their type.
         Value::Number(number) if key == "rtt_poll_interval" => Some(number.to_string()),
         Value::String(string) if key == "scan_mode" => Some(string.clone()),
+        Value::String(string) if key == "space" => Some(string.clone()),
         _ => None,
     }
 }

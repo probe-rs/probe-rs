@@ -137,7 +137,7 @@ pub struct MicrochipDsuDidDetection {
     pub variants: IndexMap<u8, String>,
 }
 
-/// Chip detection by identification registers in memory, read through an access port.
+/// Chip detection by identification registers in memory, in an access port or in the debug port.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(try_from = "UncheckedIdRegisterDetection")]
 pub struct IdRegisterDetection {
@@ -155,6 +155,10 @@ pub struct IdRegisterDetection {
     pub ap: Option<ApAddress>,
 
     /// The registers and their fields. One of the field selects the target.
+    ///
+    /// The fields that must hold a value are checked in the order they are listed, and the field
+    /// that selects the target is read after all of them match. A register listed first can keep
+    /// the next ones from being read, e.g. on chips where reading them would fault.
     pub registers: Vec<IdRegister>,
 }
 
@@ -212,6 +216,24 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
         };
 
         for register in &detection.registers {
+            if register.space != RegisterSpace::Memory {
+                if register
+                    .width
+                    .is_some_and(|width| width != RegisterWidth::U32)
+                {
+                    return Err(format!(
+                        "the {:?} register at {:#x} must be 32 bits wide",
+                        register.space, register.address
+                    ));
+                }
+                if register.space == RegisterSpace::Dp && register.address > 0xff {
+                    return Err(format!(
+                        "the DP register address {:#x} must be at most 0xff",
+                        register.address
+                    ));
+                }
+            }
+
             let width = u8::from(register.width.unwrap_or(RegisterWidth::U32));
             let mut used = 0u32;
             for (field, rule) in &register.fields {
@@ -263,7 +285,11 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdRegister {
-    /// Address of the register.
+    /// Where the register is, in memory if not set.
+    #[serde(default)]
+    pub space: RegisterSpace,
+
+    /// Address of the register, in its space.
     #[serde(serialize_with = "hex_u_int")]
     pub address: u64,
 
@@ -442,6 +468,23 @@ impl<'de> serde::de::Visitor<'de> for FieldRuleVisitor {
         }
         Ok(FieldRule::Select(targets))
     }
+}
+
+/// Where an identification register is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RegisterSpace {
+    /// In memory, read through the access port of the method.
+    #[default]
+    Memory,
+
+    /// A register of the access port of the method. Its address is the register address in the
+    /// access port.
+    Ap,
+
+    /// A register of the debug port, read whatever its version is. Its address is
+    /// `bank << 4 | address`, e.g. `0x24` for TARGETID.
+    Dp,
 }
 
 /// The access width of a register, in bits.
@@ -756,6 +799,22 @@ mod tests {
     fn id_register_rejects_unsupported_width() {
         let result = id_register("registers:\n- address: 0x0\n  width: 24\n  fields: {}");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn id_register_rejects_invalid_port_registers() {
+        for (register, error) in [
+            ("{ space: ap, address: 0x0, width: 16", "32 bits wide"),
+            ("{ space: dp, address: 0x24, width: 8", "32 bits wide"),
+            ("{ space: dp, address: 0x100", "at most 0xff"),
+        ] {
+            let yaml = format!("registers: [{register}, fields: {{ id_7_0: {{ 0x1: A }} }} }}]");
+            let result = id_register(&yaml).unwrap_err().to_string();
+            assert!(
+                result.contains(error),
+                "{result:?} does not contain {error:?}"
+            );
+        }
     }
 
     #[cfg(feature = "postcard")]
