@@ -2,6 +2,18 @@ name: RP235x
 manufacturer:
   id: 0x3b
   cc: 0x4
+chip_detection:
+- !IdRegister
+  rom_table_part: 0x4c9
+  ap: !v2 0x2000
+  registers:
+  - address: 0x40000000 # SYSINFO CHIP_ID
+    fields:
+      revision_31_28: ~
+      part_27_12:
+        0x4: RP235x
+      manufacturer_11_1: 0x493
+      fixed_0_0: 1
 variants:
 - name: RP235x
   part: 1225
