@@ -4,7 +4,9 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_with::rust::maps_duplicate_key_is_error;
 
-use crate::serialize::{hex_keys_indexmap, hex_option, hex_u_int};
+use jep106::JEP106Code;
+
+use crate::serialize::{hex_jep106_option, hex_keys_indexmap, hex_option, hex_u_int};
 
 /// Vendor-specific chip detection information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,11 +137,14 @@ pub struct MicrochipDsuDidDetection {
 }
 
 /// Chip detection by identification registers in memory.
-///
-/// It is only tried on chips whose ROM table reports the manufacturer of the family.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(try_from = "UncheckedIdRegisterDetection")]
 pub struct IdRegisterDetection {
+    /// Manufacturer that the ROM table must report. Checks for the family's manufacturer code if
+    /// not set.
+    #[serde(serialize_with = "hex_jep106_option")]
+    pub rom_table_manufacturer: Option<JEP106Code>,
+
     /// Part number that the ROM table must report. Any part number matches if not set.
     #[serde(serialize_with = "hex_option")]
     pub rom_table_part: Option<u16>,
@@ -182,6 +187,8 @@ impl IdRegisterDetection {
 #[serde(deny_unknown_fields)]
 struct UncheckedIdRegisterDetection {
     #[serde(default)]
+    rom_table_manufacturer: Option<JEP106Code>,
+    #[serde(default)]
     rom_table_part: Option<u16>,
     registers: Vec<IdRegister>,
 }
@@ -191,6 +198,7 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
 
     fn try_from(unchecked: UncheckedIdRegisterDetection) -> Result<Self, Self::Error> {
         let detection = IdRegisterDetection {
+            rom_table_manufacturer: unchecked.rom_table_manufacturer,
             rom_table_part: unchecked.rom_table_part,
             registers: unchecked.registers,
         };
