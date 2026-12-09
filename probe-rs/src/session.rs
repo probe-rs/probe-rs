@@ -524,13 +524,7 @@ impl Session {
 
             interfaces[iface_idx] = match core_arch {
                 Architecture::Riscv => {
-                    let factory = probe.try_get_riscv_interface_builder()?;
-                    let mut state = factory.create_state();
-                    {
-                        let mut interface = factory.attach_auto(&target, &mut state)?;
-                        interface.enter_debug_mode()?;
-                    }
-
+                    let state = Self::riscv_interface_state(&mut probe, &target, iface_idx)?;
                     JtagInterface::Riscv(Box::new(state))
                 }
                 Architecture::Xtensa => {
@@ -567,6 +561,24 @@ impl Session {
         };
 
         Ok(session)
+    }
+
+    /// Connects to the RISC-V debug module behind JTAG TAP `tap`.
+    fn riscv_interface_state(
+        probe: &mut Probe,
+        target: &Target,
+        tap: usize,
+    ) -> Result<RiscvDebugInterfaceState, Error> {
+        // The interface talks to the selected TAP.
+        if let Some(mut chain) = probe.try_as_jtag_chain() {
+            chain.select(tap)?;
+        }
+        let factory = probe.try_get_riscv_interface_builder()?;
+        let mut state = factory.create_state();
+        factory
+            .attach_auto(target, &mut state)?
+            .enter_debug_mode()?;
+        Ok(state)
     }
 
     /// Automatically open a probe with the given session config.
