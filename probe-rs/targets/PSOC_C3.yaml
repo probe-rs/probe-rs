@@ -7,43 +7,47 @@ manufacturer:
   id: 0x41
   cc: 0x0
 chip_detection:
-- !InfineonPsocSiid
-  family_id: 0x118
-  silicon_ids:
-    0xee40: PSC3M5FDS2AFQ1
-    0xee41: PSC3M5FDS2LGQ1
-    0xee42: PSC3M5FDS2ACQ1
-    0xee43: PSC3M5FDS2LHQ1
-    0xee44: PSC3M5FDS2ABQ1
-    0xee45: PSC3M5EDAFQ1
-    0xee46: PSC3M5EDLGQ1
-    0xee47: PSC3M5EDACQ1
-    0xee48: PSC3M5EDLHQ1
-    0xee49: PSC3M5EDABQ1
-    0xee4a: PSC3P5EDLGQ1
-    0xee4b: PSC3P5FDS2LGQ1
-    0xee4c: PSC3P5EDACQ1
-    0xee4d: PSC3P5FDS2ACQ1
-    0xee4e: PSC3P5EDLHQ1
-    0xee4f: PSC3P5FDS2LHQ1
-    0xee50: PSC3P5EDABQ1
-    0xee51: PSC3P5FDS2ABQ1
-    0xee52: PSC3P2EDLGQ1
-    0xee53: PSC3P2FDS2LGQ1
-    0xee54: PSC3M3EDLGQ1
-    0xee55: PSC3M3FDS2LGQ1
-    0xee56: PSC3P2EDACQ1
-    0xee57: PSC3P2FDS2ACQ1
-    0xee58: PSC3M3EDACQ1
-    0xee59: PSC3M3FDS2ACQ1
-    0xee5a: PSC3P2EDLHQ1
-    0xee5b: PSC3P2FDS2LHQ1
-    0xee5c: PSC3M3EDLHQ1
-    0xee5d: PSC3M3FDS2LHQ1
-    0xee5e: PSC3P2EDABQ1
-    0xee5f: PSC3P2FDS2ABQ1
-    0xee60: PSC3M3EDABQ1
-    0xee61: PSC3M3FDS2ABQ1
+- !IdRegister
+  rom_table_part: 0x118
+  registers:
+  - space: dp
+    address: 0x24 # TARGETID
+    fields:
+      tpartno_27_12:
+        0xee40: PSC3M5FDS2AFQ1
+        0xee41: PSC3M5FDS2LGQ1
+        0xee42: PSC3M5FDS2ACQ1
+        0xee43: PSC3M5FDS2LHQ1
+        0xee44: PSC3M5FDS2ABQ1
+        0xee45: PSC3M5EDAFQ1
+        0xee46: PSC3M5EDLGQ1
+        0xee47: PSC3M5EDACQ1
+        0xee48: PSC3M5EDLHQ1
+        0xee49: PSC3M5EDABQ1
+        0xee4a: PSC3P5EDLGQ1
+        0xee4b: PSC3P5FDS2LGQ1
+        0xee4c: PSC3P5EDACQ1
+        0xee4d: PSC3P5FDS2ACQ1
+        0xee4e: PSC3P5EDLHQ1
+        0xee4f: PSC3P5FDS2LHQ1
+        0xee50: PSC3P5EDABQ1
+        0xee51: PSC3P5FDS2ABQ1
+        0xee52: PSC3P2EDLGQ1
+        0xee53: PSC3P2FDS2LGQ1
+        0xee54: PSC3M3EDLGQ1
+        0xee55: PSC3M3FDS2LGQ1
+        0xee56: PSC3P2EDACQ1
+        0xee57: PSC3P2FDS2ACQ1
+        0xee58: PSC3M3EDACQ1
+        0xee59: PSC3M3FDS2ACQ1
+        0xee5a: PSC3P2EDLHQ1
+        0xee5b: PSC3P2FDS2LHQ1
+        0xee5c: PSC3M3EDLHQ1
+        0xee5d: PSC3M3FDS2LHQ1
+        0xee5e: PSC3P2EDABQ1
+        0xee5f: PSC3P2FDS2ABQ1
+        0xee60: PSC3M3EDABQ1
+        0xee61: PSC3M3FDS2ABQ1
 generated_from_pack: true
 pack_file_release: 1.1.0
 variants:

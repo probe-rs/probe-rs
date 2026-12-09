@@ -3,51 +3,55 @@ manufacturer:
   id: 0x34
   cc: 0x0
 chip_detection:
-- !InfineonPsocSiid
-  family_id: 0x10e
-  silicon_ids:
-    0xeac0: CY8C6244AZI-S4D92
-    0xeac1: CY8C6244LQI-S4D92
-    0xeac2: CY8C6244AZI-S4D93
-    0xeac3: CY8C6244AZI-S4D82
-    0xeac4: CY8C6244LQI-S4D82
-    0xeac5: CY8C6244AZI-S4D83
-    0xeac6: CY8C6244AZI-S4D62
-    0xeac7: CY8C6244LQI-S4D62
-    0xeac8: CY8C6244AZI-S4D12
-    0xeac9: CY8C6244LQI-S4D12
-    0xeaff: CY8C4588AZI-H685
-    0xeafe: CY8C4588AZI-H686
-    0xeafd: CY8C4588AZI-H675
-    0xeafc: CY8C4588AZI-H676
-    0xeaca: CY8C6144AZI-S4F92
-    0xeacb: CY8C6144LQI-S4F92
-    0xeacc: CY8C6144AZI-S4F93
-    0xeacd: CY8C6144AZI-S4F82
-    0xeace: CY8C6144LQI-S4F82
-    0xeacf: CY8C6144AZI-S4F83
-    0xead0: CY8C6144AZI-S4F62
-    0xead1: CY8C6144LQI-S4F62
-    0xead2: CY8C6144AZI-S4F12
-    0xead3: CY8C6144LQI-S4F12
-    0xead6: CY8C6244AZQ-S4D92
-    0xead7: CY8C6244LQQ-S4D92
-    0xead8: CY8C6244AZQ-S4D93
-    0xead9: CY8C6144AZQ-S4F92
-    0xeada: CY8C6144LQQ-S4F92
-    0xeadb: CY8C6144AZQ-S4F93
-    0xeafb: CY8C4588AZQ-H685
-    0xeafa: CY8C4588AZQ-H686
-    0xeadf: CY8C6244FMI-S4D93
-    0xeade: CY8C6244FMI-S4D73
-    0xeadd: CY8C6244FMI-S4D53
-    0xeadc: CY8C6244FMI-S4D03
-    0xeae0: CY8C6244FMQ-S4D93
-    0xeae4: CY8C6144FMI-S4F93
-    0xeae3: CY8C6144FMI-S4F73
-    0xeae2: CY8C6144FMI-S4F53
-    0xeae1: CY8C6144FMI-S4F03
-    0xeae5: CY8C6144FMQ-S4F93
+- !IdRegister
+  rom_table_part: 0x10e
+  registers:
+  - space: dp
+    address: 0x24 # TARGETID
+    fields:
+      tpartno_27_12:
+        0xeac0: CY8C6244AZI-S4D92
+        0xeac1: CY8C6244LQI-S4D92
+        0xeac2: CY8C6244AZI-S4D93
+        0xeac3: CY8C6244AZI-S4D82
+        0xeac4: CY8C6244LQI-S4D82
+        0xeac5: CY8C6244AZI-S4D83
+        0xeac6: CY8C6244AZI-S4D62
+        0xeac7: CY8C6244LQI-S4D62
+        0xeac8: CY8C6244AZI-S4D12
+        0xeac9: CY8C6244LQI-S4D12
+        0xeaff: CY8C4588AZI-H685
+        0xeafe: CY8C4588AZI-H686
+        0xeafd: CY8C4588AZI-H675
+        0xeafc: CY8C4588AZI-H676
+        0xeaca: CY8C6144AZI-S4F92
+        0xeacb: CY8C6144LQI-S4F92
+        0xeacc: CY8C6144AZI-S4F93
+        0xeacd: CY8C6144AZI-S4F82
+        0xeace: CY8C6144LQI-S4F82
+        0xeacf: CY8C6144AZI-S4F83
+        0xead0: CY8C6144AZI-S4F62
+        0xead1: CY8C6144LQI-S4F62
+        0xead2: CY8C6144AZI-S4F12
+        0xead3: CY8C6144LQI-S4F12
+        0xead6: CY8C6244AZQ-S4D92
+        0xead7: CY8C6244LQQ-S4D92
+        0xead8: CY8C6244AZQ-S4D93
+        0xead9: CY8C6144AZQ-S4F92
+        0xeada: CY8C6144LQQ-S4F92
+        0xeadb: CY8C6144AZQ-S4F93
+        0xeafb: CY8C4588AZQ-H685
+        0xeafa: CY8C4588AZQ-H686
+        0xeadf: CY8C6244FMI-S4D93
+        0xeade: CY8C6244FMI-S4D73
+        0xeadd: CY8C6244FMI-S4D53
+        0xeadc: CY8C6244FMI-S4D03
+        0xeae0: CY8C6244FMQ-S4D93
+        0xeae4: CY8C6144FMI-S4F93
+        0xeae3: CY8C6144FMI-S4F73
+        0xeae2: CY8C6144FMI-S4F53
+        0xeae1: CY8C6144FMI-S4F03
+        0xeae5: CY8C6144FMQ-S4F93
 generated_from_pack: true
 pack_file_release: 1.6.0
 variants:

@@ -4,11 +4,7 @@ use jep106::JEP106Code;
 use probe_rs_target::{Chip, chip_detection::ChipDetectionMethod};
 
 use crate::{
-    architecture::arm::{
-        ArmChipInfo, ArmDebugInterface, ArmError,
-        dp::{DpRegister, TARGETID},
-        memory::ArmMemoryInterface,
-    },
+    architecture::arm::{ArmChipInfo, ArmDebugInterface, ArmError, memory::ArmMemoryInterface},
     config::{DebugSequence, Registry},
     error::Error,
     vendor::{
@@ -27,7 +23,6 @@ pub mod sequences;
 pub struct Infineon;
 
 const JEP_INFINEON: JEP106Code = JEP106Code { id: 0x41, cc: 0x00 };
-const JEP_CYPRESS: JEP106Code = JEP106Code { id: 0x34, cc: 0x00 };
 
 impl Vendor for Infineon {
     fn try_create_debug_sequence(&self, chip: &Chip) -> Option<DebugSequence> {
@@ -66,11 +61,7 @@ impl Vendor for Infineon {
         interface: &mut dyn ArmDebugInterface,
         chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
-        if let Some(psoc) = try_detect_psoc(registry, interface, chip_info)? {
-            Ok(Some(psoc))
-        } else {
-            try_detect_xmc4xxx(registry, interface, chip_info)
-        }
+        try_detect_xmc4xxx(registry, interface, chip_info)
     }
 }
 
@@ -173,33 +164,4 @@ fn probe_xmc4xxx_flash_size(start_addr: u32, memory: &mut dyn ArmMemoryInterface
         last_successful_size = size;
     }
     last_successful_size
-}
-
-fn try_detect_psoc(
-    registry: &Registry,
-    interface: &mut dyn ArmDebugInterface,
-    chip_info: &ArmChipInfo,
-) -> Result<Option<String>, Error> {
-    if chip_info.manufacturer != JEP_INFINEON && chip_info.manufacturer != JEP_CYPRESS {
-        return Ok(None);
-    }
-
-    let mut families = registry
-        .families()
-        .iter()
-        .filter(|f| f.manufacturer == Some(chip_info.manufacturer))
-        .flat_map(|f| f.chip_detection.iter())
-        .flat_map(ChipDetectionMethod::as_infineon_psoc_siid)
-        .filter(|f| f.family_id == chip_info.part)
-        .peekable();
-
-    if families.peek().is_none() {
-        return Ok(None);
-    }
-
-    let tid =
-        TARGETID(interface.read_raw_dp_register(chip_info.access_port.dp(), TARGETID::ADDRESS)?);
-    let siid = tid.tpartno();
-
-    Ok(families.find_map(|family| family.silicon_ids.get(&siid).cloned()))
 }

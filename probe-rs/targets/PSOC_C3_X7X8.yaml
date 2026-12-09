@@ -3,32 +3,36 @@ manufacturer:
   id: 0x41
   cc: 0x0
 chip_detection:
-- !InfineonPsocSiid
-  family_id: 0x119
-  silicon_ids:
-    0xee80: PSC3M8GFS3PAHQ1
-    0xee81: PSC3M8GFS3PAFQ1
-    0xee82: PSC3M8GFS3PABQ1
-    0xee83: PSC3M8GFS3PACQ1
-    0xee84: PSC3M8GFS3PLGQ1
-    0xee85: PSC3M8GFS3PLHQ1
-    0xee86: PSC3P8GFS3PAHQ1
-    0xee87: PSC3P8GFS3PAFQ1
-    0xee88: PSC3P7GES3PAFQ1
-    0xee89: PSC3M7GES3PAFQ1
-    0xee8a: PSC3P8GFS3PACQ1
-    0xee8b: PSC3P8GFS3PLHQ1
-    0xee8c: PSC3P8FES2PLHQ1
-    0xee8d: PSC3M8FES2PLHQ1
-    0xee8e: PSC3P7FES2PLHQ1
-    0xee8f: PSC3M7FES2PLHQ1
-    0xee90: PSC3P8GFS3PABQ1
-    0xee91: PSC3P7FES2PABQ1
-    0xee92: PSC3P8GFS3PLGQ1
-    0xee93: PSC3P8FES2PLGQ1
-    0xee94: PSC3M8FES2PLGQ1
-    0xee95: PSC3P7FES2PLGQ1
-    0xee96: PSC3M7FES2PLGQ1
+- !IdRegister
+  rom_table_part: 0x119
+  registers:
+  - space: dp
+    address: 0x24 # TARGETID
+    fields:
+      tpartno_27_12:
+        0xee80: PSC3M8GFS3PAHQ1
+        0xee81: PSC3M8GFS3PAFQ1
+        0xee82: PSC3M8GFS3PABQ1
+        0xee83: PSC3M8GFS3PACQ1
+        0xee84: PSC3M8GFS3PLGQ1
+        0xee85: PSC3M8GFS3PLHQ1
+        0xee86: PSC3P8GFS3PAHQ1
+        0xee87: PSC3P8GFS3PAFQ1
+        0xee88: PSC3P7GES3PAFQ1
+        0xee89: PSC3M7GES3PAFQ1
+        0xee8a: PSC3P8GFS3PACQ1
+        0xee8b: PSC3P8GFS3PLHQ1
+        0xee8c: PSC3P8FES2PLHQ1
+        0xee8d: PSC3M8FES2PLHQ1
+        0xee8e: PSC3P7FES2PLHQ1
+        0xee8f: PSC3M7FES2PLHQ1
+        0xee90: PSC3P8GFS3PABQ1
+        0xee91: PSC3P7FES2PABQ1
+        0xee92: PSC3P8GFS3PLGQ1
+        0xee93: PSC3P8FES2PLGQ1
+        0xee94: PSC3M8FES2PLGQ1
+        0xee95: PSC3P7FES2PLGQ1
+        0xee96: PSC3M7FES2PLGQ1
 generated_from_pack: true
 pack_file_release: 1.1.0
 variants:

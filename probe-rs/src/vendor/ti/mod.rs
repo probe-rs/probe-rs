@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use jep106::JEP106Code;
 use probe_rs_target::{
     Chip,
     chip_detection::{ChipDetectionMethod, TiIcepickDetection},
@@ -10,9 +9,7 @@ use probe_rs_target::{
 
 use crate::{
     Error,
-    architecture::arm::{
-        ArmChipInfo, ArmDebugInterface, FullyQualifiedApAddress, sequences::ArmDebugSequence,
-    },
+    architecture::arm::{ArmDebugInterface, FullyQualifiedApAddress, sequences::ArmDebugSequence},
     config::{DebugSequence, Registry},
     probe::{Probe, WireProtocol},
     vendor::{
@@ -53,29 +50,6 @@ fn icepick_chip_name(registry: &Registry, icepick_id: u32, user_id: u32) -> Opti
         .map(|variant| variant.target.as_str())
 }
 
-const JEP_TI: JEP106Code = JEP106Code::new(0x0, 0x17);
-
-/// CC23xx/CC27xx CFG-AP: DEVICEID (manufacturer in bits 11:0) and PARTID.
-const CFG_AP: u8 = 1;
-const CFG_AP_DEVICEID: u64 = 0x0;
-const CFG_AP_PARTID: u64 = 0x4;
-const DEVICEID_TI: u32 = 0x02F;
-
-/// Target name from the PARTID variant and part fields (bits 23:0).
-fn cfg_ap_chip_name(registry: &Registry, part_id: u32) -> Option<&str> {
-    registry
-        .families()
-        .iter()
-        .flat_map(|family| &family.chip_detection)
-        .find_map(|method| match method {
-            ChipDetectionMethod::TiCfgAp(detection) => {
-                detection.variants.get(&(part_id & 0xFF_FFFF))
-            }
-            _ => None,
-        })
-        .map(String::as_str)
-}
-
 /// Texas Instruments
 #[derive(docsplay::Display)]
 pub struct TexasInstruments;
@@ -97,31 +71,6 @@ impl Vendor for TexasInstruments {
         };
 
         Some(sequence)
-    }
-
-    fn try_detect_arm_chip(
-        &self,
-        registry: &Registry,
-        interface: &mut dyn ArmDebugInterface,
-        chip_info: &ArmChipInfo,
-    ) -> Result<Option<String>, Error> {
-        if chip_info.manufacturer != JEP_TI {
-            return Ok(None);
-        }
-
-        let cfg_ap = FullyQualifiedApAddress::v1_with_dp(chip_info.access_port.dp(), CFG_AP);
-        let Ok(device_id) = interface.read_raw_ap_register(&cfg_ap, CFG_AP_DEVICEID) else {
-            return Ok(None);
-        };
-        if device_id & 0xFFF != DEVICEID_TI {
-            return Ok(None);
-        }
-        let Ok(part_id) = interface.read_raw_ap_register(&cfg_ap, CFG_AP_PARTID) else {
-            return Ok(None);
-        };
-        tracing::debug!("CC23xx/CC27xx: device ID {device_id:#010x}, part ID {part_id:#010x}");
-
-        Ok(cfg_ap_chip_name(registry, part_id).map(str::to_string))
     }
 
     fn try_create_arm_detection_sequence(
@@ -200,39 +149,5 @@ mod tests {
         // CC1311R3: protocol 0xC, CC13 set. CC2641R3 has no target.
         assert_eq!(name(0x0bb7_a02f, 0x0080_c000), Some("CC1311R3"));
         assert_eq!(name(0x0bb7_a02f, 0x0000_9000), None);
-    }
-
-    #[test]
-    fn cfg_ap_chip_names() {
-        let registry = Registry::from_builtin_families();
-
-        // Read from a CC2755P10 LaunchPad.
-        assert_eq!(cfg_ap_chip_name(&registry, 0x80e6_6301), Some("CC2755P10"));
-        assert_eq!(cfg_ap_chip_name(&registry, 0x80e6_6302), None);
-
-        // For the cc274x_cc276x series
-        assert_eq!(
-            cfg_ap_chip_name(&registry, 0x8041_a2a5),
-            Some("CC2746R20Q1")
-        );
-        assert_eq!(
-            cfg_ap_chip_name(&registry, 0x803f_4dd8),
-            Some("CC2764R20Q1")
-        );
-        assert_eq!(
-            cfg_ap_chip_name(&registry, 0x805e_2e59),
-            Some("CC2766R20Q1")
-        );
-
-        for family in registry.families() {
-            for method in &family.chip_detection {
-                let ChipDetectionMethod::TiCfgAp(detection) = method else {
-                    continue;
-                };
-                for name in detection.variants.values() {
-                    assert!(registry.get_target_by_name(name).is_ok(), "{name}");
-                }
-            }
-        }
     }
 }

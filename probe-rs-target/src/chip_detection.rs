@@ -25,9 +25,6 @@ pub enum ChipDetectionMethod {
     /// Infineon XMC4000 SCU chip detection information.
     InfineonXmcScu(InfineonXmcScuDetection),
 
-    /// Infineon PSOC silicon ID chip detection information.
-    InfineonPsocSiid(InfineonPsocSiidDetection),
-
     /// Renesas RA chip detection information.
     RenesasPnr(RenesasPnrDetection),
 
@@ -39,9 +36,6 @@ pub enum ChipDetectionMethod {
 
     /// Texas Instruments ICEPick and FCFG1 USER_ID chip detection information.
     TiIcepick(TiIcepickDetection),
-
-    /// Texas Instruments CFG-AP chip detection information.
-    TiCfgAp(TiCfgApDetection),
 }
 
 impl ChipDetectionMethod {
@@ -75,15 +69,6 @@ impl ChipDetectionMethod {
     /// Returns the Infineon XMC SCU detection information if available.
     pub fn as_infineon_xmc_scu(&self) -> Option<&InfineonXmcScuDetection> {
         if let Self::InfineonXmcScu(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    /// Returns the Infineon PSOC silicon ID detection information if available.
-    pub fn as_infineon_psoc_siid(&self) -> Option<&InfineonPsocSiidDetection> {
-        if let Self::InfineonPsocSiid(v) = self {
             Some(v)
         } else {
             None
@@ -562,20 +547,6 @@ pub struct InfineonXmcScuDetection {
     pub variants: IndexMap<u32, String>,
 }
 
-/// Infineon PSOC SIID chip detection information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InfineonPsocSiidDetection {
-    /// Chip family ID
-    #[serde(serialize_with = "hex_u_int")]
-    pub family_id: u16,
-
-    /// Silicon ID => Target name.
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub silicon_ids: IndexMap<u16, String>,
-}
-
 /// Renesas RA chip detection information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -684,16 +655,6 @@ pub struct TiUserIdVariant {
 
     /// Target name.
     pub target: String,
-}
-
-/// Texas Instruments chip detection information from the CFG-AP PARTID register.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TiCfgApDetection {
-    /// PARTID variant and part fields (bits 23:0) => Target name.
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub variants: IndexMap<u32, String>,
 }
 
 #[cfg(test)]
