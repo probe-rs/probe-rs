@@ -6,6 +6,7 @@ use serde_with::rust::maps_duplicate_key_is_error;
 
 use jep106::JEP106Code;
 
+use crate::ApAddress;
 use crate::serialize::{hex_jep106_option, hex_keys_indexmap, hex_option, hex_u_int};
 
 /// Vendor-specific chip detection information.
@@ -136,7 +137,7 @@ pub struct MicrochipDsuDidDetection {
     pub variants: IndexMap<u8, String>,
 }
 
-/// Chip detection by identification registers in memory.
+/// Chip detection by identification registers in memory, read through an access port.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(try_from = "UncheckedIdRegisterDetection")]
 pub struct IdRegisterDetection {
@@ -148,6 +149,10 @@ pub struct IdRegisterDetection {
     /// Part number that the ROM table must report. Any part number matches if not set.
     #[serde(serialize_with = "hex_option")]
     pub rom_table_part: Option<u16>,
+
+    /// The access port to read the registers through. If not set, the access port whose ROM
+    /// table identified the chip.
+    pub ap: Option<ApAddress>,
 
     /// The registers and their fields. One of the field selects the target.
     pub registers: Vec<IdRegister>,
@@ -190,6 +195,8 @@ struct UncheckedIdRegisterDetection {
     rom_table_manufacturer: Option<JEP106Code>,
     #[serde(default)]
     rom_table_part: Option<u16>,
+    #[serde(default)]
+    ap: Option<ApAddress>,
     registers: Vec<IdRegister>,
 }
 
@@ -200,6 +207,7 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
         let detection = IdRegisterDetection {
             rom_table_manufacturer: unchecked.rom_table_manufacturer,
             rom_table_part: unchecked.rom_table_part,
+            ap: unchecked.ap,
             registers: unchecked.registers,
         };
 
