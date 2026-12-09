@@ -1654,6 +1654,24 @@ impl<'state> RiscvCommunicationInterface<'state> {
         result
     }
 
+    /// Save A0, run `op`, then restore A0 even if `op` failed.
+    ///
+    /// Use this around abstract commands that may take an exception. The ESP32-C3 has the
+    /// debug ROM of PULP riscv-dbg from before commit 4897a1b. Its exception handler overwrites
+    /// the hart's saved A0 in `dscratch1` with the debug module's base address. The hart then
+    /// resumes with that address in A0.
+    pub(super) fn run_with_a0_saved<R>(
+        &mut self,
+        op: impl FnOnce(&mut Self) -> Result<R, RiscvError>,
+    ) -> Result<R, RiscvError> {
+        let saved = self.read_register_xlen(registers::A0)?;
+        let result = op(self);
+        let restored = self.write_register_xlen(registers::A0, saved);
+        let value = result?;
+        restored?;
+        Ok(value)
+    }
+
     /// Write an address into S0 and schedule a progbuf execution.
     ///
     /// On RV64 the abstract command used for the write cannot set `postexec` at

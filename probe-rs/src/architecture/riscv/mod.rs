@@ -396,7 +396,9 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         Ok(command)
     }
 
-    fn determine_number_of_hardware_breakpoints(&mut self) -> Result<u32, RiscvError> {
+    fn determine_number_of_hardware_breakpoints(
+        interface: &mut RiscvCommunicationInterface<'_>,
+    ) -> Result<u32, RiscvError> {
         tracing::debug!("Determining number of HW breakpoints supported");
 
         const TSELECT: u16 = 0x7a0;
@@ -408,19 +410,19 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         // These steps follow the debug specification 0.13, section 5.1 Enumeration
         loop {
             tracing::debug!("Trying tselect={}", tselect_index);
-            if let Err(e) = self.interface.write_csr(TSELECT, tselect_index) {
+            if let Err(e) = interface.write_csr(TSELECT, tselect_index) {
                 match e {
                     RiscvError::AbstractCommand(AbstractCommandErrorKind::Exception) => break,
                     other_error => return Err(other_error),
                 }
             }
 
-            let readback = self.interface.read_csr(TSELECT)?;
+            let readback = interface.read_csr(TSELECT)?;
             if readback != tselect_index {
                 break;
             }
 
-            match self.interface.read_csr(TINFO) {
+            match interface.read_csr(TINFO) {
                 Ok(tinfo_val) => {
                     if tinfo_val & 0xffff == 1 {
                         // Trigger doesn't exist, break the loop
@@ -435,7 +437,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
                 }
                 // An exception means we have to read tdata1 to discover the type
                 Err(RiscvError::AbstractCommand(AbstractCommandErrorKind::Exception)) => {
-                    let (trigger_type, _) = X::unpack_tdata1(self.interface.read_csr(TDATA1)?);
+                    let (trigger_type, _) = X::unpack_tdata1(interface.read_csr(TDATA1)?);
                     if trigger_type == 0 {
                         break;
                     }
@@ -735,7 +737,10 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         match self.state.hw_breakpoints {
             Some(bp) => Ok(bp),
             None => {
-                let bp = self.determine_number_of_hardware_breakpoints()?;
+                // The enumeration expects exceptions from harts without tinfo.
+                let bp = self
+                    .interface
+                    .run_with_a0_saved(Self::determine_number_of_hardware_breakpoints)?;
                 self.state.hw_breakpoints = Some(bp);
                 Ok(bp)
             }
