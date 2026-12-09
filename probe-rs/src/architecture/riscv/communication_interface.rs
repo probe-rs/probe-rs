@@ -1014,23 +1014,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         self.state.enabled_harts.clear();
         self.state.enabled_harts.insert(0);
 
-        // Check if anynonexistent is available.
-        // Some chips that have only one hart do not implement anynonexistent and allnonexistent.
-        // So let's check max hart index to see if we can use it reliably,
-        // or else we will assume only one hart exists.
-        let mut control = Dmcontrol(0);
-        control.set_dmactive(true);
-        control.set_hartsel(max_hart_index - 1);
-        self.schedule_write_dm_register(control)?;
-
-        // Check if the anynonexistent works
-        let status: Dmstatus = self.read_dm_register()?;
-
         // Spec 1.0: stickyunavail means allunavail/anyunavail stay set until
         // the debugger writes ackunavail=1. Check once and apply throughout.
         self.state.sticky_unavail = status.stickyunavail();
 
-        if status.anynonexistent() {
+        // The search ends at the first hart that reports `anynonexistent`.
+        if self.reports_nonexistent_harts(max_hart_index)? {
             for hart_index in 1..max_hart_index {
                 let mut control = Dmcontrol(0);
                 control.set_dmactive(true);
@@ -1055,8 +1044,6 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
                 num_harts += 1;
             }
-        } else {
-            tracing::debug!("anynonexistent not supported, assuming only one hart exists")
         }
 
         tracing::debug!("Number of harts: {}", num_harts);
@@ -1158,6 +1145,28 @@ impl<'state> RiscvCommunicationInterface<'state> {
         }
 
         Ok(())
+    }
+
+    /// Returns whether the search for harts can rely on `dmstatus.anynonexistent`.
+    ///
+    /// A `hartsel` field of up to 10 bits (`hartsello` only) can have a hart at every index, as
+    /// the two harts of the ESP32-P4 behind a 1-bit field do, so the search trusts
+    /// `anynonexistent` there, as the debug specification requires. A debug module without it
+    /// is then counted as 2^HARTSELLEN harts, at most 1024. Behind a wider field, a hart at the
+    /// highest index means that the debug module does not implement `anynonexistent`: the
+    /// CH32V103 has a 20-bit field and one hart.
+    fn reports_nonexistent_harts(&mut self, max_hart_index: u32) -> Result<bool, RiscvError> {
+        if self.state.hartsellen <= 10 {
+            return Ok(true);
+        }
+
+        let mut control = Dmcontrol(0);
+        control.set_dmactive(true);
+        control.set_hartsel(max_hart_index - 1);
+        self.schedule_write_dm_register(control)?;
+
+        let status: Dmstatus = self.read_dm_register()?;
+        Ok(status.anynonexistent())
     }
 
     /// Disable debugging on the target.
@@ -4196,8 +4205,34 @@ memory_mapped_bitfield_register! { pub struct Confstrptr3(pub u32); 0x1c, "confs
 
 #[cfg(test)]
 mod tests {
-    use super::{HartIsa, MemoryAccessConfig, MemoryAccessMethod, RiscvBusAccess};
+    use super::{
+        HartIsa, MemoryAccessConfig, MemoryAccessMethod, RiscvBusAccess,
+        RiscvCommunicationInterface, RiscvCommunicationInterfaceState,
+    };
+    use crate::architecture::riscv::dtm::fake_dtm::FakeDebugModule;
     use probe_rs_target::{RiscvMemoryAccessMethod, RiscvMemoryAccessOverride};
+
+    fn count_harts(debug_module: FakeDebugModule) -> u32 {
+        let mut state = RiscvCommunicationInterfaceState::new();
+        let mut interface = RiscvCommunicationInterface::new(Box::new(debug_module), &mut state);
+        interface.enter_debug_mode().unwrap();
+        interface.num_harts()
+    }
+
+    #[test]
+    fn counts_harts_that_fill_hartsel() {
+        assert_eq!(count_harts(FakeDebugModule::new(1, 2, true)), 2);
+    }
+
+    #[test]
+    fn search_stops_at_the_first_nonexistent_hart() {
+        assert_eq!(count_harts(FakeDebugModule::new(20, 3, true)), 3);
+    }
+
+    #[test]
+    fn wide_hartsel_without_anynonexistent_has_one_hart() {
+        assert_eq!(count_harts(FakeDebugModule::new(20, 1, false)), 1);
+    }
 
     #[test]
     fn target_override_selects_method_in_range() {
