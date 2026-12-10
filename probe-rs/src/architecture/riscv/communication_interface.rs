@@ -516,7 +516,7 @@ pub struct RiscvCommunicationInterfaceState {
     retrying_abstract_command: bool,
 
     /// The result of the test for an exception handler that overwrites A0. It stays `None` until
-    /// a test ends without an error.
+    /// a test completes.
     exception_test: Option<ExceptionTest>,
 
     /// Whether a cache maintenance operation is in progress. The memory access
@@ -567,10 +567,10 @@ const A0_TEST_PATTERNS: [u64; 2] = [0x5555_5555, 0x2aaa_aaaa];
 enum ExceptionTest {
     /// An exception in an abstract command keeps A0.
     KeepsA0,
-    /// An exception in an abstract command overwrites A0.
+    /// An exception in an abstract command overwrites A0, or the test failed after it read A0.
     OverwritesA0 {
-        /// Whether the hart's GPRs are 64 bits wide. The test finds the width itself. It can run
-        /// before the XLEN is known.
+        /// Whether the hart's GPRs are 64 bits wide, as the test measured. The test can run before
+        /// the XLEN is known.
         gpr_64: bool,
     },
 }
@@ -1709,8 +1709,9 @@ impl<'state> RiscvCommunicationInterface<'state> {
     ///
     /// The exception handler in the debug ROM of PULP riscv-dbg before commit 4897a1b overwrites
     /// the hart's saved A0 with the debug module's base address. An abstract write that takes an
-    /// exception also leaves the written value in S0. The first access that may take an exception
-    /// tests the debug module for this. On a debug module that passes the test, `op` runs alone.
+    /// exception also leaves the written value in S0. Accesses that may take an exception test the
+    /// debug module for this until one test completes. On a debug module that passes the test,
+    /// `op` runs alone.
     ///
     /// Every hart has x0 to x15, so an access to one of them takes no exception and runs alone.
     ///
@@ -1736,11 +1737,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
         let test = match self.state.exception_test {
             Some(test) => test,
-            None => {
-                let test = self.detect_exception_overwrites_a0()?;
-                self.state.exception_test = Some(test);
-                test
-            }
+            None => self.detect_exception_overwrites_a0()?,
         };
         let ExceptionTest::OverwritesA0 { gpr_64 } = test else {
             return op(self);
@@ -1766,6 +1763,10 @@ impl<'state> RiscvCommunicationInterface<'state> {
     /// For each of [`A0_TEST_PATTERNS`], the test writes the pattern to A0, reads
     /// [`UNALLOCATED_DEBUG_CSR`], and reads A0 back. The test restores A0 at the end. The hart
     /// must be halted.
+    ///
+    /// Only a test that completes goes into the cache. A test that fails after it read A0 counts as
+    /// an overwrite for this access, and the next access tests again. A failed read of A0 is an
+    /// error.
     fn detect_exception_overwrites_a0(&mut self) -> Result<ExceptionTest, RiscvError> {
         let (saved, gpr_64) = self.read_a0_and_gpr_width()?;
         let result = A0_TEST_PATTERNS
@@ -1773,18 +1774,28 @@ impl<'state> RiscvCommunicationInterface<'state> {
             .try_fold(false, |overwritten, &pattern| {
                 Ok::<_, RiscvError>(overwritten | self.exception_changes_a0(pattern, gpr_64)?)
             });
-        let restored = self.write_gpr(registers::A0, saved, gpr_64);
-        if let (Err(_), Err(error)) = (&result, &restored) {
-            tracing::warn!("Failed to restore A0 after the exception test: {error}");
+        if let Err(error) = self.write_gpr(registers::A0, saved, gpr_64) {
+            tracing::warn!(
+                "Failed to restore A0 to {saved:#x} after the exception test, so it may hold a test value: {error}"
+            );
         }
-        let overwrites = result?;
-        restored?;
+        let overwrites = match result {
+            Ok(overwrites) => overwrites,
+            Err(error) => {
+                tracing::warn!(
+                    "Could not test whether an exception overwrites A0, assuming it does: {error}"
+                );
+                return Ok(ExceptionTest::OverwritesA0 { gpr_64 });
+            }
+        };
         tracing::debug!("An exception in an abstract command overwrites A0: {overwrites}");
-        Ok(if overwrites {
+        let test = if overwrites {
             ExceptionTest::OverwritesA0 { gpr_64 }
         } else {
             ExceptionTest::KeepsA0
-        })
+        };
+        self.state.exception_test = Some(test);
+        Ok(test)
     }
 
     /// Read A0 at the width of the hart's GPRs, and tell whether that width is 64 bits.
@@ -1806,8 +1817,9 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
     /// Write `pattern` to A0, read [`UNALLOCATED_DEBUG_CSR`], and tell whether A0 changed.
     ///
-    /// A0 is read back only after an exception. Any other answer of the debug module counts as no
-    /// change. A busy debug module is an error.
+    /// A0 is read back only after an exception. A busy debug module and a hart in the wrong state
+    /// are errors. Neither says anything about the exception handler. Any other answer of the
+    /// debug module counts as no change.
     fn exception_changes_a0(&mut self, pattern: u64, gpr_64: bool) -> Result<bool, RiscvError> {
         self.write_gpr(registers::A0, pattern, gpr_64)?;
 
@@ -1819,9 +1831,11 @@ impl<'state> RiscvCommunicationInterface<'state> {
         };
         match read {
             Err(RiscvError::AbstractCommand(AbstractCommandErrorKind::Exception)) => {}
-            Err(error @ RiscvError::AbstractCommand(AbstractCommandErrorKind::Busy)) => {
-                return Err(error);
-            }
+            Err(
+                error @ RiscvError::AbstractCommand(
+                    AbstractCommandErrorKind::Busy | AbstractCommandErrorKind::HaltResume,
+                ),
+            ) => return Err(error),
             Ok(_) | Err(RiscvError::AbstractCommand(_)) => return Ok(false),
             Err(error) => return Err(error),
         }
