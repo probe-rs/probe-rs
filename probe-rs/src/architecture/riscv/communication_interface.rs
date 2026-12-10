@@ -1801,16 +1801,16 @@ impl<'state> RiscvCommunicationInterface<'state> {
     /// Read A0 at the width of the hart's GPRs, and tell whether that width is 64 bits.
     ///
     /// The test can run before the XLEN is known, for example in a vendor `on_connect` sequence.
-    /// An RV32 hart rejects a 64-bit access, as in [`Self::read_misa`]. A busy debug module is an
-    /// error.
+    /// A 32-bit read of a GPR is always legal, so it comes first. An RV32 hart rejects the 64-bit
+    /// read that follows, as in [`Self::read_misa`]. That rejection can be an exception that
+    /// overwrites A0. The test restores A0 from the 32-bit read at the end. A busy debug module is
+    /// an error.
     fn read_a0_and_gpr_width(&mut self) -> Result<(u64, bool), RiscvError> {
+        let a0 = self.do_abstract_cmd_register_read(registers::A0)?;
         match self.do_abstract_cmd_register_read_64(registers::A0) {
             Ok(a0) => Ok((a0, true)),
             Err(error @ RiscvError::AbstractCommand(AbstractCommandErrorKind::Busy)) => Err(error),
-            Err(RiscvError::AbstractCommand(_)) => {
-                let a0 = self.do_abstract_cmd_register_read(registers::A0)?;
-                Ok((a0.into(), false))
-            }
+            Err(RiscvError::AbstractCommand(_)) => Ok((a0.into(), false)),
             Err(error) => Err(error),
         }
     }
