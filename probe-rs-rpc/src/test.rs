@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::flash::BootInfo;
 use crate::monitor::MonitorOptions;
-use crate::semihosting_options::SemihostingOptions;
 use crate::{Key, RpcResult, RttClient, Session};
 
 #[derive(Debug, Serialize, Deserialize, Schema)]
@@ -102,7 +101,8 @@ pub struct RunTestRequest {
     pub test: Test,
     /// RTT client if used.
     pub rtt_client: Option<Key<RttClient>>,
-    pub semihosting_options: SemihostingOptions,
+    /// The client answers host calls.
+    pub host_calls: bool,
 }
 
 pub type RunTestResponse = RpcResult<TestResult>;
