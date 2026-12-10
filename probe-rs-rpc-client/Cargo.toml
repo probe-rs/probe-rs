@@ -28,6 +28,7 @@ remote = [
     "dep:tokio-util",
     "tokio/io-util",
     "tokio/process",
+    "dep:libc",
 ]
 
 [dependencies]
@@ -52,6 +53,9 @@ rustls-platform-verifier = { version = "0.7", optional = true }
 tokio-tungstenite = { version = "0.30", features = [
     "rustls-tls-webpki-roots",
 ], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1.0", features = ["macros", "rt"] }
