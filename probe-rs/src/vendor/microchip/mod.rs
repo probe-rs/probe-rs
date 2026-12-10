@@ -183,15 +183,14 @@ impl Vendor for Microchip {
         &self,
         registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         if ![JEP_ATMEL, JEP_MICROCHIP].contains(&chip_info.manufacturer) || chip_info.part != 0xCD0
         {
             return Ok(None);
         }
 
-        // FIXME: This is a bit shaky but good enough for now.
-        let ap = &FullyQualifiedApAddress::v1_with_default_dp(0);
+        let ap = &chip_info.access_port;
         if let Some(mut variant) = detect_by_dsu_did(registry, interface, ap)? {
             if is_pic32cm_pl10(&variant) {
                 variant = restore_pic32cm_pl10_access(registry, interface, ap, variant)?;

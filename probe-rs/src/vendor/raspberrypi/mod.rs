@@ -35,7 +35,7 @@ impl Vendor for RaspberryPi {
         &self,
         _registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         const JEP_ARM: JEP106Code = JEP106Code { id: 0x3b, cc: 0x4 };
         const CHIPID_RP2040: u32 = 0x0000_2927;

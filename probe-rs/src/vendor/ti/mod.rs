@@ -103,13 +103,13 @@ impl Vendor for TexasInstruments {
         &self,
         registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         if chip_info.manufacturer != JEP_TI {
             return Ok(None);
         }
 
-        let cfg_ap = FullyQualifiedApAddress::v1_with_default_dp(CFG_AP);
+        let cfg_ap = FullyQualifiedApAddress::v1_with_dp(chip_info.access_port.dp(), CFG_AP);
         let Ok(device_id) = interface.read_raw_ap_register(&cfg_ap, CFG_AP_DEVICEID) else {
             return Ok(None);
         };

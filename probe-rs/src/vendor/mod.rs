@@ -60,7 +60,7 @@ pub trait Vendor: Send + Sync + std::fmt::Display {
         &self,
         _registry: &Registry,
         _probe: &mut dyn ArmDebugInterface,
-        _chip_info: ArmChipInfo,
+        _chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         Ok(None)
     }
@@ -269,7 +269,7 @@ fn identify_arm_chip_from_rom_table(
 ) -> Result<Target, Error> {
     for vendor in vendors().iter() {
         // TODO: only consider families with matching JEP106.
-        if let Some(target_name) = vendor.try_detect_arm_chip(registry, interface, chip_info)? {
+        if let Some(target_name) = vendor.try_detect_arm_chip(registry, interface, &chip_info)? {
             return Ok(registry.get_target_by_name(&target_name)?);
         }
     }

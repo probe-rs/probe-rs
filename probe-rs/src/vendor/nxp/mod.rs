@@ -68,7 +68,7 @@ impl Vendor for Nxp {
         &self,
         registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         mcxa::detect(registry, interface, chip_info)
     }
