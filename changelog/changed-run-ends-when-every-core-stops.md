@@ -1,0 +1,1 @@
+Changed `probe-rs run`, `probe-rs attach` and `probe-rs test` on multicore chips to go on while any core can run: a core that halts, for example at a breakpoint, ends the run only when every other core has stopped too.

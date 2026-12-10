@@ -47,7 +47,6 @@ use probe_rs_rpc::flash::{
 };
 use probe_rs_rpc::info::WireSessionTargetMetadata;
 use probe_rs_rpc::monitor::MonitorOptions;
-use probe_rs_rpc::semihosting_options::SemihostingOptions;
 use probe_rs_rpc::stack_trace::{
     RichStackTraces, SourceLocation as WireSourceLocation, WireDebugRegister,
 };
@@ -301,8 +300,9 @@ impl RpcBackend {
                     catch_svc: vector_catch.catch_svc,
                     catch_hlt: vector_catch.catch_hlt,
                     rtt_client: None,
-                    semihosting_options: SemihostingOptions::default(),
+                    host_calls: false,
                 },
+                None,
                 async |_| {},
             )
             .await
