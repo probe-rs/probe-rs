@@ -64,12 +64,12 @@ impl Vendor for Infineon {
         &self,
         registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
-        if let Some(psoc) = try_detect_psoc(registry, interface, &chip_info)? {
+        if let Some(psoc) = try_detect_psoc(registry, interface, chip_info)? {
             Ok(Some(psoc))
         } else {
-            try_detect_xmc4xxx(registry, interface, &chip_info)
+            try_detect_xmc4xxx(registry, interface, chip_info)
         }
     }
 }

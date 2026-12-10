@@ -30,7 +30,7 @@ impl Vendor for Renesas {
         &self,
         registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         // Renesas provides part number registers (PNRn) for most of the RA variants.  However
         // where the registers live depends on the actual chip itself, often in areas that other

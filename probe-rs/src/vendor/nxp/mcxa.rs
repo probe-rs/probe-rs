@@ -16,7 +16,7 @@ const JEP_NXP: JEP106Code = JEP106Code::new(0, 0x15);
 pub(super) fn detect(
     registry: &Registry,
     interface: &mut dyn ArmDebugInterface,
-    chip_info: ArmChipInfo,
+    chip_info: &ArmChipInfo,
 ) -> Result<Option<String>, Error> {
     // MCXA's outer ROM table identifies NXP but reports part 0, not the MCU model.
     if chip_info.manufacturer != JEP_NXP || chip_info.part != 0 {

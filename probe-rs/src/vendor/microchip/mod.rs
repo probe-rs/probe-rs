@@ -183,7 +183,7 @@ impl Vendor for Microchip {
         &self,
         registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         if ![JEP_ATMEL, JEP_MICROCHIP].contains(&chip_info.manufacturer) || chip_info.part != 0xCD0
         {

@@ -103,7 +103,7 @@ impl Vendor for TexasInstruments {
         &self,
         registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         if chip_info.manufacturer != JEP_TI {
             return Ok(None);

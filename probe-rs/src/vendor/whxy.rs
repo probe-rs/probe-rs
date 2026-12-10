@@ -35,7 +35,7 @@ impl Vendor for Whxy {
         &self,
         registry: &Registry,
         probe: &mut dyn ArmDebugInterface,
-        _chip_info: ArmChipInfo,
+        _chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         for family in registry.families() {
             for info in family

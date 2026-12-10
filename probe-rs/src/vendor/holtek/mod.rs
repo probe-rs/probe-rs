@@ -27,7 +27,7 @@ impl Vendor for Holtek {
         &self,
         _registry: &Registry,
         interface: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         // Only attempt detection for Holtek manufacturer
         if chip_info.manufacturer != JEP_HOLTEK {

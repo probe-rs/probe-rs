@@ -50,7 +50,7 @@ impl Vendor for NordicSemi {
         &self,
         registry: &Registry,
         probe: &mut dyn ArmDebugInterface,
-        chip_info: ArmChipInfo,
+        chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
         if chip_info.manufacturer != JEP_NORDICSEMI {
             return Ok(None);
