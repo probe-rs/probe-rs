@@ -1,5 +1,7 @@
 //! Debug Transport Module (DTM) access abstraction
 
+#[cfg(test)]
+pub(crate) mod fake_dtm;
 pub mod jtag_dtm;
 pub(crate) mod mem_ap_dtm;
 pub(crate) mod wlink_dtm;

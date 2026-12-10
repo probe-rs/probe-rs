@@ -1,0 +1,19 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 swint_handler_trampoline @ 0x2f0002e0
+  over error: No debug information available for the instruction at 0x2f0002e0. Please consider using instruction level stepping.
+  into error: No debug information available for the instruction at 0x2f0002e0. Please consider using instruction level stepping.
+  out  error: No function DIE's at address 0x2f0002e0.
+
+#1 wait_for_interrupt (inlined) @ 0x40009acc
+     at esp-hal-1.3.0/src/interrupt/riscv.rs:509:23
+  out  0x40009ad6 esp-rtos-0.5.0/src/thread.rs:206:41
+  into error: No function DIE's at address 0x2f0002e0.
+  over returns to 0x40009ace
+
+#2 idle_hook @ 0x40009ab8
+     at esp-rtos-0.5.0/src/task/mod.rs:35:9
+  out  error: Function "idle_hook" is marked as `noreturn`. Cannot step out of this function.
+  into 0x40009ab8 core/src/ptr/mod.rs:2163:9

@@ -1,0 +1,22 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 swint_handler @ 0x2f0018de
+     at esp-rtos-0.5.0/src/task/riscv.rs:970
+  over steps through 0x2f0018de..0x2f0018e8
+       stops at 0x2f0018e8
+  into steps through 0x2f0018de..0x2f0018e8
+       stops at 0x2f0018e8
+  out  error: No debug information available for the instruction at 0x2f000426. Please consider using instruction level stepping.
+
+#1 swint_handler_trampoline @ 0x2f000424
+  out  error: No function DIE's at address 0x2f000424.
+  into 0x2f0018e8 esp-rtos-0.5.0/src/scheduler.rs:659:14
+  over error: No debug information available for the instruction at 0x2f000424. Please consider using instruction level stepping.
+
+#2 idle_hook @ 0x40009aaa
+     at esp-rtos-0.5.0/src/task/mod.rs:33
+  out  error: Function "idle_hook" is marked as `noreturn`. Cannot step out of this function.
+  into error: No function DIE's at address 0x2f000424.
+  over returns to 0x40009aac

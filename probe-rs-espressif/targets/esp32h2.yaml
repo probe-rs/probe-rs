@@ -35,7 +35,7 @@ variants:
   - !Ram
     range:
       start: 0x40800000
-      end: 0x40880000
+      end: 0x40850000
     cores:
     - main
   - !Nvm

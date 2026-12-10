@@ -11,6 +11,16 @@ Example:
         --elf firmware/stm32u545/target/thumbv8m.main-none-eabihf/release/deps/cases-<hash> \\
         --out stm32u545_1.96.0
 
+Manual cases halt at a breakpoint that the capture sets, for example in a context switch. They
+are listed in `manual_cases.txt` in the output folder, one per line:
+
+    <case> <test> <breakpoint address> <hit>
+
+The test halts once when it is ready for the breakpoint. The capture then sets the breakpoint,
+resumes, and dumps the core at its `<hit>`th halt. The addresses belong to the `firmware.elf` in
+the folder, so `--manual` captures them with that file, and a full capture refuses to replace it
+while the folder has manual cases.
+
 Needs Python 3.8 and a probe-rs build with the `wait` debugger command.
 """
 
@@ -66,14 +76,40 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--chip", required=True)
     parser.add_argument("--probe", help="probe selector, for example 0483:374e:<serial>")
-    parser.add_argument("--elf", required=True, type=Path, help="the embedded-test binary")
+    parser.add_argument("--elf", type=Path, help="the embedded-test binary")
     parser.add_argument("--out", required=True, type=Path, help="the fixture folder")
+    parser.add_argument(
+        "--manual",
+        action="store_true",
+        help="capture the manual cases with the firmware.elf in the fixture folder",
+    )
     parser.add_argument("--timeout", type=int, default=10, help="seconds to wait for each halt")
     parser.add_argument("--probe-rs", default="probe-rs", help="the probe-rs executable")
     parser.add_argument("cases", nargs="*", help="cases to capture (default: all)")
     args = parser.parse_args()
+    if args.manual:
+        args.elf = args.out / "firmware.elf"
+    elif not args.elf:
+        parser.error("--elf is required without --manual")
     args.elf = args.elf.resolve()
     return args
+
+
+def manual_cases(out):
+    """The manual cases of the fixture folder, as (case, test, address, hit) tuples."""
+    listing = out / "manual_cases.txt"
+    if not listing.exists():
+        return []
+    cases = []
+    for line in listing.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if line:
+            fields = line.split()
+            if len(fields) != 4 or not fields[3].isdigit() or int(fields[3]) < 1:
+                sys.exit(f"{listing}: expected `<case> <test> <address> <hit>`, got `{line}`")
+            case, test, address, hit = fields
+            cases.append((case, test, address, int(hit)))
+    return cases
 
 
 def list_tests(args):
@@ -86,9 +122,21 @@ def list_tests(args):
 
 def select_tests(args, tests, firmware):
     """The tests to capture. All coredumps in the folder must come from the same `firmware.elf`."""
+    manual = manual_cases(args.out)
+    if manual and firmware.exists() and not filecmp.cmp(firmware, args.elf, shallow=False):
+        sys.exit(
+            f"{args.out} has manual cases for its firmware.elf. Update their addresses in "
+            "manual_cases.txt for the new build, copy it to firmware.elf and capture them with "
+            "--manual, then capture the other cases."
+        )
+    # A test of a manual case halts only at the breakpoint that its manual capture sets.
+    manual_tests = {test for _, test, _, _ in manual}
+    tests = [t for t in tests if t not in manual_tests]
     if not args.cases:
+        keep = {f"{case}.coredump" for case, _, _, _ in manual}
         for coredump in args.out.glob("*.coredump"):
-            coredump.unlink()
+            if coredump.name not in keep:
+                coredump.unlink()
         return tests
 
     unknown = set(args.cases) - {case_name(t) for t in tests}
@@ -116,16 +164,54 @@ def capture(args, tests):
     return missing
 
 
+def capture_manual(args):
+    """Captures each manual case in its own session, and returns the names of the missing ones."""
+    cases = manual_cases(args.out)
+    if args.cases:
+        unknown = set(args.cases) - {case for case, _, _, _ in cases}
+        if unknown:
+            sys.exit(f"Unknown manual cases: {', '.join(sorted(unknown))}")
+        cases = [c for c in cases if c[0] in args.cases]
+    missing = []
+    for case, test, address, hit in cases:
+        coredump = args.out / f"{case}.coredump"
+        coredump.unlink(missing_ok=True)
+        commands = [f"test run {test}", f"wait {args.timeout}", f"break *{address}", "c"]
+        commands += [f"wait {args.timeout}", "c"] * (hit - 1)
+        commands += [f"wait {args.timeout}", f"dump {coredump.name}"]
+        timeout = SESSION_TIMEOUT + (hit + 1) * args.timeout + DUMP_TIMEOUT
+        try:
+            output = debug(args, commands, timeout)
+            print(output)
+        except SystemExit as error:
+            print(f"{case}: {error}")
+            output = ""
+        # A missed halt makes the next `wait` count the wrong hit, so the dump is not this case.
+        if "did not halt" in output:
+            coredump.unlink(missing_ok=True)
+        if not coredump.exists():
+            missing.append(case)
+    return missing
+
+
 def main():
     args = parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     firmware = args.out / "firmware.elf"
 
+    if args.manual:
+        missing = capture_manual(args)
+        if missing:
+            sys.exit(f"No coredump for: {', '.join(missing)}")
+        print(f"Captured the manual cases in {args.out}")
+        return
+
     tests = select_tests(args, list_tests(args), firmware)
     missing = capture(args, tests)
     if missing:
         sys.exit(f"No coredump for: {', '.join(missing)}")
-    shutil.copyfile(args.elf, firmware)
+    if not (firmware.exists() and firmware.samefile(args.elf)):
+        shutil.copyfile(args.elf, firmware)
     print(f"Captured {len(tests)} coredumps in {args.out}")
 
 

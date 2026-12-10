@@ -1,0 +1,35 @@
+# The unwind test firmware for esp-hal's own assembly with CFI: the FPU interrupt wrapper of
+# esp-riscv-rt, the IPC handlers of esp-hal and the context switch of esp-rtos, on esp-hal 1.3.
+# Standalone crate: kept out of the probe-rs workspace so it builds on its own.
+[workspace]
+
+[package]
+name = "esp-hal-1-3-unwind-tests"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[lib]
+test = false
+harness = false
+
+[[test]]
+name = "cases"
+harness = false
+
+[dependencies]
+embassy-executor = { version = "0.10.0", default-features = false }
+embassy-time = "0.5.0"
+embedded-test = { version = "0.7.3", default-features = false, features = ["embassy-010", "external-executor", "semihosting", "panic-handler"] }
+esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32s31"] }
+esp-hal = { version = "=1.3.0", features = ["esp32s31", "unstable"] }
+esp-rtos = { version = "=0.5.0", features = ["esp32s31", "embassy"] }
+
+[profile.dev]
+opt-level = "s"
+
+[profile.dev.package.esp-hal-1-3-unwind-tests]
+opt-level = 0
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(rust_analyzer)"] }

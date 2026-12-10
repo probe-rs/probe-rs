@@ -1,4 +1,4 @@
-use crate::architecture::riscv::registers::RISCV_CORE_REGISTERS;
+use crate::architecture::riscv::registers::{RISCV_CORE_REGISTERS, ZERO};
 use crate::architecture::xtensa::arch::{Register as XtensaRegister, SpecialRegister};
 use crate::architecture::xtensa::registers::XTENSA_CORE_REGISTERS;
 use crate::{Core, CoreRegisters, CoreType, Error, InstructionSet, MemoryInterface, Xlen};
@@ -133,6 +133,19 @@ impl Processor for RiscvProcessor {
             })
         });
         &*REGS
+    }
+    fn read_registers(
+        &self,
+        note_data: &[u8],
+        registers: &mut HashMap<RegisterId, RegisterValue>,
+    ) -> Result<(), CoreDumpError> {
+        for (offset, reg_id) in self.register_map().iter().copied() {
+            registers.insert(reg_id, self.read_register(note_data, offset)?);
+        }
+        // The note has no slot for x0, which is hardwired to zero.
+        registers.insert(ZERO.id(), RegisterValue::U32(0));
+
+        Ok(())
     }
 }
 
