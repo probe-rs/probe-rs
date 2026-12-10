@@ -515,6 +515,10 @@ pub struct RiscvCommunicationInterfaceState {
     /// Whether an abstract command is retried after halting the core.
     retrying_abstract_command: bool,
 
+    /// The result of the test for an exception handler that overwrites A0. It stays `None` until
+    /// a test ends without an error.
+    exception_test: Option<ExceptionTest>,
+
     /// Whether a cache maintenance operation is in progress. The memory access
     /// that carries the operation must not start another one.
     syncing_caches: bool,
@@ -546,6 +550,30 @@ const RISCV_TIMEOUT: Duration = Duration::from_secs(5);
 /// RiscV only supports 12bit CSRs. See
 /// [Zicsr](https://riscv.org/wp-content/uploads/2019/06/riscv-spec.pdf#chapter.9) extension
 const RISCV_MAX_CSR_ADDR: u16 = 0xFFF;
+
+/// A debug-mode CSR that the debug specification leaves unallocated.
+///
+/// Reading it takes an exception on a hart that follows the specification.
+const UNALLOCATED_DEBUG_CSR: u16 = 0x7bf;
+
+/// The values that the test writes to A0, one before each exception.
+///
+/// A debug module that overwrites A0 stores one value there, which can equal at most one of
+/// them.
+const A0_TEST_PATTERNS: [u64; 2] = [0x5555_5555, 0x2aaa_aaaa];
+
+/// The result of the test for a debug module whose exception handler overwrites A0.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum ExceptionTest {
+    /// An exception in an abstract command keeps A0.
+    KeepsA0,
+    /// An exception in an abstract command overwrites A0.
+    OverwritesA0 {
+        /// Whether the hart's GPRs are 64 bits wide. The test finds the width itself. It can run
+        /// before the XLEN is known.
+        gpr_64: bool,
+    },
+}
 
 impl RiscvCommunicationInterfaceState {
     /// Create a new interface state.
@@ -588,6 +616,7 @@ impl RiscvCommunicationInterfaceState {
             hasresethaltreq: None,
             is_halted: false,
             retrying_abstract_command: false,
+            exception_test: None,
             syncing_caches: false,
 
             current_dmcontrol: Dmcontrol(0),
@@ -1514,6 +1543,16 @@ impl<'state> RiscvCommunicationInterface<'state> {
         regno: impl Into<RegisterId>,
     ) -> Result<u64, RiscvError> {
         let regno = regno.into();
+        self.keep_on_exception(regno, &[registers::A0], |core| {
+            core.do_abstract_cmd_register_read_64(regno)
+        })
+    }
+
+    fn do_abstract_cmd_register_read_64(
+        &mut self,
+        regno: impl Into<RegisterId>,
+    ) -> Result<u64, RiscvError> {
+        let regno = regno.into();
 
         if !self.check_abstract_cmd_register_support(
             regno,
@@ -1554,6 +1593,17 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
     /// Write a 64-bit general-purpose or CSR register using an abstract command with aarsize=A64.
     pub(super) fn abstract_cmd_register_write_64(
+        &mut self,
+        regno: impl Into<RegisterId>,
+        value: u64,
+    ) -> Result<(), RiscvError> {
+        let regno = regno.into();
+        self.keep_on_exception(regno, &[registers::A0, registers::S0], |core| {
+            core.do_abstract_cmd_register_write_64(regno, value)
+        })
+    }
+
+    fn do_abstract_cmd_register_write_64(
         &mut self,
         regno: impl Into<RegisterId>,
         value: u64,
@@ -1654,22 +1704,154 @@ impl<'state> RiscvCommunicationInterface<'state> {
         result
     }
 
-    /// Save A0, run `op`, then restore A0 even if `op` failed.
+    /// Run `op`, an abstract command that accesses `regno`, and keep the registers in `keep` if
+    /// it takes an exception.
     ///
-    /// Use this around abstract commands that may take an exception. The ESP32-C3 has the
-    /// debug ROM of PULP riscv-dbg from before commit 4897a1b. Its exception handler overwrites
-    /// the hart's saved A0 in `dscratch1` with the debug module's base address. The hart then
-    /// resumes with that address in A0.
-    pub(super) fn run_with_a0_saved<R>(
+    /// The exception handler in the debug ROM of PULP riscv-dbg before commit 4897a1b overwrites
+    /// the hart's saved A0 with the debug module's base address. An abstract write that takes an
+    /// exception also leaves the written value in S0. The first access that may take an exception
+    /// tests the debug module for this. On a debug module that passes the test, `op` runs alone.
+    ///
+    /// Every hart has x0 to x15, so an access to one of them takes no exception and runs alone.
+    ///
+    /// The exception stays the result even if a restore fails. Callers such as the trigger
+    /// enumeration act on it. A failed restore goes to the log.
+    fn keep_on_exception<R>(
         &mut self,
+        regno: RegisterId,
+        keep: &[CoreRegister],
         op: impl FnOnce(&mut Self) -> Result<R, RiscvError>,
     ) -> Result<R, RiscvError> {
-        let saved = self.read_register_xlen(registers::A0)?;
+        let always_present = registers::ZERO.id..=registers::A5.id;
+        if always_present.contains(&regno)
+            || self.state.exception_test == Some(ExceptionTest::KeepsA0)
+        {
+            return op(self);
+        }
+
+        // The hart must not run between the test, the save, `op` and the restore.
+        if !self.state.is_halted {
+            return self.halted_access(|core| core.keep_on_exception(regno, keep, op));
+        }
+
+        let test = match self.state.exception_test {
+            Some(test) => test,
+            None => {
+                let test = self.detect_exception_overwrites_a0()?;
+                self.state.exception_test = Some(test);
+                test
+            }
+        };
+        let ExceptionTest::OverwritesA0 { gpr_64 } = test else {
+            return op(self);
+        };
+
+        let saved = keep
+            .iter()
+            .map(|register| self.read_gpr(register, gpr_64))
+            .collect::<Result<Vec<_>, _>>()?;
         let result = op(self);
-        let restored = self.write_register_xlen(registers::A0, saved);
-        let value = result?;
+        if let Err(RiscvError::AbstractCommand(AbstractCommandErrorKind::Exception)) = result {
+            for (register, value) in keep.iter().zip(saved) {
+                if let Err(error) = self.write_gpr(register, value, gpr_64) {
+                    tracing::warn!("Failed to restore {register} after an exception: {error}");
+                }
+            }
+        }
+        result
+    }
+
+    /// Test whether an exception in an abstract command overwrites the hart's A0.
+    ///
+    /// For each of [`A0_TEST_PATTERNS`], the test writes the pattern to A0, reads
+    /// [`UNALLOCATED_DEBUG_CSR`], and reads A0 back. The test restores A0 at the end. The hart
+    /// must be halted.
+    fn detect_exception_overwrites_a0(&mut self) -> Result<ExceptionTest, RiscvError> {
+        let (saved, gpr_64) = self.read_a0_and_gpr_width()?;
+        let result = A0_TEST_PATTERNS
+            .iter()
+            .try_fold(false, |overwritten, &pattern| {
+                Ok::<_, RiscvError>(overwritten | self.exception_changes_a0(pattern, gpr_64)?)
+            });
+        let restored = self.write_gpr(registers::A0, saved, gpr_64);
+        if let (Err(_), Err(error)) = (&result, &restored) {
+            tracing::warn!("Failed to restore A0 after the exception test: {error}");
+        }
+        let overwrites = result?;
         restored?;
-        Ok(value)
+        tracing::debug!("An exception in an abstract command overwrites A0: {overwrites}");
+        Ok(if overwrites {
+            ExceptionTest::OverwritesA0 { gpr_64 }
+        } else {
+            ExceptionTest::KeepsA0
+        })
+    }
+
+    /// Read A0 at the width of the hart's GPRs, and tell whether that width is 64 bits.
+    ///
+    /// The test can run before the XLEN is known, for example in a vendor `on_connect` sequence.
+    /// An RV32 hart rejects a 64-bit access, as in [`Self::read_misa`]. A busy debug module is an
+    /// error.
+    fn read_a0_and_gpr_width(&mut self) -> Result<(u64, bool), RiscvError> {
+        match self.do_abstract_cmd_register_read_64(registers::A0) {
+            Ok(a0) => Ok((a0, true)),
+            Err(error @ RiscvError::AbstractCommand(AbstractCommandErrorKind::Busy)) => Err(error),
+            Err(RiscvError::AbstractCommand(_)) => {
+                let a0 = self.do_abstract_cmd_register_read(registers::A0)?;
+                Ok((a0.into(), false))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Write `pattern` to A0, read [`UNALLOCATED_DEBUG_CSR`], and tell whether A0 changed.
+    ///
+    /// A0 is read back only after an exception. Any other answer of the debug module counts as no
+    /// change. A busy debug module is an error.
+    fn exception_changes_a0(&mut self, pattern: u64, gpr_64: bool) -> Result<bool, RiscvError> {
+        self.write_gpr(registers::A0, pattern, gpr_64)?;
+
+        let read = if gpr_64 {
+            self.do_abstract_cmd_register_read_64(UNALLOCATED_DEBUG_CSR)
+        } else {
+            self.do_abstract_cmd_register_read(UNALLOCATED_DEBUG_CSR)
+                .map(u64::from)
+        };
+        match read {
+            Err(RiscvError::AbstractCommand(AbstractCommandErrorKind::Exception)) => {}
+            Err(error @ RiscvError::AbstractCommand(AbstractCommandErrorKind::Busy)) => {
+                return Err(error);
+            }
+            Ok(_) | Err(RiscvError::AbstractCommand(_)) => return Ok(false),
+            Err(error) => return Err(error),
+        }
+
+        let a0 = self.read_gpr(registers::A0, gpr_64)?;
+        tracing::debug!("A0 after an exception: {a0:#x}, written {pattern:#x}");
+        Ok(a0 != pattern)
+    }
+
+    /// Read a GPR with a 64-bit abstract command if `gpr_64` is set, else with a 32-bit one.
+    fn read_gpr(&mut self, regno: impl Into<RegisterId>, gpr_64: bool) -> Result<u64, RiscvError> {
+        if gpr_64 {
+            self.do_abstract_cmd_register_read_64(regno)
+        } else {
+            self.do_abstract_cmd_register_read(regno).map(u64::from)
+        }
+    }
+
+    /// Write a GPR with a 64-bit abstract command if `gpr_64` is set, else with a 32-bit one.
+    fn write_gpr(
+        &mut self,
+        regno: impl Into<RegisterId>,
+        value: u64,
+        gpr_64: bool,
+    ) -> Result<(), RiscvError> {
+        if gpr_64 {
+            self.do_abstract_cmd_register_write_64(regno, value)
+        } else {
+            self.do_abstract_cmd_register_write(regno, value as u32)
+        }
     }
 
     /// Write an address into S0 and schedule a progbuf execution.
@@ -2962,6 +3144,16 @@ impl<'state> RiscvCommunicationInterface<'state> {
         regno: impl Into<RegisterId>,
     ) -> Result<u32, RiscvError> {
         let regno = regno.into();
+        self.keep_on_exception(regno, &[registers::A0], |core| {
+            core.do_abstract_cmd_register_read(regno)
+        })
+    }
+
+    fn do_abstract_cmd_register_read(
+        &mut self,
+        regno: impl Into<RegisterId>,
+    ) -> Result<u32, RiscvError> {
+        let regno = regno.into();
 
         // Check if the register was already tried via abstract cmd
         if !self.check_abstract_cmd_register_support(
@@ -3002,6 +3194,17 @@ impl<'state> RiscvCommunicationInterface<'state> {
     }
 
     pub(crate) fn abstract_cmd_register_write<V: RiscvValue>(
+        &mut self,
+        regno: impl Into<RegisterId>,
+        value: V,
+    ) -> Result<(), RiscvError> {
+        let regno = regno.into();
+        self.keep_on_exception(regno, &[registers::A0, registers::S0], |core| {
+            core.do_abstract_cmd_register_write(regno, value)
+        })
+    }
+
+    fn do_abstract_cmd_register_write<V: RiscvValue>(
         &mut self,
         regno: impl Into<RegisterId>,
         value: V,
