@@ -91,7 +91,7 @@ impl ProbeFactory for JLinkFactory {
             )))
         }
 
-        let mut jlinks = match nusb::list_devices().wait() {
+        let mut jlinks = match crate::probe::usb_util::list_usb_devices() {
             Ok(devices) => devices
                 .filter(is_jlink)
                 .filter(|info| selector.matches(info))
@@ -1457,7 +1457,7 @@ impl SwoAccess for JLink {
 
 #[tracing::instrument]
 fn list_jlink_devices() -> Vec<ProbeListItem> {
-    let devices = match nusb::list_devices().wait() {
+    let devices = match crate::probe::usb_util::list_usb_devices() {
         Ok(devices) => devices,
         Err(e) => {
             tracing::warn!("error listing J-Link devices: {e}");

@@ -154,8 +154,7 @@ impl ProbeFactory for Xds110Factory {
                 ProbeCreationError::NotFound,
             ));
         };
-        let devices = nusb::list_devices()
-            .wait()
+        let devices = crate::probe::usb_util::list_usb_devices()
             .map_err(|e| ProbeCreationError::Usb(e.into()))?;
         let (device, interface) = devices
             .filter_map(|device| xds110_interface(&device).map(|interface| (device, interface)))
@@ -193,7 +192,7 @@ impl ProbeFactory for Xds110Factory {
     }
 
     fn list_probes(&self) -> Vec<ProbeListItem> {
-        let devices = match nusb::list_devices().wait() {
+        let devices = match crate::probe::usb_util::list_usb_devices() {
             Ok(devices) => devices,
             Err(e) => {
                 tracing::warn!("listing XDS110 devices failed: {e}");

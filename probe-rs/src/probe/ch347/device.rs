@@ -118,7 +118,7 @@ impl Ch347Device {
             return Err(ProbeCreationError::NotFound.into());
         };
         let usb = |e: nusb::Error| ProbeCreationError::Usb(e.into());
-        let devices = nusb::list_devices().wait().map_err(usb)?;
+        let devices = crate::probe::usb_util::list_usb_devices().map_err(usb)?;
         let device = devices
             .filter(is_ch34x_device)
             .find(|device| selector.matches(device))
@@ -297,7 +297,7 @@ impl Ch347Device {
 }
 
 pub(super) fn list_ch347_devices() -> Vec<ProbeListItem> {
-    match nusb::list_devices().wait() {
+    match crate::probe::usb_util::list_usb_devices() {
         Ok(devices) => devices
             .filter(is_ch34x_device)
             .map(|device| {

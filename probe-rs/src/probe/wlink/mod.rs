@@ -5,7 +5,7 @@
 
 use std::{fmt, thread, time::Duration};
 
-use nusb::{DeviceInfo, MaybeFuture};
+use nusb::DeviceInfo;
 
 use self::{commands::Speed, usb_interface::WchLinkUsbDevice};
 use crate::{
@@ -459,7 +459,7 @@ fn get_wlink_info(device: &DeviceInfo) -> Option<ProbeListItem> {
 #[tracing::instrument(skip_all)]
 fn list_wlink_devices() -> Vec<ProbeListItem> {
     tracing::debug!("Searching for WCH-Link(RV) probes");
-    let devices = match nusb::list_devices().wait() {
+    let devices = match crate::probe::usb_util::list_usb_devices() {
         Ok(devices) => devices,
         Err(e) => {
             tracing::warn!("error listing WCH-Link devices: {e}");

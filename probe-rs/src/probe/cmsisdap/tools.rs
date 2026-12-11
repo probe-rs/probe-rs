@@ -28,7 +28,7 @@ pub fn list_cmsisdap_devices() -> Vec<ProbeListItem> {
     tracing::debug!("Searching for CMSIS-DAP probes using nusb");
 
     #[cfg_attr(not(feature = "cmsisdap_v1"), expect(unused_mut))]
-    let mut probes: Vec<ProbeListItem> = match nusb::list_devices().wait() {
+    let mut probes: Vec<ProbeListItem> = match crate::probe::usb_util::list_usb_devices() {
         Ok(devices) => devices
             .flat_map(|device| {
                 // A single USB device can yield multiple entries (v1/v2 interfaces); give each
@@ -408,7 +408,7 @@ pub fn open_device_from_selector(
     // Try using nusb to open a v2 device. This might fail if
     // the device does not support v2 operation or due to driver
     // or permission issues with opening bulk devices.
-    match nusb::list_devices().wait() {
+    match crate::probe::usb_util::list_usb_devices() {
         Ok(devices) => {
             let devices: Vec<_> = devices.collect();
 

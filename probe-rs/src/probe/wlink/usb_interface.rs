@@ -24,8 +24,7 @@ impl WchLinkUsbDevice {
         let DebugProbeSelector::Usb(selector) = selector else {
             return Err(ProbeCreationError::NotFound);
         };
-        let devices = nusb::list_devices()
-            .wait()
+        let devices = crate::probe::usb_util::list_usb_devices()
             .map_err(|e| ProbeCreationError::Usb(e.into()))?;
         let device = devices
             .filter(|device| selector.matches(device))

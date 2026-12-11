@@ -2,7 +2,6 @@ use crate::probe::list::{ProbeListItem, usb_probe_accessibility};
 use crate::probe::stlink::StLinkFactory;
 use crate::probe::usb_util::to_hex;
 use crate::probe::{DebugProbeInfo, ProbeTransport, UsbProbeInfo};
-use nusb::MaybeFuture;
 
 use super::usb_interface::USB_PID_EP_MAP;
 use super::usb_interface::USB_VID;
@@ -14,7 +13,7 @@ pub(super) fn is_stlink_device(device: &nusb::DeviceInfo) -> bool {
 
 #[tracing::instrument(skip_all)]
 pub(super) fn list_stlink_devices() -> Vec<ProbeListItem> {
-    let devices = match nusb::list_devices().wait() {
+    let devices = match crate::probe::usb_util::list_usb_devices() {
         Ok(d) => d,
         Err(e) => {
             tracing::warn!("listing stlink devices failed: {e}");
