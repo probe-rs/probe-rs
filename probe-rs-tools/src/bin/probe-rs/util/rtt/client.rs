@@ -188,34 +188,14 @@ impl RttClient {
             return Ok(true);
         }
 
-        if !self.try_attaching {
-            return Ok(false);
-        }
-
         let Some(rtt_target) = self.attach_target.clone() else {
-            tracing::debug!("Failed to attach - no memory access selected yet");
+            if self.try_attaching {
+                tracing::debug!("Failed to attach - no memory access selected yet");
+            }
             return Ok(false);
         };
-        let location = if let Some(location) = self.last_control_block_address {
-            location
-        } else {
-            let location = match Rtt::find_control_block(core, &rtt_target, &self.scan_region) {
-                Ok(location) => location,
-                Err(Error::ControlBlockNotFound) => {
-                    tracing::debug!("Failed to attach - control block not found");
-                    self.missing_control_block.not_found();
-                    return Ok(false);
-                }
-                Err(Error::NoControlBlockLocation) => {
-                    tracing::debug!("Failed to attach - control block location not specified");
-                    self.try_attaching = false;
-                    return Ok(false);
-                }
-                Err(error) => return Err(error),
-            };
-
-            self.last_control_block_address = Some(location);
-            location
+        let Some(location) = self.find_control_block(core, &rtt_target)? else {
+            return Ok(false);
         };
 
         let rtt = match Rtt::attach_at(core, &rtt_target, location) {
@@ -251,6 +231,40 @@ impl RttClient {
 
         self.need_configure = true;
         Ok(self.target.is_some())
+    }
+
+    /// Returns the address of the control block, without reading the block, or `None` if it
+    /// has not been found.
+    fn find_control_block(
+        &mut self,
+        core: &mut impl MemoryInterface,
+        rtt_target: &RttTarget,
+    ) -> Result<Option<u64>, Error> {
+        if !self.try_attaching {
+            return Ok(None);
+        }
+
+        if let Some(location) = self.last_control_block_address {
+            return Ok(Some(location));
+        }
+
+        match Rtt::find_control_block(core, rtt_target, &self.scan_region) {
+            Ok(location) => {
+                self.last_control_block_address = Some(location);
+                Ok(Some(location))
+            }
+            Err(Error::ControlBlockNotFound) => {
+                tracing::debug!("Failed to attach - control block not found");
+                self.missing_control_block.not_found();
+                Ok(None)
+            }
+            Err(Error::NoControlBlockLocation) => {
+                tracing::debug!("Failed to attach - control block location not specified");
+                self.try_attaching = false;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub fn try_attach(&mut self, core: &mut impl MemoryInterface) -> Result<bool, Error> {
@@ -365,40 +379,54 @@ impl RttClient {
             return Ok(());
         }
 
-        self.try_attach_impl(core)?;
-
         tracing::debug!("Clearing RTT control block");
         if let Some(mut target) = self.target.take() {
-            target.clear_control_block(core)?;
+            target.clear_control_block(core)
         } else {
-            // While the entire block isn't valid in itself, some parts of it may be.
-            // Depending on the firmware, the control block may be initialized in such
-            // an order where probe-rs can attach to it before it is fully valid.
-            if let Some(location) = self.last_control_block_address.take() {
-                if let ScanRegion::Exact(scan_location) = self.scan_region {
-                    // If we know the exact location where a control block should be, we can clear
-                    // the whole block.
-                    if location == scan_location {
-                        if self.attach_target.as_ref().is_some_and(|t| t.is_64_bit) {
-                            const SIZE_64B: usize = 16 + 2 * 8;
-                            core.write_8(location, &[0; SIZE_64B])?;
-                        } else {
-                            const SIZE_32B: usize = 16 + 2 * 4;
-                            core.write_8(location, &[0; SIZE_32B])?;
-                        }
-                    }
+            self.clear_unattached_control_block(core)
+        }
+    }
+
+    /// Clears the control block without attaching to it. Attaching follows the channel name
+    /// pointers, which in a stale block can point at memory that is not readable before the
+    /// firmware runs, such as flash that the cache does not map yet. On some chips (ESP32-S31)
+    /// such a read never completes and wedges the system bus.
+    fn clear_unattached_control_block(
+        &mut self,
+        core: &mut impl MemoryInterface,
+    ) -> Result<(), Error> {
+        if let Some(rtt_target) = self.attach_target.clone() {
+            self.find_control_block(core, &rtt_target)?;
+        }
+
+        // There's nothing we can do if we don't know where the control block is.
+        let Some(location) = self.last_control_block_address.take() else {
+            return Ok(());
+        };
+
+        // While the entire block isn't valid in itself, some parts of it may be.
+        // Depending on the firmware, the control block may be initialized in such
+        // an order where probe-rs can attach to it before it is fully valid.
+        if let ScanRegion::Exact(scan_location) = self.scan_region {
+            // If we know the exact location where a control block should be, we can clear
+            // the whole block.
+            if location == scan_location {
+                if self.attach_target.as_ref().is_some_and(|t| t.is_64_bit) {
+                    const SIZE_64B: usize = 16 + 2 * 8;
+                    core.write_8(location, &[0; SIZE_64B])?;
                 } else {
-                    // If we have to scan for the location or we somehow found the magic string
-                    // somewhere else, we can only clear the magic string.
-                    let mut magic = [0; Rtt::RTT_ID.len()];
-                    core.read_8(location, &mut magic)?;
-                    if magic == Rtt::RTT_ID {
-                        core.write_8(location, &[0; 16])?;
-                    }
+                    const SIZE_32B: usize = 16 + 2 * 4;
+                    core.write_8(location, &[0; SIZE_32B])?;
                 }
             }
-
-            // There's nothing we can do if we don't know where the control block is.
+        } else {
+            // If we have to scan for the location or we somehow found the magic string
+            // somewhere else, we can only clear the magic string.
+            let mut magic = [0; Rtt::RTT_ID.len()];
+            core.read_8(location, &mut magic)?;
+            if magic == Rtt::RTT_ID {
+                core.write_8(location, &[0; 16])?;
+            }
         }
 
         Ok(())
@@ -453,7 +481,7 @@ impl RttClient {
 #[cfg(test)]
 mod test {
     use super::*;
-    use probe_rs::config::Registry;
+    use probe_rs::{config::Registry, test::MockMemory};
 
     const CONTROL_BLOCK: u64 = 0x2000_0000;
     const ELSEWHERE: u64 = 0x2000_1000;
@@ -517,6 +545,35 @@ mod test {
         client.configure_from_loader(&loader_writing(&target, CONTROL_BLOCK));
 
         assert!(!client.disallow_clearing_rtt_header);
+    }
+
+    #[test]
+    fn a_stale_control_block_is_cleared_without_reading_its_channel_names() {
+        // The name points into flash, which the mock does not have: reading it panics, like
+        // the read that never completes on a chip whose flash is not mapped yet.
+        const NAME_IN_FLASH: u32 = 0x1bd4;
+        const BUFFER: u32 = 0x2000_0100;
+
+        let target = target();
+        let mut memory = MockMemory::new();
+        let mut control_block = Rtt::RTT_ID.to_vec();
+        for word in [1, 0, NAME_IN_FLASH, BUFFER, 64, 0, 0, 0] {
+            control_block.extend_from_slice(&u32::to_le_bytes(word));
+        }
+        memory.add_range(CONTROL_BLOCK, control_block);
+
+        let mut client = client(&target);
+        client.attach_target = Some(RttTarget {
+            is_64_bit: false,
+            memory_regions: target.memory_map.clone(),
+        });
+
+        client.clear_control_block(&mut memory).unwrap();
+
+        // The ID and the channel counts.
+        let mut header = [0xff; 24];
+        memory.read_8(CONTROL_BLOCK, &mut header).unwrap();
+        assert_eq!(header, [0; 24]);
     }
 
     #[test]
