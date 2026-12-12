@@ -4,26 +4,44 @@ manufacturer:
   cc: 0x0
 chip_detection:
 # MCXAP64M96FS3RM 14.5.1.30-31 and MCXAP100M96FS6RM 14.5.1.31-32.
-- !NxpMcxa
-  register_address: 0x40091ff0
-  jtag_id: 0x0726602b
-  variants:
-    0x2132: MCXA132
-    0x2133: MCXA133
-    0x2142: MCXA142
-    0x2143: MCXA143
-    0x2152: MCXA152
-    0x2153: MCXA153
-- !NxpMcxa
-  register_address: 0x40091ff0
-  jtag_id: 0x0726702b
-  variants:
-    0x2144: MCXA144
-    0x2145: MCXA145
-    0x2146: MCXA146
-    0x2154: MCXA154
-    0x2155: MCXA155
-    0x2156: MCXA156
+- !IdRegister
+  rom_table_part: 0x0
+  registers:
+  - address: 0x40091ff0 # SYSCON JTAG_ID
+    fields:
+      revision_31_28: ~
+      part_number_27_12: 0x7266
+      manufacturer_11_1: 0x15
+      fixed_0_0: 1
+  - address: 0x40091ff4 # SYSCON DEVICE_TYPE
+    fields:
+      package_31_16: ~
+      device_type_num_15_0:
+        0x2132: MCXA132
+        0x2133: MCXA133
+        0x2142: MCXA142
+        0x2143: MCXA143
+        0x2152: MCXA152
+        0x2153: MCXA153
+- !IdRegister
+  rom_table_part: 0x0
+  registers:
+  - address: 0x40091ff0 # SYSCON JTAG_ID
+    fields:
+      revision_31_28: ~
+      part_number_27_12: 0x7267
+      manufacturer_11_1: 0x15
+      fixed_0_0: 1
+  - address: 0x40091ff4 # SYSCON DEVICE_TYPE
+    fields:
+      package_31_16: ~
+      device_type_num_15_0:
+        0x2144: MCXA144
+        0x2145: MCXA145
+        0x2146: MCXA146
+        0x2154: MCXA154
+        0x2155: MCXA155
+        0x2156: MCXA156
 # Package variants follow NXP device-family packs 26.09.00.
 variants:
 - name: MCXA132

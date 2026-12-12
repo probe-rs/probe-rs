@@ -3,29 +3,35 @@ manufacturer:
   id: 0x1f
   cc: 0x0
 chip_detection:
-- !AtsamDsu
-  processor: 1
-  family: 0
-  series: 1
-  variants:
-    0x31: ATSAMDA1E14A
-    0x30: ATSAMDA1E15A
-    0x2f: ATSAMDA1E16A
-    0x2e: ATSAMDA1G14A
-    0x2d: ATSAMDA1G15A
-    0x2c: ATSAMDA1G16A
-    0x2b: ATSAMDA1J14A
-    0x2a: ATSAMDA1J15A
-    0x29: ATSAMDA1J16A
-    0x6c: ATSAMDA1E14B
-    0x6b: ATSAMDA1E15B
-    0x6a: ATSAMDA1E16B
-    0x69: ATSAMDA1G14B
-    0x68: ATSAMDA1G15B
-    0x67: ATSAMDA1G16B
-    0x66: ATSAMDA1J14B
-    0x65: ATSAMDA1J15B
-    0x64: ATSAMDA1J16B
+- !IdRegister
+  rom_table_part: 0xcd0
+  registers:
+  - address: 0x41002118 # DSU DID
+    fields:
+      processor_31_28: 1
+      family_27_23: 0
+      series_21_16: 1
+      die_15_12: ~
+      revision_11_8: ~
+      devsel_7_0:
+        0x31: ATSAMDA1E14A
+        0x30: ATSAMDA1E15A
+        0x2f: ATSAMDA1E16A
+        0x2e: ATSAMDA1G14A
+        0x2d: ATSAMDA1G15A
+        0x2c: ATSAMDA1G16A
+        0x2b: ATSAMDA1J14A
+        0x2a: ATSAMDA1J15A
+        0x29: ATSAMDA1J16A
+        0x6c: ATSAMDA1E14B
+        0x6b: ATSAMDA1E15B
+        0x6a: ATSAMDA1E16B
+        0x69: ATSAMDA1G14B
+        0x68: ATSAMDA1G15B
+        0x67: ATSAMDA1G16B
+        0x66: ATSAMDA1J14B
+        0x65: ATSAMDA1J15B
+        0x64: ATSAMDA1J16B
 variants:
 - name: ATSAMDA1E14B
   cores:

@@ -2,6 +2,16 @@ name: HT32F523xx Series
 manufacturer:
   id: 0x76
   cc: 0x6
+chip_detection:
+- !IdRegister
+  registers:
+  - address: 0x40048000 # Device ID, from OpenOCD
+    fields:
+      id_31_0:
+        0x52341: HT32F52342
+        0x52342: HT32F52342
+        0x52351: HT32F52352
+        0x52352: HT32F52352
 variants:
 - name: HT32F52331
   cores:

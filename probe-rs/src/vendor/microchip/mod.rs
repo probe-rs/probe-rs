@@ -15,17 +15,12 @@ use crate::{
     config::{DebugSequence, Registry},
     vendor::{
         Vendor,
-        microchip::sequences::{
-            atsam::{AtSAM, DsuDid},
-            mec17xx::Mec172x,
-            pic32cm_pl10::Pic32cmPl10,
-        },
+        microchip::sequences::{atsam::AtSAM, mec17xx::Mec172x, pic32cm_pl10::Pic32cmPl10},
     },
 };
 
 pub mod sequences;
 
-const JEP_ATMEL: JEP106Code = JEP106Code::new(0x0, 0x1f);
 const JEP_MICROCHIP: JEP106Code = JEP106Code::new(0x0, 0x29);
 
 bitfield! {
@@ -81,8 +76,6 @@ fn detect_by_dsu_did(
 ) -> Result<Option<String>, Error> {
     let mut memory = interface.memory_interface(ap)?;
 
-    // These are tried before the fixed ATSAM DID address, which may hold a different register
-    // on these devices.
     let mut did_cache: Vec<(u32, Option<MicrochipDsuDid>)> = vec![];
     for family in registry.families() {
         for info in family
@@ -185,42 +178,16 @@ impl Vendor for Microchip {
         interface: &mut dyn ArmDebugInterface,
         chip_info: &ArmChipInfo,
     ) -> Result<Option<String>, Error> {
-        if ![JEP_ATMEL, JEP_MICROCHIP].contains(&chip_info.manufacturer) || chip_info.part != 0xCD0
-        {
-            return Ok(None);
-        }
-
         let ap = &chip_info.access_port;
-        if let Some(mut variant) = detect_by_dsu_did(registry, interface, ap)? {
+
+        if chip_info.manufacturer == JEP_MICROCHIP
+            && chip_info.part == 0xCD0
+            && let Some(mut variant) = detect_by_dsu_did(registry, interface, ap)?
+        {
             if is_pic32cm_pl10(&variant) {
                 variant = restore_pic32cm_pl10_access(registry, interface, ap, variant)?;
             }
             return Ok(Some(variant));
-        }
-
-        let mut memory = interface.memory_interface(ap)?;
-
-        // This device has an Atmel DSU - Read and parse the DSU DID register
-        let did = DsuDid(memory.read_word_32(DsuDid::ADDRESS)?);
-
-        for family in registry.families() {
-            for info in family
-                .chip_detection
-                .iter()
-                .filter_map(ChipDetectionMethod::as_atsam_dsu)
-            {
-                if info.processor != did.processor() as u8
-                    || info.family != did.family() as u8
-                    || info.series != did.series() as u8
-                {
-                    continue;
-                }
-                for (devsel, variant) in info.variants.iter() {
-                    if *devsel == did.devsel() as u8 {
-                        return Ok(Some(variant.clone()));
-                    }
-                }
-            }
         }
 
         Ok(None)

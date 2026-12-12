@@ -3,20 +3,26 @@ manufacturer:
   id: 0x1f
   cc: 0x0
 chip_detection:
-- !AtsamDsu
-  processor: 6
-  family: 0
-  series: 6
-  variants:
-    0x0: ATSAMD51P20A
-    0x1: ATSAMD51P19A
-    0x2: ATSAMD51N20A
-    0x3: ATSAMD51N19A
-    0x4: ATSAMD51J20A
-    0x5: ATSAMD51J19A
-    0x6: ATSAMD51J18A
-    0x7: ATSAMD51G19A
-    0x8: ATSAMD51G18A
+- !IdRegister
+  rom_table_part: 0xcd0
+  registers:
+  - address: 0x41002118 # DSU DID
+    fields:
+      processor_31_28: 6
+      family_27_23: 0
+      series_21_16: 6
+      die_15_12: ~
+      revision_11_8: ~
+      devsel_7_0:
+        0x0: ATSAMD51P20A
+        0x1: ATSAMD51P19A
+        0x2: ATSAMD51N20A
+        0x3: ATSAMD51N19A
+        0x4: ATSAMD51J20A
+        0x5: ATSAMD51J19A
+        0x6: ATSAMD51J18A
+        0x7: ATSAMD51G19A
+        0x8: ATSAMD51G18A
 variants:
 - name: ATSAMD51G18A
   cores:
