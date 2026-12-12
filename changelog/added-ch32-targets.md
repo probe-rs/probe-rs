@@ -1,0 +1,1 @@
+Added target support for CH32V006F4U6, CH32M103G8R6, and CH32F103C8U6.
