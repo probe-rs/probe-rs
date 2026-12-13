@@ -4,12 +4,15 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_with::rust::maps_duplicate_key_is_error;
 
-use crate::serialize::{hex_keys_indexmap, hex_u_int};
+use crate::serialize::{hex_keys_indexmap, hex_option, hex_u_int};
 
 /// Vendor-specific chip detection information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ChipDetectionMethod {
+    /// Chip detection by identification registers in memory.
+    IdRegister(IdRegisterDetection),
+
     /// Microchip ATSAM chip detection information.
     AtsamDsu(AtsamDsuDetection),
 
@@ -51,6 +54,15 @@ pub enum ChipDetectionMethod {
 }
 
 impl ChipDetectionMethod {
+    /// Returns the identification register detection information if available.
+    pub fn as_id_register(&self) -> Option<&IdRegisterDetection> {
+        if let Self::IdRegister(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
     /// Returns the ATSAM detection information if available.
     pub fn as_atsam_dsu(&self) -> Option<&AtsamDsuDetection> {
         if let Self::AtsamDsu(v) = self {
@@ -178,6 +190,144 @@ pub struct MicrochipDsuDidDetection {
     #[serde(serialize_with = "hex_keys_indexmap")]
     #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
     pub variants: IndexMap<u8, String>,
+}
+
+/// Chip detection by identification registers in memory.
+///
+/// The method is tried on the chips that its architecture describes. Each register of the
+/// fingerprint is read in the order listed and must hold its value, and then the selector is read
+/// and selects the target. A fingerprint register listed first can keep the next registers from
+/// being read, e.g. on chips where reading them would fault.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "UncheckedIdRegisterDetection")]
+pub struct IdRegisterDetection {
+    /// The chips that the method is tried on, and how their registers are read.
+    pub architecture: IdArchitecture,
+
+    /// The registers that must hold a value.
+    pub fingerprint: Vec<IdFingerprint>,
+
+    /// The register that selects the target.
+    pub selector: IdSelector,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UncheckedIdRegisterDetection {
+    architecture: IdArchitecture,
+    #[serde(default)]
+    fingerprint: Vec<IdFingerprint>,
+    selector: IdSelector,
+}
+
+impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
+    type Error = String;
+
+    fn try_from(unchecked: UncheckedIdRegisterDetection) -> Result<Self, Self::Error> {
+        let detection = IdRegisterDetection {
+            architecture: unchecked.architecture,
+            fingerprint: unchecked.fingerprint,
+            selector: unchecked.selector,
+        };
+
+        for register in &detection.fingerprint {
+            if register.value & !register.mask != 0 {
+                return Err(format!(
+                    "the fingerprint register at {:#x} has a value {:#x} with bits outside of its mask {:#x}",
+                    register.address, register.value, register.mask
+                ));
+            }
+        }
+
+        let selector = &detection.selector;
+        if selector.variants.is_empty() {
+            return Err(format!(
+                "the selector register at {:#x} has no variants",
+                selector.address
+            ));
+        }
+        for key in selector.variants.keys() {
+            if key & !selector.mask != 0 {
+                return Err(format!(
+                    "the selector register at {:#x} has a variant {key:#x} with bits outside of its mask {:#x}",
+                    selector.address, selector.mask
+                ));
+            }
+        }
+
+        Ok(detection)
+    }
+}
+
+/// The chips that an [`IdRegisterDetection`] is tried on, and how their registers are read.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum IdArchitecture {
+    /// ARM chips, identified by their ROM table.
+    Arm(ArmIdArchitecture),
+}
+
+/// The ARM chips that an [`IdRegisterDetection`] is tried on, and how their registers are read.
+///
+/// It is only tried on chips whose ROM table reports the manufacturer of the family.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArmIdArchitecture {
+    /// Part number that the ROM table must report. Any part number matches if not set.
+    #[serde(default, serialize_with = "hex_option")]
+    pub rom_table_part: Option<u16>,
+}
+
+/// A fingerprint register, which must hold a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdFingerprint {
+    /// Address of the register.
+    #[serde(serialize_with = "hex_u_int")]
+    pub address: u64,
+
+    /// The bits of the register that are compared with `value`. All bits if not set.
+    #[serde(default = "all_bits", serialize_with = "hex_u_int")]
+    pub mask: u32,
+
+    /// The value that the bits of the register in `mask` must hold.
+    #[serde(serialize_with = "hex_u_int")]
+    pub value: u32,
+}
+
+impl IdFingerprint {
+    /// Returns whether the register `value` holds the value that it must hold.
+    pub fn matches(&self, value: u32) -> bool {
+        value & self.mask == self.value
+    }
+}
+
+/// The register that selects the target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdSelector {
+    /// Address of the register.
+    #[serde(serialize_with = "hex_u_int")]
+    pub address: u64,
+
+    /// The bits of the register that select the target. All bits if not set.
+    #[serde(default = "all_bits", serialize_with = "hex_u_int")]
+    pub mask: u32,
+
+    /// The bits of the register in `mask` => Target name.
+    #[serde(serialize_with = "hex_keys_indexmap")]
+    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
+    pub variants: IndexMap<u32, String>,
+}
+
+impl IdSelector {
+    /// Returns the name of the target that the register `value` selects.
+    pub fn variant(&self, value: u32) -> Option<&str> {
+        self.variants.get(&(value & self.mask)).map(String::as_str)
+    }
+}
+
+fn all_bits() -> u32 {
+    u32::MAX
 }
 
 /// Espressif chip detection information.
@@ -404,4 +554,114 @@ pub struct TiCfgApDetection {
     #[serde(serialize_with = "hex_keys_indexmap")]
     #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
     pub variants: IndexMap<u32, String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id_register(yaml: &str) -> Result<IdRegisterDetection, yaml_serde::Error> {
+        yaml_serde::from_str(yaml)
+    }
+
+    const DID: &str = "
+        architecture: !Arm
+          rom_table_part: 0xcd0
+        fingerprint:
+        - address: 0x10000100
+          value: 0x52805
+        - address: 0x41002018
+          mask: 0xffbf0000
+          value: 0x61840000
+        selector:
+          address: 0x41002018
+          mask: 0xff
+          variants:
+            0x0: ChipA
+            0x1: ChipB";
+
+    #[test]
+    fn id_register_masks() {
+        let method: ChipDetectionMethod =
+            yaml_serde::from_str(&format!("!IdRegister\n{DID}")).unwrap();
+        let method = method.as_id_register().unwrap();
+        let IdArchitecture::Arm(arm) = &method.architecture;
+        assert_eq!(arm.rom_table_part, Some(0xcd0));
+
+        let [part, did] = &method.fingerprint[..] else {
+            panic!("expected two fingerprint registers: {method:?}");
+        };
+        assert!(part.matches(0x52805));
+        assert!(!part.matches(0x52806));
+
+        // Bit 22 and bits 15:0 are not compared.
+        assert!(did.matches(0x61c4_5501));
+        assert!(!did.matches(0x6185_0001));
+
+        let selector = &method.selector;
+        assert_eq!(selector.variant(0x61c4_5501), Some("ChipB"));
+        assert_eq!(selector.variant(0x6184_0002), None);
+    }
+
+    #[test]
+    fn id_register_round_trips() {
+        let method = id_register(DID).unwrap();
+        let yaml = yaml_serde::to_string(&method).unwrap();
+        let round_tripped = id_register(&yaml.replace('\'', "")).unwrap();
+        assert_eq!(round_tripped.fingerprint, method.fingerprint);
+        assert_eq!(round_tripped.selector, method.selector);
+    }
+
+    #[test]
+    fn id_register_rejects_invalid_methods() {
+        for (method, error) in [
+            ("{ architecture: !Arm {} }", "missing field `selector`"),
+            (
+                "{ selector: { address: 0x0, variants: { 0x1: A } } }",
+                "missing field `architecture`",
+            ),
+            (
+                "{ architecture: !Arm {}, fingerprint: [{ address: 0x0 }], selector: { address: 0x0, variants: { 0x1: A } } }",
+                "missing field `value`",
+            ),
+            (
+                "{ architecture: !Arm {}, selector: { address: 0x0, variants: {} } }",
+                "has no variants",
+            ),
+            (
+                "{ architecture: !Arm {}, selector: { address: 0x0, variants: { 0x1: A, 0x1: B } } }",
+                "duplicate",
+            ),
+            (
+                "{ architecture: !Arm {}, fingerprint: [{ address: 0x0, mask: 0xf0, value: 0x1 }], selector: { address: 0x0, variants: { 0x1: A } } }",
+                "bits outside of its mask",
+            ),
+            (
+                "{ architecture: !Arm {}, selector: { address: 0x0, mask: 0xf0, variants: { 0x1: A } } }",
+                "bits outside of its mask",
+            ),
+            (
+                "{ architecture: !Arm { part: 0x1 }, selector: { address: 0x0, variants: { 0x1: A } } }",
+                "unknown field `part`",
+            ),
+        ] {
+            let result = id_register(method);
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|e| e.to_string().contains(error)),
+                "{method}: {result:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "postcard")]
+    #[test]
+    fn id_register_postcard_round_trips() {
+        let method = id_register(DID).unwrap();
+        let bytes = postcard::to_stdvec(&method).unwrap();
+        let round_tripped: IdRegisterDetection = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(round_tripped.fingerprint, method.fingerprint);
+        assert_eq!(round_tripped.selector, method.selector);
+    }
 }

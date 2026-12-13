@@ -480,6 +480,7 @@ fn default_like(key: &str, field: &Value) -> Option<String> {
         // These fields have a default that is not the default of their type.
         Value::Number(number) if key == "rtt_poll_interval" => Some(number.to_string()),
         Value::String(string) if key == "scan_mode" => Some(string.clone()),
+        Value::String(string) if key == "mask" && string == "0xffffffff" => Some(string.clone()),
         _ => None,
     }
 }
@@ -664,6 +665,12 @@ chip_detection:
 - !TiIcepick
   icepick_id: 0x1234
   variants: []
+- !IdRegister
+  architecture: !Arm {}
+  selector:
+    address: 0x10000100
+    variants:
+      0x1: Test Chip
 - !NordicConfigId
   configid_address: 0x10000130
   hwid: {}
