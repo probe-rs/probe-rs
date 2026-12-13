@@ -6,6 +6,7 @@ use serde_with::rust::maps_duplicate_key_is_error;
 
 use jep106::JEP106Code;
 
+use crate::ApAddress;
 use crate::serialize::{hex_jep106_option, hex_keys_indexmap, hex_option, hex_u_int};
 
 /// Vendor-specific chip detection information.
@@ -136,7 +137,7 @@ pub struct MicrochipDsuDidDetection {
     pub variants: IndexMap<u8, String>,
 }
 
-/// Chip detection by identification registers in memory.
+/// Chip detection by identification registers in memory, read through an access port.
 ///
 /// The method is tried on the chips that its architecture describes. Each register of the
 /// fingerprint is read in the order listed and must hold its value, and then the selector is read
@@ -222,6 +223,11 @@ pub struct ArmIdArchitecture {
     /// Part number that the ROM table must report. Any part number matches if not set.
     #[serde(default, serialize_with = "hex_option")]
     pub rom_table_part: Option<u16>,
+
+    /// The access port to read the registers through. If not set, uses the access port whose ROM
+    /// table identified the chip.
+    #[serde(default)]
+    pub ap: Option<ApAddress>,
 }
 
 /// A fingerprint register, which must hold a value.
