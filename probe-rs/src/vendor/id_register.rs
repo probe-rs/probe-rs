@@ -10,8 +10,8 @@ use crate::{
     config::Registry,
 };
 
-/// Identifies the chip by the identification registers of the families whose manufacturer is the
-/// one in the ROM table. Returns the target name.
+/// Identifies the chip by its JEP106 code combined with identification registers. Returns the
+/// target name.
 pub(crate) fn identify(
     registry: &Registry,
     interface: &mut dyn ArmDebugInterface,
@@ -20,12 +20,17 @@ pub(crate) fn identify(
     let mut methods = registry
         .families()
         .iter()
-        .filter(|family| family.manufacturer == Some(chip_info.manufacturer))
-        .flat_map(|family| &family.chip_detection)
-        .filter_map(ChipDetectionMethod::as_id_register)
-        .filter(|method| {
-            let IdArchitecture::Arm(arm) = &method.architecture;
-            arm.rom_table_part.is_none_or(|part| part == chip_info.part)
+        .flat_map(|family| {
+            family
+                .chip_detection
+                .iter()
+                .filter_map(ChipDetectionMethod::as_id_register)
+                .filter(move |method| {
+                    let IdArchitecture::Arm(arm) = &method.architecture;
+                    arm.rom_table_manufacturer.or(family.manufacturer)
+                        == Some(chip_info.manufacturer)
+                        && arm.rom_table_part.is_none_or(|part| part == chip_info.part)
+                })
         })
         .peekable();
     methods.peek()?;

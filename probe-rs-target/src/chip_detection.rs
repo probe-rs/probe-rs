@@ -4,7 +4,9 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_with::rust::maps_duplicate_key_is_error;
 
-use crate::serialize::{hex_keys_indexmap, hex_option, hex_u_int};
+use jep106::JEP106Code;
+
+use crate::serialize::{hex_jep106_option, hex_keys_indexmap, hex_option, hex_u_int};
 
 /// Vendor-specific chip detection information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,11 +211,14 @@ pub enum IdArchitecture {
 }
 
 /// The ARM chips that an [`IdRegisterDetection`] is tried on, and how their registers are read.
-///
-/// It is only tried on chips whose ROM table reports the manufacturer of the family.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArmIdArchitecture {
+    /// Manufacturer that the ROM table must report. Checks for the family's manufacturer code if
+    /// not set.
+    #[serde(default, serialize_with = "hex_jep106_option")]
+    pub rom_table_manufacturer: Option<JEP106Code>,
+
     /// Part number that the ROM table must report. Any part number matches if not set.
     #[serde(default, serialize_with = "hex_option")]
     pub rom_table_part: Option<u16>,
