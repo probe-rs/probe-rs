@@ -92,6 +92,8 @@ const HSM_REGION: &str = "HSM";
 /// The configuration sectors of a device, from the named regions of its memory map.
 #[derive(Debug)]
 struct ConfigSectors {
+    /// The MAIN flash: the NVM regions without a name.
+    main: Vec<Range<u64>>,
     ccfg: Range<u64>,
     /// `None` on parts without an SCFG.
     scfg: Option<Range<u64>>,
@@ -112,7 +114,16 @@ impl ConfigSectors {
         let ccfg = region(CCFG_REGION).ok_or_else(|| {
             crate::Error::Other(format!("{}: no {CCFG_REGION} region", target.name))
         })?;
+        let main = target
+            .memory_map
+            .iter()
+            .filter_map(|region| match region {
+                MemoryRegion::Nvm(nvm) if nvm.name.is_none() => Some(nvm.range.clone()),
+                _ => None,
+            })
+            .collect();
         Ok(Self {
+            main,
             ccfg,
             scfg: region(SCFG_REGION),
             hsm: region(HSM_REGION),
@@ -365,6 +376,8 @@ impl ArmDebugSequence for CC23xxCC27xx {
             hsm_download: AtomicBool::new(false),
             xcfgs_pending: AtomicU8::new(0),
             retained: Mutex::new([u32::MAX; 4]),
+            pipeline: Mutex::new(None),
+            last_main_page: Mutex::new(None),
         }))
     }
 
@@ -487,6 +500,63 @@ pub struct CC23xxCC27xxFlashSequence {
     /// The VIMS WEPR values that the last erase left: the ROM write-protects the sectors that it
     /// kept until the next reset.
     retained: Mutex<[u32; 4]>,
+    /// The FLASH_PROG_MAIN_PIPELINED command that the next MAIN sector can continue.
+    pipeline: Mutex<Option<Pipeline>>,
+    /// The address of the last MAIN page of the download, if any. The flasher programs
+    /// the pages in address order, so `program` closes the pipeline there.
+    last_main_page: Mutex<Option<u64>>,
+}
+
+/// An open FLASH_PROG_MAIN_PIPELINED command. The ROM programs a sector while it receives the
+/// next one.
+#[derive(Debug)]
+struct Pipeline {
+    /// The address of the sector that continues the command.
+    next_address: u64,
+    /// The number of sectors sent, modulo 256 like the sequence number of a response.
+    sent: u8,
+    /// The number of sectors programmed, modulo 256.
+    programmed: u8,
+}
+
+impl Pipeline {
+    /// Reads responses until `pending` or fewer sectors wait for programming.
+    fn wait(&mut self, interface: &mut dyn DapAccess, pending: u8) -> Result<(), ArmError> {
+        while self.sent.wrapping_sub(self.programmed) > pending {
+            let response = match saci::read_response(interface, Duration::from_secs(5)) {
+                Err(ArmError::Timeout) => {
+                    return Err(ArmError::Other(format!(
+                        "SACI FLASH_PROG_MAIN_PIPELINED: no response for the sector at 0x{:08X}",
+                        self.address(self.programmed)
+                    )));
+                }
+                response => response?,
+            };
+            // The sequence number of a response is the index of its sector in the command, modulo
+            // 256. A response can overwrite one that was not read.
+            let index = ((response >> 8) & 0xFF) as u8;
+            let in_flight = self.sent.wrapping_sub(self.programmed);
+            if response & 0xFF != saci::cmd::FLASH_PROG_MAIN_PIPELINED
+                || index.wrapping_sub(self.programmed) >= in_flight
+            {
+                return Err(ArmError::Other(format!(
+                    "SACI FLASH_PROG_MAIN_PIPELINED: unexpected response 0x{response:08X}"
+                )));
+            }
+            saci::check_result(
+                response,
+                &format!("FLASH_PROG_MAIN_PIPELINED at 0x{:08X}", self.address(index)),
+            )?;
+            self.programmed = index.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    /// The address of the sector with `index`, modulo 256, of the last 256 sectors sent.
+    fn address(&self, index: u8) -> u64 {
+        let back = u64::from(self.sent.wrapping_sub(index));
+        self.next_address.wrapping_sub(back * MAIN_SECTOR_SIZE)
+    }
 }
 
 const PENDING_CCFG: u8 = 1 << 0;
@@ -559,6 +629,25 @@ impl DebugEraseSequence for MainAppEraseSequence {
             result => Err(ArmError::Other(format!("SACI erase failed: {result:?}"))),
         }
     }
+}
+
+/// The start address of the highest MAIN page that `data` writes, if any.
+///
+/// `data` holds the download as (address, bytes) blocks, and `main` the MAIN flash ranges.
+/// Bytes outside MAIN, such as CCFG or RAM, do not count. A page is one MAIN sector.
+fn last_main_page_of<'a>(
+    data: impl Iterator<Item = (u64, &'a [u8])>,
+    main: &[Range<u64>],
+) -> Option<u64> {
+    data.flat_map(|(address, bytes)| {
+        let end = address + bytes.len() as u64;
+        main.iter().filter_map(move |main_range| {
+            let last_byte = end.min(main_range.end).checked_sub(1)?;
+            (address.max(main_range.start) <= last_byte)
+                .then(|| last_byte / MAIN_SECTOR_SIZE * MAIN_SECTOR_SIZE)
+        })
+    })
+    .max()
 }
 
 /// Whether the data `blocks`, as (address, data) pairs, cover all of `range`.
@@ -672,6 +761,12 @@ impl CC23xxCC27xxFlashSequence {
             .map(|sector| format!("MAIN sector {sector} at {:#x}", sector * MAIN_SECTOR_SIZE)))
     }
 
+    /// The address of the last MAIN page that the download writes. The flasher programs every
+    /// page that holds data, a page is a sector, and it goes in address order.
+    fn last_main_page(loader: &FlashLoader, sectors: &ConfigSectors) -> Option<u64> {
+        last_main_page_of(loader.data(), &sectors.main)
+    }
+
     /// Whether the download writes into `range`.
     fn writes(loader: &FlashLoader, range: &Range<u64>) -> bool {
         loader
@@ -694,26 +789,69 @@ impl CC23xxCC27xxFlashSequence {
         Ok(())
     }
 
+    /// Sends a MAIN sector in a FLASH_PROG_MAIN_PIPELINED command. A sector that follows the last
+    /// one sent continues the open command.
+    ///
+    /// This does not wait for the ROM to program the sector. [`Self::finish_pipeline`] waits.
     fn program_main(
         &self,
         interface: &mut dyn DapAccess,
         address: u64,
         data: &[u8],
     ) -> Result<(), ArmError> {
-        let byte_count = data.len() as u32;
-        let header = saci::make_header(saci::cmd::FLASH_PROG_MAIN_SECTOR, byte_count);
-        let addr_word = address as u32;
-
-        let mut words = vec![header, saci::cmd::FLASH_KEY, addr_word];
-        words.extend(saci::pack_words(data, 0xFF));
-
-        saci::send_words(interface, &words, Duration::from_millis(200))?;
-        let response = saci::read_response(interface, Duration::from_secs(5))?;
-        saci::check_result(
-            response,
-            &format!("FLASH_PROG_MAIN_SECTOR at 0x{address:08X}"),
-        )?;
+        let mut open = self.pipeline.lock().unwrap();
+        let words = saci::pack_words(data, 0xFF);
+        let timeout = Duration::from_millis(200);
+        let mut pipeline = match open.take() {
+            Some(mut pipeline) if pipeline.next_address == address => {
+                // The ROM buffers two sectors.
+                pipeline.wait(interface, 1)?;
+                if let Err(error) = saci::send_more_words(interface, &words, timeout) {
+                    // A failed sector ends the command. Report its result rather than the timeout.
+                    pipeline.wait(interface, 0)?;
+                    return Err(error);
+                }
+                pipeline
+            }
+            previous => {
+                if let Some(mut previous) = previous {
+                    previous.wait(interface, 0)?;
+                }
+                // The sequence number of the first response is 0.
+                let header = saci::make_header(saci::cmd::FLASH_PROG_MAIN_PIPELINED, 0);
+                let command =
+                    [&[header, saci::cmd::FLASH_KEY, address as u32], &words[..]].concat();
+                if let Err(error) = saci::send_words(interface, &command, timeout) {
+                    // The ROM checks the address before it takes the data. Report its result
+                    // rather than the timeout.
+                    if let Ok(response) = saci::read_response(interface, Duration::from_millis(100))
+                    {
+                        saci::check_result(
+                            response,
+                            &format!("FLASH_PROG_MAIN_PIPELINED at 0x{address:08X}"),
+                        )?;
+                    }
+                    return Err(error);
+                }
+                Pipeline {
+                    next_address: address,
+                    sent: 0,
+                    programmed: 0,
+                }
+            }
+        };
+        pipeline.next_address += MAIN_SECTOR_SIZE;
+        pipeline.sent = pipeline.sent.wrapping_add(1);
+        *open = Some(pipeline);
         Ok(())
+    }
+
+    /// Waits until the open FLASH_PROG_MAIN_PIPELINED command, if any, has programmed its sectors.
+    fn finish_pipeline(&self, interface: &mut dyn DapAccess) -> Result<(), ArmError> {
+        match self.pipeline.lock().unwrap().take() {
+            Some(mut pipeline) => pipeline.wait(interface, 0),
+            None => Ok(()),
+        }
     }
 
     /// Program the CCFG sector using FLASH_PROG_CCFG_SECTOR
@@ -973,6 +1111,7 @@ impl DebugFlashSequence for CC23xxCC27xxFlashSequence {
         self.hsm_provisioned.store(false, Ordering::SeqCst);
 
         let sectors = ConfigSectors::try_from_target(session.target())?;
+        *self.last_main_page.lock().unwrap() = Self::last_main_page(loader, &sectors);
         // A partly written configuration sector is invalid, and the ROM then stays in SACI.
         for (name, range) in sectors.by_name() {
             if Self::writes(loader, range) && !Self::holds(loader, range) {
@@ -1084,16 +1223,19 @@ impl DebugFlashSequence for CC23xxCC27xxFlashSequence {
 
         match sectors.flash_region_at(address) {
             FlashRegion::Hsm => {
+                self.finish_pipeline(interface)?;
                 saci::provision_hsm(interface, hsm_image(data)?)?;
                 self.hsm_provisioned.store(true, Ordering::SeqCst);
             }
             FlashRegion::Scfg => {
+                self.finish_pipeline(interface)?;
                 let scfg = sectors.scfg.unwrap_or_default();
                 self.program_scfg(interface, data, (scfg.end - scfg.start) as usize)?;
                 self.xcfgs_pending
                     .fetch_and(!PENDING_SCFG, Ordering::SeqCst);
             }
             FlashRegion::Ccfg => {
+                self.finish_pipeline(interface)?;
                 let ccfg = sectors.ccfg;
                 self.program_ccfg(interface, data, (ccfg.end - ccfg.start) as usize)?;
                 self.xcfgs_pending
@@ -1102,18 +1244,26 @@ impl DebugFlashSequence for CC23xxCC27xxFlashSequence {
             FlashRegion::Main if data.iter().all(|&byte| byte == 0xFF) => {
                 // A SACI download starts with an erase, which leaves the page blank.
                 tracing::debug!("CC23xx/CC27xx: page at {address:#010x} is blank, not programmed");
+                if *self.last_main_page.lock().unwrap() == Some(address) {
+                    self.finish_pipeline(interface)?;
+                }
             }
             FlashRegion::Main => {
-                // A page is never larger than a sector.
+                // A page is one sector.
                 let sector = address / MAIN_SECTOR_SIZE;
                 if main_sector_protected(&self.retained.lock().unwrap(), sector) {
+                    // Otherwise the next SACI command reads a response of this command.
+                    self.finish_pipeline(interface)?;
                     return Err(ArmError::Other(format!(
                         "the download writes MAIN sector {sector} at {address:#x}, which CCFG \
                          chipEraseRetain keeps and the ROM write-protects after the erase"
                     ))
                     .into());
                 }
-                self.program_main(interface, address, data)?
+                self.program_main(interface, address, data)?;
+                if *self.last_main_page.lock().unwrap() == Some(address) {
+                    self.finish_pipeline(interface)?;
+                }
             }
         }
         Ok(())
@@ -1164,6 +1314,7 @@ impl DebugFlashSequence for CC23xxCC27xxFlashSequence {
 mod tests {
     use super::*;
     use crate::config::Registry;
+    use probe_rs_target::MemoryRange;
 
     #[test]
     fn every_target_has_a_ccfg_region() {
@@ -1179,6 +1330,81 @@ mod tests {
                 panic!("{error}");
             }
         }
+    }
+
+    #[test]
+    fn main_pages_are_sectors() {
+        // `program` predicts the flasher's pages from the loader data and MAIN_SECTOR_SIZE.
+        let registry = Registry::from_builtin_families();
+        let family = registry
+            .families()
+            .iter()
+            .find(|family| family.name == "CC23XX CC27XX Series")
+            .unwrap();
+        for chip in family.variants() {
+            let target = registry.get_target_by_name(&chip.name).unwrap();
+            let sectors = ConfigSectors::try_from_target(&target).unwrap();
+            assert!(!sectors.main.is_empty(), "{}: no MAIN region", chip.name);
+            for main in &sectors.main {
+                let algorithm = target
+                    .flash_algorithms
+                    .iter()
+                    .find(|algorithm| {
+                        algorithm
+                            .flash_properties
+                            .address_range
+                            .contains_range(main)
+                    })
+                    .unwrap_or_else(|| panic!("{}: no algorithm for {main:#x?}", chip.name));
+                let props = &algorithm.flash_properties;
+                let mut address = main.start;
+                while address < main.end {
+                    let page = props.page_info(address).unwrap();
+                    let sector = props.sector_info(address).unwrap();
+                    assert_eq!(page.base_address, address, "{}", chip.name);
+                    assert_eq!(page.size as u64, MAIN_SECTOR_SIZE, "{}", chip.name);
+                    assert_eq!(sector.base_address, address, "{}", chip.name);
+                    assert_eq!(sector.size, MAIN_SECTOR_SIZE, "{}", chip.name);
+                    address += MAIN_SECTOR_SIZE;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn last_page_of_the_download() {
+        let main = std::slice::from_ref(&(0x0..0x8_0000));
+        let data = [0u8; 0x1000];
+        let last = |blocks: &[(u64, &[u8])]| last_main_page_of(blocks.iter().copied(), main);
+
+        assert_eq!(last(&[]), None);
+        // Partial last page, and blocks out of order.
+        assert_eq!(
+            last(&[(0x1800, &data[..0x10]), (0x0, &data[..])]),
+            Some(0x1800)
+        );
+        // A gap.
+        assert_eq!(
+            last(&[(0x0, &data[..0x800]), (0x4000, &data[..1])]),
+            Some(0x4000)
+        );
+        // A blank page still counts: the flasher gives it to `program`.
+        assert_eq!(last(&[(0x0, &[0xFF; 0x1000][..])]), Some(0x800));
+        // Data outside MAIN (CCFG, RAM) does not count.
+        assert_eq!(
+            last(&[
+                (0x0, &data[..0x800]),
+                (0x4e02_0000, &data[..0x800]),
+                (0x2000_0000, &data[..])
+            ]),
+            Some(0x0)
+        );
+        // A block that ends at the end of MAIN, and an empty block.
+        assert_eq!(
+            last(&[(0x7_f800, &data[..0x800]), (0x7_0000, &[][..])]),
+            Some(0x7_f800)
+        );
+        assert_eq!(last(&[(0x7_f800, &data[..])]), Some(0x7_f800));
     }
 
     #[test]

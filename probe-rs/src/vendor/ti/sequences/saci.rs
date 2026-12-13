@@ -351,7 +351,7 @@ pub fn send_words(
 ///
 /// Writes the first word, polls TXD_FULL clear, then writes the other words in one block, without
 /// a poll between them. The caller must have seen TXD_FULL clear: only the host sets it.
-fn send_more_words(
+pub fn send_more_words(
     interface: &mut dyn DapAccess,
     words: &[u32],
     timeout: Duration,
