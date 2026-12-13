@@ -137,7 +137,7 @@ pub struct MicrochipDsuDidDetection {
     pub variants: IndexMap<u8, String>,
 }
 
-/// Chip detection by identification registers in memory, read through an access port.
+/// Chip detection by identification registers in memory, in an access port or in the debug port.
 ///
 /// The method is tried on the chips that its architecture describes. Each register of the
 /// fingerprint is read in the order listed and must hold its value, and then the selector is read
@@ -176,6 +176,7 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
         };
 
         for register in &detection.fingerprint {
+            check_location(register.space, register.address)?;
             if register.value & !register.mask != 0 {
                 return Err(format!(
                     "the fingerprint register at {:#x} has a value {:#x} with bits outside of its mask {:#x}",
@@ -185,6 +186,7 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
         }
 
         let selector = &detection.selector;
+        check_location(selector.space, selector.address)?;
         if selector.variants.is_empty() {
             return Err(format!(
                 "the selector register at {:#x} has no variants",
@@ -202,6 +204,15 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
 
         Ok(detection)
     }
+}
+
+fn check_location(space: RegisterSpace, address: u64) -> Result<(), String> {
+    if space == RegisterSpace::Dp && address > 0xff {
+        return Err(format!(
+            "the DP register address {address:#x} must be at most 0xff"
+        ));
+    }
+    Ok(())
 }
 
 /// The chips that an [`IdRegisterDetection`] is tried on, and how their registers are read.
@@ -234,7 +245,11 @@ pub struct ArmIdArchitecture {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdFingerprint {
-    /// Address of the register.
+    /// Where the register is, in memory if not set.
+    #[serde(default)]
+    pub space: RegisterSpace,
+
+    /// Address of the register, in its space.
     #[serde(serialize_with = "hex_u_int")]
     pub address: u64,
 
@@ -258,7 +273,11 @@ impl IdFingerprint {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdSelector {
-    /// Address of the register.
+    /// Where the register is, in memory if not set.
+    #[serde(default)]
+    pub space: RegisterSpace,
+
+    /// Address of the register, in its space.
     #[serde(serialize_with = "hex_u_int")]
     pub address: u64,
 
@@ -281,6 +300,23 @@ impl IdSelector {
 
 fn all_bits() -> u32 {
     u32::MAX
+}
+
+/// Where an identification register is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RegisterSpace {
+    /// In memory, read through the access port of the method.
+    #[default]
+    Memory,
+
+    /// A register of the access port of the method. Its address is the register address in the
+    /// access port.
+    Ap,
+
+    /// A register of the debug port, read whatever its version is. Its address is
+    /// `bank << 4 | address`, e.g. `0x24` for TARGETID.
+    Dp,
 }
 
 /// Espressif chip detection information.
@@ -538,6 +574,10 @@ mod tests {
             (
                 "{ architecture: !Arm {}, selector: { address: 0x0, mask: 0xf0, variants: { 0x1: A } } }",
                 "bits outside of its mask",
+            ),
+            (
+                "{ architecture: !Arm {}, selector: { space: dp, address: 0x100, variants: { 0x1: A } } }",
+                "at most 0xff",
             ),
             (
                 "{ architecture: !Arm { part: 0x1 }, selector: { address: 0x0, variants: { 0x1: A } } }",
