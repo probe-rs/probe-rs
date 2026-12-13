@@ -671,9 +671,10 @@ chip_detection:
     address: 0x10000100
     variants:
       0x1: Test Chip
-- !NordicConfigId
-  configid_address: 0x10000130
-  hwid: {}
+- !MicrochipDsuDid
+  did_address: 0x41002018
+  pnmid: 0x0
+  variants: {}
 variants:
 - name: Test Chip
   cores:
