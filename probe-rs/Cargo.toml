@@ -53,7 +53,7 @@ bitvec = "1"
 hidapi = { version = "2.6.4", default-features = false, features = [
     "windows-native",
 ], optional = true }
-itertools = "0.15"
+itertools = "0.16"
 jep106 = "0.3"
 object = { version = "0.41", default-features = false, features = [
     "elf",

@@ -35,7 +35,7 @@ tracing = "0.1"
 typed-path = "0.13"
 espflash = { version = "4.7", default-features = false }
 
-itertools = "0.15"
+itertools = "0.16"
 indexmap = "2.14"
 
 # CLI-only
