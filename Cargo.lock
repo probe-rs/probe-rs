@@ -1333,8 +1333,7 @@ checksum = "44d5a63d730b8c56e6b32773e35fcc4988d7d2e5c64d521652317d3ebddf2b52"
 [[package]]
 name = "espflash"
 version = "4.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "470053a0b1671c0d2c47b69000daceb8d79cedf0ad0b13990bf137ef8ddbe5cb"
+source = "git+https://github.com/esp-rs/espflash?rev=82685d9#82685d926801898a1fe3c668ad48af4e741381dc"
 dependencies = [
  "base64 0.23.1",
  "bitflags 2.13.0",
