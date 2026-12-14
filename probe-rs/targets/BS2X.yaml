@@ -1,0 +1,52 @@
+name: BS2X
+variants:
+- name: BS21E
+  cores:
+  - name: acore
+    type: riscv
+    core_access_options: !Riscv
+      hart_id: 0
+      mem_ap: !v1 1
+  memory_map:
+  # ITCM range shared by the SDK's standard and smaller car-key layouts.
+  - !Ram
+    name: ITCM
+    range:
+      start: 0x42000
+      end: 0x52000
+    cores:
+    - acore
+  - !Ram
+    name: DTCM
+    range:
+      start: 0x20000000
+      end: 0x20010000
+    cores:
+    - acore
+  - !Nvm
+    name: Flash
+    range:
+      start: 0x90100000
+      end: 0x90200000
+    cores:
+    - acore
+
+  flash_algorithms: [bs21e-sfc]
+flash_algorithms:
+- name: bs21e-sfc
+  description: BS21E SFC standard SPI NOR
+  default: true
+  load_address: 0x42020
+  data_load_address: 0x20000000
+  instructions: QREGxmFlEwUVarcFAJB9FRHJA6YFMAWKffqXAAAA54AgPRGgBUWyQEEBgoABEQbOIswmykrITsa3CfBvqpmT1UkBBUTl7VIFUYFt6bcEAJAVRSOkpDATBTAYI6CkMGFlEwUVagVEfRVxyYOlBDCFif35A6UEQJN1xQfJxRN1xQ+TBVADI6S0MJMFMBgjoLQw4WWThRVq/RXVwQOmBDAFin36g6UEQOIFwYEz6aUAE3UJ+JcAAADngGA9SeEFRJcAAADngKA3BekjpjQxEwUAAiOkpDAtRSOgpDBhZRMFFWp9FRHJg6UEMIWJ/fmXAAAA54AAMCqESoWXAAAA54AAOUmMLaiXAAAA54BAMwXpI6Y0MRMFAAIjpKQwLUUjoKQwYWUTBRVqfRURyYOlBDCFif35lwAAAOeAoCsqhCKF8kBiRNJEQkmySQVhgoA5cQbeItwm2krYTtZS1FbSWtBezmLMZspqyG7GNwrwbyqak1ZKAZHqroqByRN19Q+TBQAQiY1j8lUDBUXyUGJU0lRCWbJZIlqSWgJb8ktiTNJMQk2yTSFhgoCyiTcJAJAVRSMkqTATBTAYIyCpMGFlEwUVan0VcdGDJQkwhYn9+QMlCUCTdcUHY4sFEhN1xQ+TBVADIyS5MJMFMBgjILkw4WWThRVq/RXJ2QMmCTAFin36gyUJQOIFwYEz5KUAE3UE+JcAAADngKAnqoUFRb31IsIhdRMLBZY3BQBAfRUqxMFLNwwAkH1dYWUTBfVpKsCFTZcAAADngKAfVekTBQAE1oxj5KoAkwwABIFFZoXOhhFGqohjY8UAkUiBRAFHM4gWAUaGA8QGAIUGsxeUAF2PfRahBGX6Y4F1FzMFFUETliUAhQViliMg5kDChnHxE/X8D6JFs3W6ACMmuTCJRSMkuTCTBfX/MzW1AH0VbY0TdfUDJgUTBbUIIyCpMH1VswVlAWOGpQODJQkwhYkFBeX5gkVj7qUAlwAAAOeAoBAB6bOKmkHmmWaa45QK9IFNEkWXAAAA54DAGDPlrQBBtSF1EwwFljcNAEB9HUFLtwsAkP1cYWUTBfVpKsSXAAAA54AgEeMcBeQTBQAE1o1j5KoAkw0ABIFFboXOhhFGqohjY8UAkUiBRAFHM4gWAUaGA8QGAIUGsxeUAF2PfRahBGX6Y4xlBzMFFUETliUAhQVeliMg5kDChnHxE/X9D7N1qgEjJrkwiUUjJLkwkwX1/zM1tQB9FW2NE3X1AyYFEwW1CCMgqTB9VbMFhQHjiJXdgyUJMIWJBQXl+aJF4+Cl3JcAAADngCAC4xoF2rOKukHumW6a45QK9F2zlwAAAOeAIBCBRTcGAJA3pQcAkwYFEhVIkwgwGGFlkwIVajPF1QATNRUAY4LVAoUFIyQGMSMgFjEWh30XEcuDJwYwhYv9+wMnBkAFi3n7goAFRYKAtwUAkBlFI6SlMA1FI6ClMGFlEwYVagVFfRYVyoOmBTCFiv36FUYjpMUwEwYwGCOgxTBhZhMGFmp9FhHKg6YFMIWK/foDpQVACYkTNRUAgoC3BQCQEwYABSOkxTANRiOgxTBhZhMGFmp9Fh3Kg6YFMIWK/fojoKVABUUjpKUwEwUwKCOgpTBhZRMFFWp9FQnJA6YFMAWKffoXAwAAZwDD8QVFgoBBEQbGIsQACAGgQREGxiLEAAiXAAAA54Dg/gAA
+  pc_init: 0x0
+  pc_erase_sector: 0x2c
+  pc_program_page: 0x14c
+  data_section_offset: 0x4f8
+  flash_properties:
+    address_range: {start: 0x90100000, end: 0x90200000}
+    page_size: 256
+    erased_byte_value: 255
+    program_page_timeout: 2000
+    erase_sector_timeout: 5000
+    sectors: [{size: 4096, address: 0}]

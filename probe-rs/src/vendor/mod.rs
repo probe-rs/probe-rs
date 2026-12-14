@@ -30,6 +30,7 @@ pub mod amd;
 pub mod asrmicro;
 pub mod bouffalolab;
 pub mod gigadevice;
+pub mod hisilicon;
 pub mod holtek;
 pub mod infineon;
 pub mod maxim;
@@ -123,6 +124,7 @@ static VENDORS: LazyLock<RecursiveRwLock<Vec<&'static dyn Vendor>>> = LazyLock::
         &microchip::Microchip,
         &infineon::Infineon,
         &maxim::Maxim,
+        &hisilicon::HiSilicon,
         &holtek::Holtek,
         &silabs::SiliconLabs,
         &ti::TexasInstruments,
