@@ -1007,7 +1007,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d162beedaa69905488a8da94f5ac3edb4dd4788b732fadb7bd120b2625c1976"
 dependencies = [
  "data-encoding",
- "syn 1.0.109",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2253,9 +2253,9 @@ dependencies = [
 
 [[package]]
 name = "itertools"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
+checksum = "de7aab33a5f321dcd218eee5771b2b5fab21fcc09c39b40b7e2adb8fd882bfe8"
 dependencies = [
  "either",
 ]
@@ -3223,7 +3223,7 @@ dependencies = [
  "hidapi",
  "ihex",
  "insta",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "itm",
  "jep106",
  "md-5 0.11.0",
@@ -3258,7 +3258,7 @@ dependencies = [
  "bitfield",
  "gimli 0.34.0",
  "insta",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "object 0.41.0",
  "parse_int",
  "pretty_assertions",
@@ -3394,7 +3394,7 @@ dependencies = [
  "indexmap",
  "indicatif",
  "insta",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "itm",
  "jep106",
  "libtest-mimic",

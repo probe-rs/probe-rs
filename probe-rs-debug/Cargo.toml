@@ -17,7 +17,7 @@ exclude = ["tests/debug-unwind-tests"]
 addr2line = "0.27"
 bitfield = "0.21.0"
 gimli = "0.34.0"
-itertools = "0.15.0"
+itertools = "0.16.0"
 object = "0.41"
 parse_int = "0.9.0"
 probe-rs = { workspace = true }
