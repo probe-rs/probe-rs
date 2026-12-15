@@ -90,7 +90,8 @@ impl RunLoop {
     ///   If the predicate started a host call with `host`, the core stays halted until the reply.
     ///   The session is not locked meanwhile, so other requests can use it, and the run loop keeps
     ///   polling RTT and the other cores. A reply goes into the core only if it is still halted at
-    ///   the same call. A core that waits counts as running.
+    ///   the same call. A core that waits counts as running. The run loop polls it too, and drops
+    ///   the call if the core left it.
     /// * If the predicate returns `Err(e)` the run loop will return `Err(e)`.
     ///
     /// When the run loop ends with a call pending, the call fails and its core runs, if it is still
@@ -393,9 +394,7 @@ impl Cores {
     ) -> Result<ControlFlow<ReturnReason<R>>> {
         for core in &mut self.cores {
             let core_reply = take_reply(reply, core.id);
-            // A core that waits for the client is polled on the reply.
-            let due = !core.is_waiting() && core.is_due(Instant::now());
-            if core_reply.is_none() && !due {
+            if core_reply.is_none() && !core.is_due(Instant::now()) {
                 continue;
             }
             if let Poll::Return(reason) =
@@ -647,8 +646,9 @@ impl WatchedCore {
             Poll::Again(interval) => {
                 self.next_poll = interval.map(|interval| Instant::now() + interval);
             }
-            // The reply wakes the run loop.
-            Poll::Waiting => self.next_poll = None,
+            // The reply wakes the run loop. The poll finds a core that left the call, for example
+            // after a reset.
+            Poll::Waiting => self.next_poll = Some(Instant::now() + CORE_POLL_INTERVAL),
             Poll::Return(_) => {}
         }
         Ok(poll)
@@ -690,8 +690,11 @@ impl WatchedCore {
         }
 
         let status = core.status()?;
-        if let (WatchState::Waiting(halt), Some(reply)) = (self.state, reply) {
+        if let WatchState::Waiting(halt) = self.state {
             if halt.is_current(status, &mut core)? {
+                let Some(reply) = reply else {
+                    return Ok(Poll::Waiting);
+                };
                 handler.host.on_reply(reply, &mut core)?;
                 return self.run_or_wait(halt.reason, &mut core, handler.host);
             }
