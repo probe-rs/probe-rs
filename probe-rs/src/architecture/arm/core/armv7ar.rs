@@ -590,6 +590,9 @@ impl<'probe> Armv7ar<'probe> {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
+        // The core can leave the halt without the debugger, for example through a reset.
+        self.state.semihosting_command = None;
+        self.reset_register_cache();
         self.set_core_status(CoreStatus::Running);
 
         Ok(CoreStatus::Running)
@@ -2399,6 +2402,44 @@ mod test {
 
         // Should halt on second read
         assert_eq!(CoreStatus::Running, armv7ar.status().unwrap());
+    }
+
+    #[test]
+    fn armv7a_running_core_forgets_the_halt() {
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let mut state = CortexARState::new();
+
+        // Add expectations
+        add_status_expectations(&mut probe, true);
+        add_vector_catch_expectations(&mut probe);
+        add_enable_itr_expectations(&mut probe);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_fp_count_expectations(&mut probe);
+
+        let mut dbgdscr = Dbgdscr(0);
+        dbgdscr.set_halted(false);
+        probe.expected_read(
+            Dbgdscr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
+            dbgdscr.into(),
+        );
+
+        let mock_mem = Box::new(probe) as _;
+
+        let mut armv7ar = Armv7ar::new(
+            mock_mem,
+            &mut state,
+            TEST_BASE_ADDRESS,
+            DefaultArmSequence::create(),
+            CoreType::Armv7a,
+        )
+        .unwrap();
+
+        armv7ar.state.semihosting_command = Some(SemihostingCommand::ExitSuccess);
+        armv7ar.state.register_cache[14] = Some((0x1234_u32.into(), true));
+
+        assert_eq!(CoreStatus::Running, armv7ar.status().unwrap());
+        assert!(armv7ar.state.semihosting_command.is_none());
+        assert!(armv7ar.state.register_cache[14].is_none());
     }
 
     #[test]

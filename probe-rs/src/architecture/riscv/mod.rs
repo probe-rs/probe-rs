@@ -354,13 +354,16 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
             0x40705013, // srai x0, x0, 7 (NOP encoding the semihosting call number 7)
         ];
 
+        let pc: u64 = self.interface.read_csr(X::program_counter().id.0)?;
+
         // We only want to decode the semihosting command once, since answering
-        // it might change some of the registers.
-        if let Some(command) = self.state.semihosting_command {
+        // it might change some of the registers. At another PC, the hart is at
+        // another call, for example after a reset.
+        if let Some((cached_pc, command)) = self.state.semihosting_command
+            && cached_pc == pc
+        {
             return Ok(Some(command));
         }
-
-        let pc: u64 = self.interface.read_csr(X::program_counter().id.0)?;
 
         let command = if pc < 4 {
             None
@@ -392,7 +395,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
                 None
             }
         };
-        self.state.semihosting_command = command;
+        self.state.semihosting_command = command.map(|command| (pc, command));
         Ok(command)
     }
 
@@ -544,6 +547,11 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         // TODO: We should use hartsum to determine if any hart is halted
         //       quickly
         let status: Dmstatus = self.interface.read_dm_register()?;
+
+        if !status.allhalted() {
+            // The hart can leave the call without the debugger, for example through a reset.
+            self.state.semihosting_command = None;
+        }
 
         if status.allhalted() {
             // determine reason for halt
@@ -1006,8 +1014,8 @@ pub struct RiscvCoreState {
     /// resume.
     pc_written: bool,
 
-    /// The semihosting command that was decoded at the current program counter
-    semihosting_command: Option<SemihostingCommand>,
+    /// The semihosting command that was decoded last, and its program counter
+    semihosting_command: Option<(u64, SemihostingCommand)>,
 
     /// The instruction set from `misa`, or `None` if `misa` was not read yet.
     instruction_set: Option<InstructionSet>,

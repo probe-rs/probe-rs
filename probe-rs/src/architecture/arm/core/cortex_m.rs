@@ -366,9 +366,9 @@ pub(crate) fn set_vector_catch(
 ///
 /// Call this if you get some kind of breakpoint. Works on ARMv6-M, ARMv7-M and ARMv8-M.
 pub(crate) fn check_for_semihosting(
-    cached_command: Option<SemihostingCommand>,
+    cached_command: Option<(u32, SemihostingCommand)>,
     core: &mut dyn CoreInterface,
-) -> Result<Option<SemihostingCommand>, Error> {
+) -> Result<Option<(u32, SemihostingCommand)>, Error> {
     // The Arm Semihosting Specification, specifies that the instruction
     // "BKPT 0xAB" (encoded as 0xBEAB) triggers a semihosting call.
     // <https://github.com/ARM-software/abi-aa/blob/main/semihosting/semihosting.rst#the-semihosting-interface>
@@ -377,12 +377,13 @@ pub(crate) fn check_for_semihosting(
         0xAB, 0xBE,
     ];
 
-    // We only want to decode the semihosting command once, since answering it might change some of the registers
-    if let Some(command) = cached_command {
-        return Ok(Some(command));
-    }
-
     let pc: u32 = core.read_core_reg(core.program_counter().id)?.try_into()?;
+
+    // We only want to decode the semihosting command once, since answering it might change some of
+    // the registers. At another PC, the core is at another call, for example after a reset.
+    if cached_command.is_some_and(|(cached_pc, _)| cached_pc == pc) {
+        return Ok(cached_command);
+    }
 
     let mut actual_instruction = [0u8; 2];
     core.read_8(pc as u64, &mut actual_instruction)?;
@@ -395,7 +396,7 @@ pub(crate) fn check_for_semihosting(
     );
 
     let command = if TRAP_INSTRUCTION == actual_instruction {
-        Some(decode_semihosting_syscall(core)?)
+        Some((pc, decode_semihosting_syscall(core)?))
     } else {
         None
     };

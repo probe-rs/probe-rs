@@ -31,10 +31,9 @@ use probe_rs_rpc::probe::{
     AttachRequest, AttachResult, DebugProbeEntry, DebugProbeSelector, SelectProbeResult,
 };
 use probe_rs_rpc::rtt_client::ScanRegion;
-use probe_rs_rpc::semihosting_options::SemihostingOptions;
 use probe_rs_rpc::stack_trace::StackTrace;
 use probe_rs_rpc::stack_trace::StackTraceFrame;
-use probe_rs_rpc_client::{RpcClient, SessionInterface};
+use probe_rs_rpc_client::{HostFiles, RpcClient, SemihostingOptions, SessionInterface};
 use probe_rs_zephyr::log::Database as ZephyrLogDatabase;
 
 pub(crate) mod format;
@@ -304,7 +303,7 @@ pub struct TargetAttachFailed {
     pub connect_under_reset: bool,
 }
 
-pub(crate) fn parse_semihosting_options(arg: &[String]) -> anyhow::Result<SemihostingOptions> {
+pub(crate) fn parse_semihosting_options(arg: &[String]) -> anyhow::Result<Option<HostFiles>> {
     let mut options = SemihostingOptions::new();
     for component in arg {
         let parts: Vec<&str> = component.splitn(2, "=").collect();
@@ -330,9 +329,22 @@ pub(crate) fn parse_semihosting_options(arg: &[String]) -> anyhow::Result<Semiho
             _ => unreachable!("splitn produces at most 2 items."),
         }
     }
+    if options.mappings().is_empty() {
+        return Ok(None);
+    }
     // Report a bad mapping at the start, and not when the target uses it.
-    crate::rpc::utils::semihosting_mappings::Mappings::new(&options)?.check_roots()?;
-    Ok(options)
+    let host_files = HostFiles::new(&options)?;
+    host_files.check_roots()?;
+    Ok(Some(host_files))
+}
+
+/// Fails if the semihosting mappings are wrong. Call this before the target is attached and
+/// flashed.
+pub(crate) fn check_semihosting_options(
+    options: &crate::cmd::run::MonitoringOptions,
+) -> anyhow::Result<()> {
+    parse_semihosting_options(&options.semihosting_file)?;
+    Ok(())
 }
 
 #[derive(Default)]
