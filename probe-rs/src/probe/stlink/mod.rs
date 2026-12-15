@@ -1236,7 +1236,7 @@ pub enum StlinkError {
     /// USB endpoint not found.
     EndpointNotFound,
 
-    /// Command failed with status {0:?}.
+    /// Command failed with status {0}.
     CommandFailed(Status),
 
     /// The probe does not support JTAG.
