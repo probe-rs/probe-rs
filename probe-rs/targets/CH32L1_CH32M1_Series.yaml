@@ -1,4 +1,4 @@
-name: CH32L1 Series
+name: CH32L1 / CH32M1 Series
 chip_detection:
 - !WchLink
   mask: 0xffffff0f
@@ -9,6 +9,10 @@ chip_detection:
     0x103d0700: CH32L103F8U6
     0x103b0700: CH32L103G8R6
     0x10320700: CH32L103K8U6
+- !WchLink
+  mask: 0xffffff0f
+  variants:
+    0x10330700: CH32M103G8R6
 variants:
 - name: CH32L103C8T6
   cores:
@@ -326,6 +330,69 @@ variants:
   - ch32-l1-sys
   - ch32-l1-opt
 - name: CH32L103K8U6
+  cores:
+  - name: main
+    type: riscv
+    core_access_options: !Riscv
+      hart_id: 0
+  memory_map:
+  - !Nvm
+    name: USR_LEGACY
+    range:
+      start: 0x0
+      end: 0x10000
+    cores:
+    - main
+    is_alias: true
+  - !Nvm
+    name: USR
+    range:
+      start: 0x8000000
+      end: 0x8010000
+    cores:
+    - main
+  - !Nvm
+    name: SYS
+    range:
+      start: 0x1fff0000
+      end: 0x1fff0d00
+    cores:
+    - main
+    is_alias: true
+  - !Nvm
+    name: VND
+    range:
+      start: 0x1ffff700
+      end: 0x1ffff800
+    cores:
+    - main
+    is_alias: true
+    access:
+      write: false
+      execute: false
+  - !Nvm
+    name: OPT
+    range:
+      start: 0x1ffff800
+      end: 0x1ffff900
+    cores:
+    - main
+    is_alias: true
+    access:
+      execute: false
+  - !Ram
+    name: RAM
+    range:
+      start: 0x20000000
+      end: 0x20005000
+    cores:
+    - main
+  flash_algorithms:
+  - ch32-l1-usr
+  - ch32-l1-usr-legacy
+  - ch32-l1-sys
+  - ch32-l1-opt
+- name: CH32M103G8R6
   cores:
   - name: main
     type: riscv
