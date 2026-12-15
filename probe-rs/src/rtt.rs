@@ -71,7 +71,8 @@ pub fn find_rtt_control_block_in_file(file: &object::File) -> Option<u64> {
     for symbol in file.symbols() {
         // Get the symbol name
         if let Ok(name) = symbol.name()
-            && name == "_SEGGER_RTT"
+            // MicroZig exports its control block as `RttControlBlock`.
+            && matches!(name, "_SEGGER_RTT" | "RttControlBlock")
         {
             // Ensure it is a defined symbol (not undefined). Symbols with a section index are
             // defined in the binary.
