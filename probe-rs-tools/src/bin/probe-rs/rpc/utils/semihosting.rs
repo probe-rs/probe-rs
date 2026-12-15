@@ -3,7 +3,11 @@
 //! The server does all target access. It answers what it can itself, and sends the calls that need a
 //! host resource to the client. This module does not open files or sockets.
 
-use std::{collections::HashMap, num::NonZeroU32, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    num::NonZeroU32,
+    time::Duration,
+};
 
 use anyhow::bail;
 use probe_rs::{
@@ -15,10 +19,12 @@ use probe_rs::{
 };
 use probe_rs_rpc::{
     host_calls::{
-        FileKind, HostCall, HostReply, HostRequest, HostValue, MAX_CHUNK, MAX_OPEN_FILES, OpenMode,
+        FileKind, HostCall, HostError, HostReply, HostRequest, HostValue, MAX_CHUNK,
+        MAX_OPEN_FILES, OpenMode,
     },
     monitor::SemihostingEvent,
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::rpc::{HostReplies, functions::monitor::MonitorSender};
 
@@ -29,6 +35,11 @@ const EINTR: i32 = 4;
 const EMFILE: i32 = 24;
 const ENAMETOOLONG: i32 = 36;
 
+/// The limits of the posted writes that the client did not answer yet. They keep the client queue
+/// short, and limit the data that the target believes written.
+const MAX_POSTED_WRITES: usize = 16;
+const MAX_POSTED_BYTES: u32 = 512 * 1024;
+
 #[derive(Clone, Copy)]
 enum TargetHandle {
     Stdout,
@@ -37,7 +48,76 @@ enum TargetHandle {
     Host {
         handle: u32,
         kind: FileKind,
+        /// Writes do not wait for the client. The target sees the timing of a stream, and a write to
+        /// a file that is open for reading must fail at once, so neither posts.
+        posts: bool,
     },
+}
+
+/// The writes that the server sent without waiting. The target has already seen success, so a
+/// failure stays with the handle for the next call.
+#[derive(Default)]
+struct PostedWrites {
+    /// Call id to client handle and length.
+    calls: HashMap<u64, (u32, u32)>,
+    bytes: u32,
+    failed: HashMap<u32, HostError>,
+}
+
+impl PostedWrites {
+    fn has_credit(&self) -> bool {
+        self.calls.len() < MAX_POSTED_WRITES && self.bytes + MAX_CHUNK <= MAX_POSTED_BYTES
+    }
+
+    fn add(&mut self, id: u64, handle: u32, len: u32) {
+        self.calls.insert(id, (handle, len));
+        self.bytes += len;
+    }
+
+    /// Records a reply. Returns `false` if the reply is not for a posted write.
+    fn complete(&mut self, reply: &HostReply) -> bool {
+        let Some((handle, len)) = self.calls.remove(&reply.id) else {
+            return false;
+        };
+        self.bytes -= len;
+
+        let error = match &reply.result {
+            Ok(HostValue::Written(written)) if *written == len => return true,
+            Ok(_) => HostError::Other,
+            Err(error) => *error,
+        };
+        self.failed.entry(handle).or_insert(error);
+        true
+    }
+}
+
+/// The data that the client read ahead for one handle, and the file position of its start.
+#[derive(Default)]
+struct ReadBuffer {
+    data: VecDeque<u8>,
+    /// A `u64`, because sequential reads can go past 4 GiB.
+    position: u64,
+}
+
+impl ReadBuffer {
+    /// Takes up to `len` bytes.
+    fn take(&mut self, len: u32) -> Vec<u8> {
+        let len = self.data.len().min(len as usize);
+        self.position += len as u64;
+        self.data.drain(..len).collect()
+    }
+
+    /// Moves to `position` without a call to the client. Returns `false` if the data does not reach
+    /// it.
+    fn seek(&mut self, position: u32) -> bool {
+        match u64::from(position).checked_sub(self.position) {
+            Some(skip) if skip <= self.data.len() as u64 => {
+                self.take(skip as u32);
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 /// The handles that the target sees. A handle is its index plus one.
@@ -113,9 +193,24 @@ enum PendingCall {
         request: WriteRequest,
         handle: u32,
         kind: FileKind,
+        posts: bool,
         written: u32,
         sent: u32,
     },
+}
+
+impl PendingCall {
+    /// Returns the handle of the client.
+    fn handle(&self) -> Option<u32> {
+        match self {
+            Self::Open { .. } => None,
+            Self::Close { handle, .. }
+            | Self::Seek { handle, .. }
+            | Self::FileLength { handle, .. }
+            | Self::Read { handle, .. }
+            | Self::Write { handle, .. } => Some(*handle),
+        }
+    }
 }
 
 /// Handles the semihosting calls of one monitor or test call.
@@ -127,6 +222,10 @@ pub struct SemihostingHandler<'a> {
     errno: i32,
     /// The call of each core that waits for the client, with its id.
     pending: HashMap<usize, (u64, PendingCall)>,
+    posted: PostedWrites,
+    /// The data that the client read ahead, by client handle. Only a regular file that is open for
+    /// reading has one.
+    read_buffers: HashMap<u32, ReadBuffer>,
 }
 
 impl<'a> SemihostingHandler<'a> {
@@ -137,6 +236,8 @@ impl<'a> SemihostingHandler<'a> {
             handles: HandleTable::default(),
             errno: 0,
             pending: HashMap::new(),
+            posted: PostedWrites::default(),
+            read_buffers: HashMap::new(),
         }
     }
 
@@ -167,10 +268,8 @@ impl<'a> SemihostingHandler<'a> {
             SemihostingCommand::Open(request) => self.on_open(request, core)?,
             SemihostingCommand::Close(request) => self.on_close(request, core)?,
             SemihostingCommand::Write(request) => self.on_write(request, core)?,
-            SemihostingCommand::Read(request) => self.on_read(request)?,
-            SemihostingCommand::Seek(request) => self
-                .client_handle("seek in", request.file_handle())
-                .map(|(handle, _)| PendingCall::Seek { request, handle }),
+            SemihostingCommand::Read(request) => self.on_read(request, core)?,
+            SemihostingCommand::Seek(request) => self.on_seek(request, core)?,
             SemihostingCommand::FileLength(request) => self
                 .client_handle("read the file length of", request.file_handle())
                 .map(|(handle, _)| PendingCall::FileLength { request, handle }),
@@ -210,7 +309,7 @@ impl<'a> SemihostingHandler<'a> {
     /// Returns the client handle of a target handle. Logs why there is none, and sets the errno.
     fn client_handle(&mut self, action: &str, handle: u32) -> Option<(u32, FileKind)> {
         match self.handles.get(handle) {
-            Some(TargetHandle::Host { handle, kind }) => return Some((handle, kind)),
+            Some(TargetHandle::Host { handle, kind, .. }) => return Some((handle, kind)),
             Some(_) => {
                 tracing::warn!(
                     "Target wanted to {action} the console handle {handle}, \
@@ -320,12 +419,25 @@ impl<'a> SemihostingHandler<'a> {
         core: &mut Core<'_>,
     ) -> anyhow::Result<Option<PendingCall>> {
         let stream = match self.handles.get(request.file_handle()) {
-            Some(TargetHandle::Host { handle, kind }) => {
+            Some(TargetHandle::Host {
+                handle,
+                kind,
+                posts,
+            }) => {
+                if let Some(error) = self.posted.failed.remove(&handle) {
+                    self.errno = error.errno();
+                    return Ok(None);
+                }
+                let mut written = 0;
+                if posts && self.post_write(request, handle, &mut written, core)? {
+                    return Ok(None);
+                }
                 return Ok(Some(PendingCall::Write {
                     request,
                     handle,
                     kind,
-                    written: 0,
+                    posts,
+                    written,
                     sent: 0,
                 }));
             }
@@ -348,16 +460,75 @@ impl<'a> SemihostingHandler<'a> {
         Ok(None)
     }
 
-    fn on_read(&mut self, request: ReadRequest) -> anyhow::Result<Option<PendingCall>> {
-        Ok(self
-            .client_handle("read from", request.file_handle())
-            .map(|(handle, kind)| PendingCall::Read {
-                request,
-                handle,
-                kind,
-                filled: 0,
-                asked: 0,
-            }))
+    /// Sends the chunks of a write without waiting, as far as the credit goes. Returns whether the
+    /// write is complete. Otherwise the next chunk must wait for the client. It answers in order, so
+    /// its reply to that chunk gives all the credit back.
+    fn post_write(
+        &mut self,
+        request: WriteRequest,
+        handle: u32,
+        written: &mut u32,
+        core: &mut Core<'_>,
+    ) -> anyhow::Result<bool> {
+        while *written < request.bytes_to_write() {
+            if !self.posted.has_credit() {
+                return Ok(false);
+            }
+            let bytes = request.read_chunk(core, *written, MAX_CHUNK)?;
+            let len = bytes.len() as u32;
+            let id = self.send(HostRequest::Write { handle, bytes })?;
+            self.posted.add(id, handle, len);
+            *written += len;
+        }
+        request.finish(core, *written)?;
+        Ok(true)
+    }
+
+    fn on_read(
+        &mut self,
+        request: ReadRequest,
+        core: &mut Core<'_>,
+    ) -> anyhow::Result<Option<PendingCall>> {
+        let Some((handle, kind)) = self.client_handle("read from", request.file_handle()) else {
+            return Ok(None);
+        };
+
+        let mut filled = 0;
+        if let Some(buffer) = self.read_buffers.get_mut(&handle) {
+            let bytes = buffer.take(request.bytes_to_read());
+            request.write_chunk_to_target(core, 0, &bytes)?;
+            filled = bytes.len() as u32;
+            // This includes an empty read, which would grow the buffer.
+            if filled == request.bytes_to_read() {
+                request.finish(core, filled)?;
+                return Ok(None);
+            }
+        }
+
+        Ok(Some(PendingCall::Read {
+            request,
+            handle,
+            kind,
+            filled,
+            asked: 0,
+        }))
+    }
+
+    fn on_seek(
+        &mut self,
+        request: SeekRequest,
+        core: &mut Core<'_>,
+    ) -> anyhow::Result<Option<PendingCall>> {
+        let Some((handle, _)) = self.client_handle("seek in", request.file_handle()) else {
+            return Ok(None);
+        };
+        if let Some(buffer) = self.read_buffers.get_mut(&handle)
+            && buffer.seek(request.position())
+        {
+            request.success(core)?;
+            return Ok(None);
+        }
+        Ok(Some(PendingCall::Seek { request, handle }))
     }
 
     /// Returns whether the call of a core waits for the client.
@@ -386,7 +557,10 @@ impl<'a> SemihostingHandler<'a> {
                 asked,
                 ..
             } => {
-                *asked = (request.bytes_to_read() - *filled).min(MAX_CHUNK);
+                *asked = match self.read_buffers.contains_key(handle) {
+                    true => MAX_CHUNK,
+                    false => (request.bytes_to_read() - *filled).min(MAX_CHUNK),
+                };
                 HostRequest::Read {
                     handle: *handle,
                     len: *asked,
@@ -408,14 +582,20 @@ impl<'a> SemihostingHandler<'a> {
             }
         };
 
+        let id = self.send(request)?;
+        self.pending.insert(core.id(), (id, call));
+        Ok(())
+    }
+
+    /// Sends a request to the client. Returns the id of the call.
+    fn send(&self, request: HostRequest) -> anyhow::Result<u64> {
         let Some(replies) = &self.replies else {
             bail!("A call to the client waits, but the client has no file mappings");
         };
         let id = replies.next_id();
-        self.pending.insert(core.id(), (id, call));
         // A closed connection fires the cancellation token, which ends the run loop.
         _ = self.sender.send_host_call(HostCall { id, request });
-        Ok(())
+        Ok(id)
     }
 
     /// Writes the result of a reply to the target. A multi-chunk transfer sends its next chunk.
@@ -425,13 +605,24 @@ impl<'a> SemihostingHandler<'a> {
             bail!("A reply came for core {core_id}, which has no pending call");
         };
 
+        if let PendingCall::Close { target, handle, .. } = call {
+            self.handles.remove_host(target, handle);
+            self.read_buffers.remove(&handle);
+        }
+
+        // The client answers in order, so every earlier posted write of the handle is done. After a
+        // failed one the data has a hole, so the call reports no progress: the return value stays -1.
+        if let Some(handle) = call.handle()
+            && let Some(error) = self.posted.failed.remove(&handle)
+        {
+            self.errno = error.errno();
+            return Ok(());
+        }
+
         let value = match reply.result {
             Ok(value) => value,
             Err(error) => {
                 self.errno = error.errno();
-                if let PendingCall::Close { target, handle, .. } = call {
-                    self.handles.remove_host(target, handle);
-                }
                 return finish_with_progress(&call, core);
             }
         };
@@ -439,24 +630,30 @@ impl<'a> SemihostingHandler<'a> {
         // A stream returns what it has. Another read could block for a long time, so only a file
         // gets the next chunk.
         let more = match (&mut call, value) {
-            (PendingCall::Open { request, .. }, HostValue::Opened { handle, kind }) => {
-                let handle = self.handles.add(TargetHandle::Host { handle, kind });
+            (PendingCall::Open { request, mode, .. }, HostValue::Opened { handle, kind }) => {
+                let is_file = kind == FileKind::File;
+                if is_file && *mode == OpenMode::Read {
+                    self.read_buffers.insert(handle, ReadBuffer::default());
+                }
+                let handle = self.handles.add(TargetHandle::Host {
+                    handle,
+                    kind,
+                    posts: is_file && *mode != OpenMode::Read,
+                });
                 request.respond_with_handle(core, handle)?;
                 false
             }
-            (
-                PendingCall::Close {
-                    request,
-                    target,
-                    handle,
-                },
-                HostValue::Done,
-            ) => {
-                self.handles.remove_host(*target, *handle);
+            (PendingCall::Close { request, .. }, HostValue::Done) => {
                 request.success(core)?;
                 false
             }
-            (PendingCall::Seek { request, .. }, HostValue::Done) => {
+            (PendingCall::Seek { request, handle }, HostValue::Done) => {
+                if let Some(buffer) = self.read_buffers.get_mut(handle) {
+                    *buffer = ReadBuffer {
+                        data: VecDeque::new(),
+                        position: request.position().into(),
+                    };
+                }
                 request.success(core)?;
                 false
             }
@@ -471,19 +668,29 @@ impl<'a> SemihostingHandler<'a> {
             (
                 PendingCall::Read {
                     request,
+                    handle,
                     kind,
                     filled,
                     asked,
-                    ..
                 },
-                HostValue::Read(bytes),
+                HostValue::Read(mut bytes),
             ) => {
                 let read = bytes.len() as u32;
                 if read > *asked {
                     bail!("The client sent more data than the target asked for");
                 }
+                // The client read on from the end of the buffer, which can hold data that came after
+                // this call went out, for example a read-ahead for another core.
+                let left = request.bytes_to_read() - *filled;
+                match self.read_buffers.get_mut(handle) {
+                    Some(buffer) => {
+                        buffer.data.extend(&bytes);
+                        bytes = buffer.take(left);
+                    }
+                    None => bytes.truncate(left as usize),
+                }
                 request.write_chunk_to_target(core, *filled, &bytes)?;
-                *filled += read;
+                *filled += bytes.len() as u32;
                 let more =
                     read == *asked && *filled < request.bytes_to_read() && *kind == FileKind::File;
                 if !more {
@@ -516,10 +723,21 @@ impl<'a> SemihostingHandler<'a> {
             _ => bail!("The client sent a wrong reply"),
         };
 
-        if more {
-            self.send_call(call, core)?;
+        if !more {
+            return Ok(());
         }
-        Ok(())
+        if let PendingCall::Write {
+            request,
+            handle,
+            posts: true,
+            written,
+            ..
+        } = &mut call
+            && self.post_write(*request, *handle, written, core)?
+        {
+            return Ok(());
+        }
+        self.send_call(call, core)
     }
 
     /// The call of a core ends without a reply. The core runs after this.
@@ -533,17 +751,37 @@ impl<'a> SemihostingHandler<'a> {
 
     /// Forgets the call of a core. Its reply is stale after this.
     pub fn forget(&mut self, core_id: usize) {
-        self.pending.remove(&core_id);
+        if let Some((_, PendingCall::Read { handle, .. })) = self.pending.remove(&core_id) {
+            // The client read for a lost reply, so the buffer no longer knows the position of the
+            // client. Later reads and seeks of the handle go to the client.
+            self.read_buffers.remove(&handle);
+        }
     }
 
-    /// Waits for a reply for at most `timeout`. Returns the reply with its core. Drops a stale
-    /// reply, for example to a call that ended early.
+    /// Waits for the posted writes, which the target already saw succeed. The client logs a failure.
+    pub fn drain(&mut self, token: &CancellationToken) {
+        while !self.posted.calls.is_empty() && !token.is_cancelled() {
+            self.wait(Duration::from_millis(100));
+        }
+        if !self.posted.calls.is_empty() {
+            tracing::warn!(
+                "{} semihosting writes were not confirmed before the end.",
+                self.posted.calls.len()
+            );
+        }
+    }
+
+    /// Waits for a reply for at most `timeout`. Returns the reply with its core. Records a reply to
+    /// a posted write, and drops a stale reply, for example to a call that ended early.
     pub fn wait(&mut self, timeout: Duration) -> Option<(usize, HostReply)> {
         let Some(replies) = &self.replies else {
             std::thread::sleep(timeout);
             return None;
         };
         let reply = replies.receiver().recv_timeout(timeout).ok()?;
+        if self.posted.complete(&reply) {
+            return None;
+        }
         let (core_id, _) = self.pending.iter().find(|(_, (id, _))| *id == reply.id)?;
         Some((*core_id, reply))
     }
@@ -582,7 +820,81 @@ mod test {
     const HOST: TargetHandle = TargetHandle::Host {
         handle: 7,
         kind: FileKind::File,
+        posts: true,
     };
+
+    fn written(id: u64, count: u32) -> HostReply {
+        HostReply {
+            id,
+            result: Ok(HostValue::Written(count)),
+        }
+    }
+
+    #[test]
+    fn posted_writes_are_limited_by_count_and_bytes() {
+        let mut posted = PostedWrites::default();
+        for id in 0..MAX_POSTED_WRITES as u64 {
+            assert!(posted.has_credit());
+            posted.add(id, 1, 1);
+        }
+        assert!(!posted.has_credit());
+        assert!(posted.complete(&written(0, 1)));
+        assert!(posted.has_credit());
+
+        let mut posted = PostedWrites::default();
+        posted.add(0, 1, MAX_POSTED_BYTES - MAX_CHUNK + 1);
+        assert!(!posted.has_credit());
+    }
+
+    #[test]
+    fn a_failed_posted_write_stays_with_its_handle() {
+        let mut posted = PostedWrites::default();
+        posted.add(0, 1, 10);
+        posted.add(1, 1, 10);
+        posted.add(2, 2, 10);
+
+        assert!(!posted.complete(&written(3, 10)));
+        assert!(posted.complete(&HostReply {
+            id: 0,
+            result: Err(HostError::NotFound),
+        }));
+        // A short write loses data too. The first failure stays.
+        assert!(posted.complete(&written(1, 5)));
+        assert!(posted.complete(&written(2, 10)));
+
+        assert_eq!(posted.failed, HashMap::from([(1, HostError::NotFound)]));
+        assert!(posted.calls.is_empty());
+    }
+
+    #[test]
+    fn a_read_buffer_serves_reads_and_forward_seeks() {
+        let mut buffer = ReadBuffer::default();
+        buffer.data.extend(b"0123456789");
+
+        assert_eq!(buffer.take(2), b"01");
+        assert!(buffer.seek(5));
+        assert_eq!(buffer.take(2), b"56");
+        assert_eq!(buffer.take(100), b"789");
+        assert!(buffer.take(1).is_empty());
+
+        // Earlier data is gone, and later data needs the client.
+        assert!(!buffer.seek(3));
+        assert!(!buffer.seek(11));
+        assert!(buffer.seek(10));
+    }
+
+    #[test]
+    fn the_buffer_reads_past_4_gib() {
+        let mut buffer = ReadBuffer {
+            data: VecDeque::from(*b"0123"),
+            position: u64::from(u32::MAX) - 1,
+        };
+
+        assert_eq!(buffer.take(4), b"0123");
+
+        // A seek of the target cannot reach this far, so it goes to the client.
+        assert!(!buffer.seek(u32::MAX));
+    }
 
     #[test]
     fn handle_zero_is_invalid() {
@@ -603,6 +915,7 @@ mod test {
         let reopened = TargetHandle::Host {
             handle: 8,
             kind: FileKind::File,
+            posts: true,
         };
         assert_eq!(table.add(reopened).get(), handle);
 

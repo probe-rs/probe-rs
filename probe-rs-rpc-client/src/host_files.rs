@@ -191,7 +191,11 @@ impl HandleTable {
                 Err(HostError::InvalidInput)
             }
             HostRequest::Write { handle, bytes } => self.on_handle("write to", handle, |entry| {
-                let written = entry.stream().write(&bytes)?;
+                // The server can post a write to a file, and then a short write is a lost one.
+                let written = match entry {
+                    Handle::File(file) => file.write_all(&bytes).map(|()| bytes.len())?,
+                    stream => stream.stream().write(&bytes)?,
+                };
                 Ok(HostValue::Written(written as u32))
             }),
             HostRequest::Seek { handle, pos } => self.on_handle("seek in", handle, |entry| {
@@ -245,8 +249,12 @@ impl HandleTable {
             tracing::warn!("The target wanted to open {path:?}, but it failed: {error}");
             HostError::from(error)
         })?;
-        let kind = match handle {
-            Handle::File(_) => FileKind::File,
+        // An exact mapping can name a FIFO or a device. The target sees its timing, like that of a
+        // socket, so the server must not post writes to it or read ahead.
+        let kind = match &handle {
+            Handle::File(file) if file.metadata().is_ok_and(|metadata| metadata.is_file()) => {
+                FileKind::File
+            }
             _ => FileKind::Stream,
         };
 

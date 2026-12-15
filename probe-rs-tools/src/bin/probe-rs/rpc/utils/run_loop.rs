@@ -210,6 +210,9 @@ impl RunLoop {
         })();
 
         cores.end_calls(&mut shared_session.session_blocking(), handler.host);
+
+        // Without the session lock, because this can take long.
+        handler.host.drain(&self.cancellation_token);
         result
     }
 

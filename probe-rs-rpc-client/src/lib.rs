@@ -647,7 +647,8 @@ impl RpcClient {
             .host_files_lock
             .try_lock()
             .map_err(|_| ClientError::HostFilesInUse)?;
-        // Each core has at most one call, so this queue does not drop a call.
+        // The server has at most 16 posted writes and one call of each core in flight, so this queue
+        // does not drop a call.
         let mut host_calls = <HostCallTopic as MultiTopic>::subscribe(&self.client, 64).await?;
 
         tokio::pin!(run);

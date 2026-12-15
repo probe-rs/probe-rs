@@ -253,7 +253,8 @@ impl ConnectionState {
         if slot.is_some() {
             anyhow::bail!("Another monitor or test call of this connection uses semihosting files");
         }
-        // Each core has at most one call. Room for more stops a stale reply from taking its place.
+        // The client owes at most 16 posted writes and one call of each core. Room for more stops a
+        // stale reply from taking their place.
         let (sender, receiver) = std::sync::mpsc::sync_channel(64);
         *slot = Some(sender);
         Ok(HostReplies {
