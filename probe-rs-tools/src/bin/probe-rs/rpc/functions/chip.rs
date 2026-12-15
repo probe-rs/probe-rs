@@ -46,11 +46,17 @@ pub async fn load_chip_family(
 }
 
 pub(crate) mod convert {
-    use probe_rs::Target;
-    use probe_rs_rpc::chip::{
-        Chip, ChipData, ChipFamily, Core, CoreType, GenericRegion, JEP106Code, MemoryAccess,
-        MemoryRegion, NvmRegion, RamRegion,
+    use std::ops::Range;
+
+    use probe_rs::{Target, flashing::FlashLoader};
+    use probe_rs_rpc::{
+        chip::{
+            Chip, ChipData, ChipFamily, ChipMemoryRegion, Core, CoreType, FlashAlgorithm,
+            GenericRegion, JEP106Code, MemoryAccess, MemoryRegion, NvmRegion, RamRegion,
+        },
+        info::WireFlashSector,
     };
+    use probe_rs_target::{RawFlashAlgorithm, SectorDescription};
 
     pub(crate) fn to_wire_jep106_code(value: jep106::JEP106Code) -> JEP106Code {
         JEP106Code {
@@ -82,12 +88,18 @@ pub(crate) mod convert {
 
     pub(crate) fn to_wire_chip_data(value: Target) -> ChipData {
         ChipData {
-            cores: value.cores.into_iter().map(to_wire_core).collect(),
             memory_map: value
                 .memory_map
-                .into_iter()
-                .map(to_wire_memory_region)
+                .iter()
+                .map(|region| ChipMemoryRegion {
+                    flash_algorithms: region
+                        .as_nvm_region()
+                        .map(|nvm| flash_algorithms_for_region(&value, nvm))
+                        .unwrap_or_default(),
+                    region: to_wire_memory_region(region.clone()),
+                })
                 .collect(),
+            cores: value.cores.into_iter().map(to_wire_core).collect(),
         }
     }
 
@@ -133,6 +145,82 @@ pub(crate) mod convert {
         }
     }
 
+    fn flash_algorithms_for_region(
+        target: &Target,
+        region: &probe_rs_target::NvmRegion,
+    ) -> Vec<FlashAlgorithm> {
+        // The flash loader programs a region through its first core.
+        let Some(core) = region.cores.first() else {
+            return vec![];
+        };
+        let select = |preferred: &[String]| {
+            FlashLoader::get_flash_algorithm_for_region(region, target, core, preferred).ok()
+        };
+        let default = select(&[]);
+
+        target
+            .flash_algorithms
+            .iter()
+            // The loader ignores a preferred algorithm that does not fit the region.
+            .filter(|algo| {
+                select(std::slice::from_ref(&algo.name))
+                    .is_some_and(|selected| selected.name == algo.name)
+            })
+            .map(|algo| FlashAlgorithm {
+                name: algo.name.clone(),
+                default: default.is_some_and(|default| default.name == algo.name),
+                page_size: algo.flash_properties.page_size,
+                sectors: sector_groups(algo)
+                    .into_iter()
+                    .filter_map(|group| sectors_in_range(group, &region.range))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// Returns the sectors of the algorithm at absolute addresses, grouped by size.
+    pub(crate) fn sector_groups(algo: &RawFlashAlgorithm) -> Vec<WireFlashSector> {
+        let flash = &algo.flash_properties.address_range;
+
+        let mut sectors = algo.flash_properties.sectors.clone();
+        sectors.sort_by_key(|s| s.address);
+        let flash_size = flash.end - flash.start;
+        sectors.push(SectorDescription {
+            size: 0,
+            address: flash_size,
+        });
+
+        sectors
+            .iter()
+            .zip(sectors.iter().skip(1))
+            .map(|(current, next)| (current, next.address.min(flash_size)))
+            .filter(|(current, end)| current.address < *end)
+            .map(|(current, end)| WireFlashSector {
+                start: flash.start + current.address,
+                length: end - current.address,
+                blocksize: current.size,
+            })
+            .collect()
+    }
+
+    /// Reduces a group to the whole sectors that overlap `range`.
+    fn sectors_in_range(group: WireFlashSector, range: &Range<u64>) -> Option<WireFlashSector> {
+        let start = group.start.max(range.start);
+        let end = (group.start + group.length).min(range.end);
+        if start >= end || group.blocksize == 0 {
+            return None;
+        }
+
+        let first = (start - group.start) / group.blocksize;
+        let last = (end - group.start).div_ceil(group.blocksize);
+
+        Some(WireFlashSector {
+            start: group.start + first * group.blocksize,
+            length: (last - first) * group.blocksize,
+            blocksize: group.blocksize,
+        })
+    }
+
     pub(crate) fn to_wire_ram_region(value: probe_rs_target::RamRegion) -> RamRegion {
         RamRegion {
             name: value.name,
@@ -158,5 +246,45 @@ pub(crate) mod convert {
             execute: value.execute,
             boot: value.boot,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::convert::to_wire_chip_data;
+    use probe_rs::config::Registry;
+    use probe_rs_rpc::{chip::FlashAlgorithm, info::WireFlashSector};
+
+    fn flash_algorithms(target: &str, region_start: u64) -> Vec<FlashAlgorithm> {
+        let registry = Registry::from_builtin_families();
+        let target = registry.get_target_by_name(target).unwrap();
+        to_wire_chip_data(target)
+            .memory_map
+            .into_iter()
+            .find(|memory| memory.region.address_range().start == region_start)
+            .unwrap()
+            .flash_algorithms
+    }
+
+    #[test]
+    fn flash_algorithm_that_covers_part_of_the_region_is_not_listed() {
+        let algorithms = flash_algorithms("MIMXRT1052DVL6B", 0x6000_0000);
+
+        assert_eq!(algorithms.len(), 1);
+        assert_eq!(algorithms[0].name, "mimxrt105x_hyper_256kb_sec");
+    }
+
+    #[test]
+    fn sectors_start_at_a_region_inside_the_algorithm_range() {
+        let algorithms = flash_algorithms("STM32H743ZI", 0x0810_0000);
+
+        assert_eq!(
+            algorithms[0].sectors,
+            [WireFlashSector {
+                start: 0x0810_0000,
+                length: 0x0010_0000,
+                blocksize: 0x2_0000,
+            }]
+        );
     }
 }

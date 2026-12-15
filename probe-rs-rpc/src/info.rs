@@ -6,8 +6,8 @@ use crate::core_ops::WireCoreType;
 use crate::probe::{DebugProbeEntry, WireProtocol};
 use crate::{Key, RpcResult, Session};
 
-/// Absolute flash sector range for GDB memory-map XML (`blocksize`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Schema)]
+/// Adjacent flash sectors of `blocksize` bytes each, at absolute addresses.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 pub struct WireFlashSector {
     pub start: u64,
     pub length: u64,

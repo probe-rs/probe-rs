@@ -1,0 +1,318 @@
+---
+source: probe-rs-tools/src/bin/probe-rs/cmd/mi/chip_info.rs
+expression: "serde_json::to_string_pretty(&info).unwrap()"
+---
+{
+  "chip": "STM32F765BG",
+  "cores": [
+    {
+      "name": "main",
+      "core_type": "armv7em"
+    }
+  ],
+  "memory_map": [
+    {
+      "kind": "nvm",
+      "name": "BANK_1",
+      "start": 134217728,
+      "end": 135266304,
+      "cores": [
+        "main"
+      ],
+      "access": {
+        "read": true,
+        "write": false,
+        "execute": true,
+        "boot": true
+      },
+      "is_alias": false,
+      "flash_algorithms": [
+        {
+          "name": "stm32f7x_2048",
+          "default": true,
+          "page_size": 1024,
+          "sectors": [
+            {
+              "start": 134217728,
+              "end": 134348800,
+              "size": 32768
+            },
+            {
+              "start": 134348800,
+              "end": 134479872,
+              "size": 131072
+            },
+            {
+              "start": 134479872,
+              "end": 135266304,
+              "size": 262144
+            }
+          ]
+        },
+        {
+          "name": "stm32f7x_1024dual",
+          "default": false,
+          "page_size": 1024,
+          "sectors": [
+            {
+              "start": 134217728,
+              "end": 134283264,
+              "size": 16384
+            },
+            {
+              "start": 134283264,
+              "end": 134348800,
+              "size": 65536
+            },
+            {
+              "start": 134348800,
+              "end": 134742016,
+              "size": 131072
+            },
+            {
+              "start": 134742016,
+              "end": 134807552,
+              "size": 16384
+            },
+            {
+              "start": 134807552,
+              "end": 134873088,
+              "size": 65536
+            },
+            {
+              "start": 134873088,
+              "end": 135266304,
+              "size": 131072
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "nvm",
+      "name": "OTP",
+      "start": 535883776,
+      "end": 535884800,
+      "cores": [
+        "main"
+      ],
+      "access": {
+        "read": true,
+        "write": false,
+        "execute": false,
+        "boot": false
+      },
+      "is_alias": false,
+      "flash_algorithms": [
+        {
+          "name": "stm32f7xx_otp",
+          "default": true,
+          "page_size": 1040,
+          "sectors": [
+            {
+              "start": 535883776,
+              "end": 535884816,
+              "size": 1040
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "ram",
+      "name": "DTCM",
+      "start": 536870912,
+      "end": 537001984,
+      "cores": [
+        "main"
+      ],
+      "access": {
+        "read": true,
+        "write": true,
+        "execute": true,
+        "boot": false
+      }
+    },
+    {
+      "kind": "ram",
+      "name": "SRAM",
+      "start": 537001984,
+      "end": 537395200,
+      "cores": [
+        "main"
+      ],
+      "access": {
+        "read": true,
+        "write": true,
+        "execute": true,
+        "boot": false
+      }
+    },
+    {
+      "kind": "nvm",
+      "name": "synthesized for stm32f7xtcm_2048",
+      "start": 2097152,
+      "end": 4194304,
+      "cores": [
+        "main"
+      ],
+      "access": {
+        "read": false,
+        "write": false,
+        "execute": false,
+        "boot": false
+      },
+      "is_alias": true,
+      "flash_algorithms": [
+        {
+          "name": "stm32f7xtcm_2048",
+          "default": true,
+          "page_size": 1024,
+          "sectors": [
+            {
+              "start": 2097152,
+              "end": 2228224,
+              "size": 32768
+            },
+            {
+              "start": 2228224,
+              "end": 2359296,
+              "size": 131072
+            },
+            {
+              "start": 2359296,
+              "end": 4194304,
+              "size": 262144
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "nvm",
+      "name": "synthesized for stm32f76x_77x_opt",
+      "start": 536805376,
+      "end": 536805384,
+      "cores": [
+        "main"
+      ],
+      "access": {
+        "read": false,
+        "write": false,
+        "execute": false,
+        "boot": false
+      },
+      "is_alias": true,
+      "flash_algorithms": [
+        {
+          "name": "stm32f76x_77x_opt",
+          "default": true,
+          "page_size": 8,
+          "sectors": [
+            {
+              "start": 536805376,
+              "end": 536805384,
+              "size": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "nvm",
+      "name": "synthesized for stm32f7xx_qspi_disco",
+      "start": 2415919104,
+      "end": 2432696320,
+      "cores": [
+        "main"
+      ],
+      "access": {
+        "read": false,
+        "write": false,
+        "execute": false,
+        "boot": false
+      },
+      "is_alias": true,
+      "flash_algorithms": [
+        {
+          "name": "stm32f7xx_qspi_disco",
+          "default": false,
+          "page_size": 8192,
+          "sectors": [
+            {
+              "start": 2415919104,
+              "end": 2432696320,
+              "size": 65536
+            }
+          ]
+        },
+        {
+          "name": "stm32f7xx_qspi_micron",
+          "default": false,
+          "page_size": 12288,
+          "sectors": [
+            {
+              "start": 2415919104,
+              "end": 2432696320,
+              "size": 65536
+            }
+          ]
+        },
+        {
+          "name": "stm32f77x_qspi_micron",
+          "default": false,
+          "page_size": 12288,
+          "sectors": [
+            {
+              "start": 2415919104,
+              "end": 2432696320,
+              "size": 65536
+            }
+          ]
+        },
+        {
+          "name": "stm32f769i_qspi_macronix",
+          "default": false,
+          "page_size": 256,
+          "sectors": [
+            {
+              "start": 2415919104,
+              "end": 2432696320,
+              "size": 65536
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "nvm",
+      "name": "synthesized for stm32f7xx_nor_micron",
+      "start": 1610612736,
+      "end": 1627389952,
+      "cores": [
+        "main"
+      ],
+      "access": {
+        "read": false,
+        "write": false,
+        "execute": false,
+        "boot": false
+      },
+      "is_alias": true,
+      "flash_algorithms": [
+        {
+          "name": "stm32f7xx_nor_micron",
+          "default": true,
+          "page_size": 4096,
+          "sectors": [
+            {
+              "start": 1610612736,
+              "end": 1627389952,
+              "size": 131072
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
