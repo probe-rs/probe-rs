@@ -112,6 +112,7 @@ impl RunLoop {
         let mut handler = Handler {
             host,
             predicate: &mut predicate,
+            answered: Duration::ZERO,
         };
         let result = self.do_run_until(
             shared_session,
@@ -182,9 +183,11 @@ impl RunLoop {
         let start = Instant::now();
         // `None` while the poller wants no poll.
         let mut next_rtt_poll = Some(start);
+        let mut deadline = timeout.map(|timeout| Deadline::new(start, timeout));
         let mut reply = None;
 
         loop {
+            let waited = cores.cores.iter().any(WatchedCore::is_waiting);
             {
                 let mut session = shared_session.session_blocking();
 
@@ -205,8 +208,9 @@ impl RunLoop {
                 }
             }
 
-            if let Some(timeout) = timeout
-                && start.elapsed() >= timeout
+            let answered = std::mem::take(&mut handler.answered);
+            if let Some(deadline) = &mut deadline
+                && deadline.check(Instant::now(), waited, answered)
             {
                 return Ok(ReturnReason::Timeout);
             }
@@ -510,10 +514,39 @@ fn end_call(
     Ok(())
 }
 
+/// The deadline of the run loop.
+///
+/// The clock stops while a core is halted for a semihosting call. A slow file system or network must
+/// not use up the time of a test, but a test that hangs while it prints still times out.
+struct Deadline {
+    at: Instant,
+    checked: Instant,
+}
+
+impl Deadline {
+    fn new(start: Instant, timeout: Duration) -> Self {
+        Self {
+            at: start + timeout,
+            checked: start,
+        }
+    }
+
+    /// Returns whether the deadline passed. The time since the last check does not count if a core
+    /// `waited` for a host call. Otherwise the time that the predicate took, `answered`, does not
+    /// count.
+    fn check(&mut self, now: Instant, waited: bool, answered: Duration) -> bool {
+        self.at += if waited { now - self.checked } else { answered };
+        self.checked = now;
+        now >= self.at
+    }
+}
+
 /// Answers the halts of the run loop: the predicate decides, and `host` makes the host calls.
 struct Handler<'a, 'h, R> {
     host: &'a mut SemihostingHandler<'h>,
     predicate: &'a mut Predicate<'a, R>,
+    /// How long the predicate took for the halts since the last check of the [`Deadline`].
+    answered: Duration,
 }
 
 type Predicate<'a, R> =
@@ -730,10 +763,13 @@ impl WatchedCore {
         core: &mut Core<'_>,
         handler: &mut Handler<'_, '_, R>,
     ) -> Result<Poll<R>> {
-        match (handler.predicate)(reason, core, handler.host)? {
-            Some(output) => Ok(Poll::Return(ReturnReason::Predicate(output))),
-            None => self.run_or_wait(reason, core, handler.host),
-        }
+        let seen = Instant::now();
+        let poll = match (handler.predicate)(reason, core, handler.host)? {
+            Some(output) => Poll::Return(ReturnReason::Predicate(output)),
+            None => self.run_or_wait(reason, core, handler.host)?,
+        };
+        handler.answered += seen.elapsed();
+        Ok(poll)
     }
 
     /// Runs the core, which is halted for `reason`, if it does not wait for a host call.
@@ -1178,5 +1214,28 @@ mod tests {
         assert_eq!(cores.next_poll(None), now + CORE_POLL_INTERVAL);
         let rtt = now + Duration::from_millis(10);
         assert_eq!(cores.next_poll(Some(rtt)), rtt);
+    }
+
+    #[test]
+    fn the_clock_stops_while_a_core_waits() {
+        let ms = Duration::from_millis;
+        let start = Instant::now();
+        let mut deadline = Deadline::new(start, ms(1000));
+
+        assert!(!deadline.check(start + ms(500), false, ms(0)));
+        // The calls that other cores make during a wait do not count twice.
+        assert!(!deadline.check(start + ms(5000), true, ms(50)));
+        assert!(!deadline.check(start + ms(5499), false, ms(0)));
+        assert!(deadline.check(start + ms(5500), false, ms(0)));
+    }
+
+    #[test]
+    fn calls_answered_at_once_stop_the_clock() {
+        let ms = Duration::from_millis;
+        let start = Instant::now();
+        let mut deadline = Deadline::new(start, ms(1000));
+
+        assert!(!deadline.check(start + ms(1049), false, ms(50)));
+        assert!(deadline.check(start + ms(1050), false, ms(0)));
     }
 }
