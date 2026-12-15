@@ -55,7 +55,6 @@ variants:
     - main
   flash_algorithms:
   - gd32h737-host
-
 flash_algorithms:
 - name: gd32h737-host
   description: Host-side FMC flash programming for GD32H737VG internal flash
