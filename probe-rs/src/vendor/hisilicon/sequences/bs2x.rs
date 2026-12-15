@@ -31,4 +31,3 @@ impl ArmDebugSequence for Bs2x {
         interface.flush()
     }
 }
-

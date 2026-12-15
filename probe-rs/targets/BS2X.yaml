@@ -30,8 +30,8 @@ variants:
       end: 0x90200000
     cores:
     - acore
-
-  flash_algorithms: [bs21e-sfc]
+  flash_algorithms:
+  - bs21e-sfc
 flash_algorithms:
 - name: bs21e-sfc
   description: BS21E SFC standard SPI NOR
@@ -44,9 +44,13 @@ flash_algorithms:
   pc_program_page: 0x14c
   data_section_offset: 0x4f8
   flash_properties:
-    address_range: {start: 0x90100000, end: 0x90200000}
+    address_range:
+      start: 0x90100000
+      end: 0x90200000
     page_size: 256
     erased_byte_value: 255
     program_page_timeout: 2000
     erase_sector_timeout: 5000
-    sectors: [{size: 4096, address: 0}]
+    sectors:
+    - size: 0x1000
+      address: 0
