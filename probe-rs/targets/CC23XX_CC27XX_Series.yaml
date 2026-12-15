@@ -170,11 +170,21 @@ variants:
   - !Nvm
     range:
       start: 0x0
-      end: 0x200000
+      end: 0x1e8000
     cores:
     - main
     access:
       boot: true
+  - !Nvm
+    name: HSM
+    range:
+      start: 0x1e8000
+      end: 0x200000
+    cores:
+    - main
+    access:
+      read: false
+      execute: false
   - !Ram
     range:
       start: 0x20000000
@@ -202,6 +212,7 @@ variants:
   flash_algorithms:
   - cc27xx-flash
   - cc27xx-flash-scfg
+  - cc2746-hsm
 flash_algorithms:
 - name: cc23xx-flash
   description: Host-side flash programming via SACI commands for CC23xx devices
@@ -286,6 +297,22 @@ flash_algorithms:
     address_range:
       start: 0xe8000
       end: 0x100000
+    page_size: 0x18000
+    erased_byte_value: 0xff
+    program_page_timeout: 30000
+    erase_sector_timeout: 2000
+    sectors:
+    - size: 0x18000
+      address: 0x0
+  cores:
+  - main
+- name: cc2746-hsm
+  description: HSM firmware provisioning for CC2746R20Q1 devices
+  default: true
+  flash_properties:
+    address_range:
+      start: 0x1e8000
+      end: 0x200000
     page_size: 0x18000
     erased_byte_value: 0xff
     program_page_timeout: 30000
