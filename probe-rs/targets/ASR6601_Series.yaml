@@ -23,7 +23,6 @@ variants:
     - main
   flash_algorithms:
   - asr6601_flashalgo
-
 - name: ASR6601CBR
   cores:
   - name: main
@@ -47,7 +46,6 @@ variants:
     - main
   flash_algorithms:
   - asr6601_flashalgo
-
 - name: ASR6601SE
   cores:
   - name: main
@@ -71,7 +69,6 @@ variants:
     - main
   flash_algorithms:
   - asr6601_flashalgo
-
 - name: ASR6601SER
   cores:
   - name: main
@@ -95,7 +92,6 @@ variants:
     - main
   flash_algorithms:
   - asr6601_flashalgo
-
 flash_algorithms:
 - name: asr6601_flashalgo
   description: ASR6601 flash algorithm

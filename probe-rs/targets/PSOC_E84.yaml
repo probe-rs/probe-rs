@@ -5750,4 +5750,3 @@ flash_algorithms:
     - size: 0x40000
       address: 0x0
   stack_size: 4096
-

@@ -1,6 +1,5 @@
 # This file has been changed compared to the version as generated from the cmsispack.
 # * changed flash algorithm page_size to 8K to speed up flashing.
-
 name: EFM32PG1B Series
 manufacturer:
   id: 0x21

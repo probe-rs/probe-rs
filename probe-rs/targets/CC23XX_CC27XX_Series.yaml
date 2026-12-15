@@ -104,7 +104,6 @@ variants:
   - cc27xx-flash
   - cc27xx-flash-scfg
   - cc27xx-hsm
-
 - name: CC2755P10
   cores:
   - name: main
@@ -158,7 +157,6 @@ variants:
   - cc27xx-flash
   - cc27xx-flash-scfg
   - cc27xx-hsm
-
 - name: CC2746R20Q1
   package_variants:
   - CC2764R20Q1
@@ -204,7 +202,6 @@ variants:
   flash_algorithms:
   - cc27xx-flash
   - cc27xx-flash-scfg
-
 flash_algorithms:
 - name: cc23xx-flash
   description: Host-side flash programming via SACI commands for CC23xx devices
