@@ -43,7 +43,6 @@ use super::{CoreMetadata, GdbSessionContext};
 /// Actions for resuming a core
 #[derive(Debug, Copy, Clone)]
 pub(crate) enum ResumeAction {
-    Unchanged,
     Resume,
     Step,
 }
@@ -70,6 +69,9 @@ pub(crate) struct RuntimeTarget {
     listener: TcpListener,
     gdb: Option<GdbStubStateMachine<'static, RuntimeTarget, TcpStream>>,
     resume_action: (usize, ResumeAction),
+    /// Cores the last resume or step started
+    /// In all-stop left the other cores halted from the last stop.
+    running_cores: Vec<usize>,
 
     target_desc: TargetDescription,
     /// Server-side flash loader created for an in-progress GDB `load`.
@@ -117,7 +119,8 @@ impl RuntimeTarget {
             flash_sectors: context.flash_sectors.clone(),
             listener,
             gdb: None,
-            resume_action: (0, ResumeAction::Unchanged),
+            resume_action: (0, ResumeAction::Resume),
+            running_cores: Vec::new(),
             target_desc: TargetDescription::default(),
             flash_loader: None,
             flash_erased: false,
@@ -266,8 +269,13 @@ impl RuntimeTarget {
             let WireCoreStatus::Halted(reason) = status else {
                 continue;
             };
+            let index = index as usize;
+            // Its halt reason is from the previous stop, which gdb has already seen.
+            if !self.running_cores.contains(&index) {
+                continue;
+            }
 
-            let tid = NonZeroUsize::new(index as usize + 1).unwrap();
+            let tid = NonZeroUsize::new(index + 1).unwrap();
             stop_reason = Some(match reason {
                 WireHaltReason::Breakpoint(
                     WireBreakpointCause::Hardware | WireBreakpointCause::Unknown,
