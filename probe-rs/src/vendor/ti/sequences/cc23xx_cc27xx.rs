@@ -190,39 +190,32 @@ impl CC23xxCC27xx {
         // In practice, this should take less time and bails early, timeout only prevents forever loop
         const EXIT_SACI_TIMEOUT: Duration = Duration::from_secs(2);
 
-        let status = if self.run_after_reset.load(Ordering::SeqCst) {
-            saci::send_command(interface, saci::cmd::BLDR_APP_EXIT_SACI_RUN)?;
-            saci::wait_for_device_status(
-                interface,
-                EXIT_SACI_TIMEOUT,
-                DeviceStatusRegister::ahb_ap_available,
-            )
+        let run = self.run_after_reset.load(Ordering::SeqCst);
+        let command = if run {
+            saci::cmd::BLDR_APP_EXIT_SACI_RUN
         } else {
-            saci::send_command(interface, saci::cmd::DEBUG_EXIT_SACI_HALT)?;
-            saci::wait_for_device_status(
-                interface,
-                EXIT_SACI_TIMEOUT,
-                DeviceStatusRegister::in_wait_loop,
-            )
+            saci::cmd::DEBUG_EXIT_SACI_HALT
         };
+        saci::send_command(interface, command)?;
 
-        // A timeout is not fatal here: the caller checks the status it gets back.
-        let status = status.or_else(|_| saci::read_device_status(interface))?;
-
-        // The ROM refused the command and answered it. Read the answer, or the next SACI command
-        // would read it as its own.
-        if !status.ahb_ap_available() {
-            match saci::read_response(interface, Duration::from_millis(100)) {
-                Ok(response) => tracing::debug!(
-                    "CC23xx/CC27xx: exit from SACI refused: {:?}",
-                    SaciResult::from(((response >> 16) & 0xFF) as u8)
-                ),
-                Err(error) => {
-                    tracing::debug!("CC23xx/CC27xx: exit from SACI not answered: {error}")
-                }
+        // The ROM answers at once. If it refuses, the wanted state never comes.
+        if let Ok(response) = saci::read_response(interface, Duration::from_millis(100)) {
+            let result = SaciResult::from(((response >> 16) & 0xFF) as u8);
+            if result != SaciResult::Success {
+                tracing::debug!("CC23xx/CC27xx: exit from SACI refused: {result:?}");
+                return saci::read_device_status(interface);
             }
         }
-        Ok(status)
+
+        // A timeout is not fatal here: the caller checks the status it gets back.
+        saci::wait_for_device_status(interface, EXIT_SACI_TIMEOUT, |status| {
+            if run {
+                status.ahb_ap_available()
+            } else {
+                status.in_wait_loop()
+            }
+        })
+        .or_else(|_| saci::read_device_status(interface))
     }
 }
 
