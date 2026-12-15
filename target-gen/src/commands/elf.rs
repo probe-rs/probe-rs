@@ -6,7 +6,7 @@ use probe_rs_target::{
 };
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt::Write,
     fs::OpenOptions,
     io::Write as _,
@@ -305,6 +305,11 @@ fn compact_flash_algos(out: &mut ChipFamily) {
             // Apply rename.
             algo_name.clone_from(replacement_name);
         }
+
+        let mut listed = HashSet::new();
+        variant
+            .flash_algorithms
+            .retain(|name| listed.insert(name.clone()));
     }
 
     // Remove flash algos with no uses
@@ -481,7 +486,7 @@ fn default_like(key: &str, field: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod test {
-    use probe_rs_target::TargetDescriptionSource;
+    use probe_rs_target::{FlashProperties, TargetDescriptionSource};
 
     use super::*;
 
@@ -559,6 +564,43 @@ mod test {
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn merged_flash_algorithms_are_listed_once() {
+        let algorithm = |name: &str, end| RawFlashAlgorithm {
+            name: name.to_owned(),
+            flash_properties: FlashProperties {
+                address_range: 0x800_0000..end,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut chip = Chip::generic_arm("Test Chip", CoreType::Armv8m);
+        chip.memory_map.push(MemoryRegion::Nvm(NvmRegion {
+            range: 0x800_0000..0x801_0000,
+            cores: vec!["main".to_owned()],
+            memory_ports: vec![],
+            name: None,
+            access: None,
+            is_alias: false,
+        }));
+        chip.flash_algorithms = vec!["small".to_owned(), "large".to_owned()];
+        let family = ChipFamily {
+            name: "Test Family".to_owned(),
+            manufacturer: None,
+            generated_from_pack: false,
+            chip_detection: vec![],
+            pack_file_release: None,
+            variants: vec![chip],
+            flash_algorithms: vec![
+                algorithm("small", 0x801_0000),
+                algorithm("large", 0x802_0000),
+            ],
+            source: TargetDescriptionSource::BuiltIn,
+        };
+
+        assert_eq!(compact(&family).variants[0].flash_algorithms, ["large"]);
     }
 
     /// Writes `nrf52xxx.flm` from the Nordic pack in the test data to `dir`.

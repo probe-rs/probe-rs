@@ -8,6 +8,7 @@ use super::flash_algorithm::RawFlashAlgorithm;
 use jep106::JEP106Code;
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Source of a target description.
 ///
@@ -311,6 +312,7 @@ impl ChipFamily {
     /// This method should be called right after the [`ChipFamily`] is created!
     pub fn validate(&self) -> Result<(), String> {
         self.reject_duplicate_target_names()?;
+        self.reject_duplicate_algorithms()?;
         self.ensure_algorithms_exist()?;
         self.ensure_at_least_one_core()?;
         self.reject_incorrect_core_access_options()?;
@@ -324,8 +326,6 @@ impl ChipFamily {
     /// Rejects target descriptions with duplicate target names. Only one of these targets can
     /// be selected, so having multiple is probably a mistake.
     fn reject_duplicate_target_names(&self) -> Result<(), String> {
-        use std::collections::HashSet;
-
         let mut seen = HashSet::new();
 
         for chip in &self.variants {
@@ -333,6 +333,32 @@ impl ChipFamily {
                 return Err(format!(
                     "Target {} appears multiple times in {}",
                     chip.name, self.name,
+                ));
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Rejects flash algorithms that the family defines, or a variant lists, more than once.
+    /// Flash algorithms are selected by name, so the names must be unique.
+    fn reject_duplicate_algorithms(&self) -> Result<(), String> {
+        let defined = self
+            .flash_algorithms
+            .iter()
+            .map(|algorithm| &algorithm.name);
+        if let Some(name) = first_duplicate(defined) {
+            return Err(format!(
+                "Flash algorithm {name} is defined multiple times in {}",
+                self.name
+            ));
+        }
+
+        for variant in &self.variants {
+            if let Some(name) = first_duplicate(&variant.flash_algorithms) {
+                return Err(format!(
+                    "Variant {} lists flash algorithm {name} multiple times",
+                    variant.name
                 ));
             }
         }
@@ -546,6 +572,11 @@ impl ChipFamily {
     }
 }
 
+fn first_duplicate<'a>(names: impl IntoIterator<Item = &'a String>) -> Option<&'a String> {
+    let mut seen = HashSet::new();
+    names.into_iter().find(|name| !seen.insert(*name))
+}
+
 impl ChipFamily {
     /// Get the different [Chip]s which are part of this
     /// family.
@@ -709,5 +740,37 @@ variants:
             .validate()
             .expect_err("duplicate memory port names should be rejected");
         assert!(error.contains("memory port name ahb-ap is not unique"));
+    }
+
+    fn flash_algorithm(name: &str) -> RawFlashAlgorithm {
+        RawFlashAlgorithm {
+            name: name.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn flash_algorithm_listed_twice_by_a_variant_is_rejected() {
+        let mut family = family_with_region_port("ahb-ap");
+        family.flash_algorithms = vec![flash_algorithm("algo")];
+        family.variants[0].flash_algorithms = vec!["algo".to_string(), "algo".to_string()];
+
+        let error = family.validate().unwrap_err();
+        assert_eq!(
+            error,
+            "Variant TestChip lists flash algorithm algo multiple times"
+        );
+    }
+
+    #[test]
+    fn flash_algorithm_defined_twice_is_rejected() {
+        let mut family = family_with_region_port("ahb-ap");
+        family.flash_algorithms = vec![flash_algorithm("algo"), flash_algorithm("algo")];
+
+        let error = family.validate().unwrap_err();
+        assert_eq!(
+            error,
+            "Flash algorithm algo is defined multiple times in Test Family"
+        );
     }
 }
