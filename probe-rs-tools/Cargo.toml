@@ -115,7 +115,7 @@ probe-rs-rpc-client.workspace = true
 # Server-only
 tokio = { version = "1.0", features = ["full"] }
 tokio-util = "0.7"
-futures-util = { version = "0.3" }
+futures-util = { version = "0.3", features = ["io"] }
 axum = { version = "0.8", features = ["ws"], optional = true }
 tempfile = "3.0"
 postcard-rpc = { version = "0.12.0", features = ["use-std"] }
