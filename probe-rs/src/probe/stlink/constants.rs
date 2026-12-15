@@ -102,6 +102,17 @@ pub enum Status {
     Other(u8),
 }
 
+impl std::fmt::Display for Status {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Status::JtagNoDeviceConnected => f.write_str(
+                "No device connected, or a non-ST device is connected and the probe is refusing it",
+            ),
+            _ => write!(f, "{:?}", self),
+        }
+    }
+}
+
 impl From<u8> for Status {
     fn from(value: u8) -> Status {
         match value {
