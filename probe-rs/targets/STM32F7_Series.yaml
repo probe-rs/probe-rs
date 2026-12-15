@@ -51,7 +51,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F722IE
   package_variants:
   - STM32F722IETx
@@ -106,7 +105,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F722RC
   package_variants:
   - STM32F722RCTx
@@ -149,7 +147,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F722RE
   package_variants:
@@ -204,7 +201,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F722VC
   package_variants:
   - STM32F722VCTx
@@ -247,7 +243,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F722VE
   package_variants:
@@ -302,7 +297,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F722ZC
   package_variants:
   - STM32F722ZCTx
@@ -345,7 +339,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F722ZE
   package_variants:
@@ -400,7 +393,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F723IC
   package_variants:
   - STM32F723ICTx
@@ -444,7 +436,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F723IE
   package_variants:
@@ -500,7 +491,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F723VC
   package_variants:
   - STM32F723VCTx
@@ -544,7 +534,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F723VE
   package_variants:
@@ -600,7 +589,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F723ZC
   package_variants:
   - STM32F723ZCTx
@@ -644,7 +632,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F723ZE
   package_variants:
@@ -700,7 +687,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F730I8
   package_variants:
   - STM32F730I8Kx
@@ -743,7 +729,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F730R8
   package_variants:
@@ -788,7 +773,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F730V8
   package_variants:
   - STM32F730V8Tx
@@ -832,7 +816,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F730Z8
   package_variants:
   - STM32F730Z8Tx
@@ -875,7 +858,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F732IE
   package_variants:
@@ -931,7 +913,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F732RE
   package_variants:
   - STM32F732RETx
@@ -984,7 +965,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F732VE
   package_variants:
@@ -1039,7 +1019,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F732ZE
   package_variants:
   - STM32F732ZETx
@@ -1092,7 +1071,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F733IE
   package_variants:
@@ -1148,7 +1126,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F733VE
   package_variants:
   - STM32F733VETx
@@ -1202,7 +1179,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F733ZE
   package_variants:
@@ -1258,7 +1234,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F745IE
   package_variants:
   - STM32F745IETx
@@ -1312,7 +1287,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F745IG
   package_variants:
@@ -1368,7 +1342,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F745VE
   package_variants:
   - STM32F745VETx
@@ -1422,7 +1395,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F745VG
   package_variants:
@@ -1478,7 +1450,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F745ZE
   package_variants:
   - STM32F745ZETx
@@ -1531,7 +1502,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F745ZG
   package_variants:
@@ -1586,7 +1556,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F746BE
   package_variants:
   - STM32F746BETx
@@ -1640,7 +1609,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F746BG
   package_variants:
   - STM32F746BGTx
@@ -1693,7 +1661,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F746IE
   package_variants:
@@ -1749,7 +1716,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F746IG
   package_variants:
   - STM32F746IGTx
@@ -1804,7 +1770,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F746NE
   package_variants:
   - STM32F746NEHx
@@ -1858,7 +1823,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F746NG
   package_variants:
   - STM32F746NGHx
@@ -1911,7 +1875,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F746VE
   package_variants:
@@ -1967,7 +1930,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F746VG
   package_variants:
   - STM32F746VGTx
@@ -2021,7 +1983,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F746ZE
   package_variants:
@@ -2077,7 +2038,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F746ZG
   package_variants:
   - STM32F746ZGTx
@@ -2132,7 +2092,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F750N8
   package_variants:
   - STM32F750N8Hx
@@ -2185,7 +2144,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F750V8
   package_variants:
@@ -2240,7 +2198,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F750Z8
   package_variants:
   - STM32F750Z8Tx
@@ -2294,7 +2251,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F756BG
   package_variants:
   - STM32F756BGTx
@@ -2347,7 +2303,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F756IG
   package_variants:
@@ -2403,7 +2358,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F756NG
   package_variants:
   - STM32F756NGHx
@@ -2456,7 +2410,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F756VG
   package_variants:
@@ -2512,7 +2465,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F756ZG
   package_variants:
   - STM32F756ZGTx
@@ -2566,7 +2518,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F765BG
   package_variants:
@@ -2623,7 +2574,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F765BI
   package_variants:
   - STM32F765BITx
@@ -2668,7 +2618,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F765IG
   package_variants:
@@ -2726,7 +2675,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F765II
   package_variants:
   - STM32F765IITx
@@ -2772,7 +2720,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F765NG
   package_variants:
@@ -2829,7 +2776,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F765NI
   package_variants:
   - STM32F765NIHx
@@ -2874,7 +2820,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F765VG
   package_variants:
@@ -2932,7 +2877,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F765VI
   package_variants:
   - STM32F765VITx
@@ -2978,7 +2922,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F765ZG
   package_variants:
@@ -3035,7 +2978,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F765ZI
   package_variants:
   - STM32F765ZITx
@@ -3080,7 +3022,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F767BG
   package_variants:
@@ -3137,7 +3078,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F767BI
   package_variants:
   - STM32F767BITx
@@ -3182,7 +3122,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F767IG
   package_variants:
@@ -3240,7 +3179,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F767II
   package_variants:
   - STM32F767IITx
@@ -3286,7 +3224,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F767NG
   package_variants:
@@ -3343,7 +3280,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F767NI
   package_variants:
   - STM32F767NITx
@@ -3389,7 +3325,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F767VG
   package_variants:
@@ -3447,7 +3382,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F767VI
   package_variants:
   - STM32F767VITx
@@ -3493,7 +3427,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F767ZG
   package_variants:
@@ -3550,7 +3483,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F767ZI
   package_variants:
   - STM32F767ZITx
@@ -3596,7 +3528,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F768AI
   package_variants:
   - STM32F768AIYx
@@ -3641,7 +3572,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F769AG
   package_variants:
@@ -3698,7 +3628,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F769AI
   package_variants:
   - STM32F769AIYx
@@ -3743,7 +3672,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F769BG
   package_variants:
@@ -3800,7 +3728,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F769BI
   package_variants:
   - STM32F769BITx
@@ -3845,7 +3772,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F769IG
   package_variants:
@@ -3902,7 +3828,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F769II
   package_variants:
   - STM32F769IITx
@@ -3947,7 +3872,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F769NG
   package_variants:
@@ -4004,7 +3928,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F769NI
   package_variants:
   - STM32F769NIHx
@@ -4050,7 +3973,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F777BI
   package_variants:
   - STM32F777BITx
@@ -4095,7 +4017,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F777II
   package_variants:
@@ -4143,7 +4064,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F777NI
   package_variants:
   - STM32F777NIHx
@@ -4188,7 +4108,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F777VI
   package_variants:
@@ -4236,7 +4155,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F777ZI
   package_variants:
   - STM32F777ZITx
@@ -4281,7 +4199,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F778AI
   package_variants:
@@ -4328,7 +4245,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F779AI
   package_variants:
   - STM32F779AIYx
@@ -4373,7 +4289,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 - name: STM32F779BI
   package_variants:
@@ -4420,7 +4335,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F779II
   package_variants:
   - STM32F779IITx
@@ -4466,7 +4380,6 @@ variants:
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
   - stm32f769i_qspi_macronix
-  - stm32f769i_qspi_macronix
 - name: STM32F779NI
   package_variants:
   - STM32F779NIHx
@@ -4511,7 +4424,6 @@ variants:
   - stm32f7xx_qspi_micron
   - stm32f77x_qspi_micron
   - stm32f7xx_nor_micron
-  - stm32f769i_qspi_macronix
   - stm32f769i_qspi_macronix
 flash_algorithms:
 - name: stm32f7x2_512
