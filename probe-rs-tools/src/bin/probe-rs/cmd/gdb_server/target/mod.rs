@@ -19,6 +19,7 @@ use probe_rs_rpc::{FlashLoader, Key};
 use probe_rs_rpc_client::{ClientError, CoreInterface, SessionInterface};
 use tokio::runtime::Handle;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::num::NonZeroUsize;
@@ -68,7 +69,10 @@ pub(crate) struct RuntimeTarget {
 
     listener: TcpListener,
     gdb: Option<GdbStubStateMachine<'static, RuntimeTarget, TcpStream>>,
-    resume_action: (usize, ResumeAction),
+    /// Actions GDB requested per core for the next resume.
+    resume_actions: HashMap<usize, ResumeAction>,
+    /// Only cores in `resume_actions` may run (`set scheduler-locking on`).
+    scheduler_locked: bool,
     /// Cores the last resume or step started
     /// In all-stop left the other cores halted from the last stop.
     running_cores: Vec<usize>,
@@ -119,7 +123,8 @@ impl RuntimeTarget {
             flash_sectors: context.flash_sectors.clone(),
             listener,
             gdb: None,
-            resume_action: (0, ResumeAction::Resume),
+            resume_actions: HashMap::new(),
+            scheduler_locked: false,
             running_cores: Vec::new(),
             target_desc: TargetDescription::default(),
             flash_loader: None,
