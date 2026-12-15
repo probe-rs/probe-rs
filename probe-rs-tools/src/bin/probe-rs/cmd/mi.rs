@@ -1,3 +1,4 @@
+mod chip_info;
 mod info;
 mod meta;
 
@@ -18,18 +19,22 @@ pub enum Subcommand {
 
     /// Print detected target device information as JSON.
     Info(info::Cmd),
+
+    /// Print the cores, memory map and flash algorithms of a supported chip as JSON.
+    ChipInfo(chip_info::Cmd),
 }
 
 impl Cmd {
     pub fn is_remote_cmd(&self) -> bool {
         // meta is not (yet) allowed, it just prints the client's info
-        matches!(self.subcommand, Subcommand::Info(_))
+        !matches!(self.subcommand, Subcommand::Meta)
     }
 
     pub async fn run(self, client: RpcClient) -> anyhow::Result<()> {
         match self.subcommand {
             Subcommand::Meta => meta::run()?,
             Subcommand::Info(cmd) => cmd.run(client).await?,
+            Subcommand::ChipInfo(cmd) => cmd.run(client).await?,
         }
         Ok(())
     }

@@ -1,0 +1,23 @@
+---
+source: probe-rs-tools/src/bin/probe-rs/cmd/chip.rs
+expression: "String::from_utf8(buff).unwrap()"
+---
+nRF51422_xxAA
+Cores (1):
+    - main (Armv6m)
+NVM: 0x00000000..0x00040000 (256.0 KiB)
+    Access: read, write, execute, boot
+    Flash algorithms:
+        - nrf51xxx
+          Page size: 1.0 KiB
+          Sectors:
+            0x00000000..0x00040000: 1.0 KiB
+        - nrf51xxx_sde (default)
+          Page size: 1.0 KiB
+          Sectors:
+            0x00000000..0x00040000: 1.0 KiB
+        - nrf51xxx_ecb
+          Page size: 1.0 KiB
+          Sectors:
+            0x00000000..0x00040000: 1.0 KiB
+RAM: 0x20000000..0x20004000 (16.0 KiB)

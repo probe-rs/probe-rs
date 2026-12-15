@@ -14,6 +14,7 @@ use probe_rs::{
 };
 use termtree::Tree;
 
+use crate::cmd::chip::print_chip_info;
 use crate::rpc::functions::chip::convert::from_wire_jep106_code;
 use crate::rpc::functions::probe::convert::{to_wire_debug_probe_selector, to_wire_protocol};
 use crate::util::{cli::select_probe, common_options::ProbeOptions};
@@ -138,7 +139,9 @@ impl Cmd {
         } else {
             match crate::cmd::common::info::basic_info(&client, self.common).await {
                 Ok(info) => {
-                    println!("Detected chip: {}", info.chip);
+                    print!("Detected chip: ");
+                    print_chip_info(&client, std::io::stdout().lock(), &info.chip).await?;
+                    println!();
                     println!(
                         "For more detailed information about the target, run with the --verbose flag."
                     );

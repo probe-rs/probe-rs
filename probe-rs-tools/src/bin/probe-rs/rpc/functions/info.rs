@@ -42,7 +42,7 @@ use probe_rs_rpc::info::{
 use probe_rs_rpc::{NoResponse, TargetInfoDataTopic, probe::WireProtocol};
 use probe_rs_target::ScanChainElement;
 
-use crate::rpc::functions::chip::convert::to_wire_memory_region;
+use crate::rpc::functions::chip::convert::{sector_groups, to_wire_memory_region};
 use crate::rpc::functions::core_ops::convert::to_wire_core_type;
 use crate::rpc::functions::probe::convert::from_wire_protocol;
 use crate::{
@@ -105,26 +105,16 @@ fn wire_flash_sectors(target: &probe_rs::Target) -> Vec<WireFlashSector> {
         };
 
         for algo in algos {
-            let start = algo.flash_properties.address_range.start;
-            let end = algo.flash_properties.address_range.end;
-            let window = nvm.range.start.max(start)..nvm.range.end.min(end);
-
-            let mut sectors = algo.flash_properties.sectors.clone();
-            sectors.sort_by_key(|s| s.address);
-            sectors.push(probe_rs::config::SectorDescription {
-                size: 0,
-                address: end - start,
-            });
-            for (current, next) in sectors.iter().zip(sectors.iter().skip(1)) {
-                let sector_start = (start + current.address).max(window.start);
-                let sector_end = (start + next.address).min(window.end);
+            for group in sector_groups(algo) {
+                let sector_start = group.start.max(nvm.range.start);
+                let sector_end = (group.start + group.length).min(nvm.range.end);
                 if sector_start >= sector_end {
                     continue;
                 }
                 let sector = WireFlashSector {
                     start: sector_start,
                     length: sector_end - sector_start,
-                    blocksize: current.size,
+                    blocksize: group.blocksize,
                 };
                 match regions.entry(sector.start) {
                     Entry::Vacant(e) => {

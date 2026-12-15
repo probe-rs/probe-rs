@@ -3,7 +3,7 @@ use std::ops::Range;
 use postcard_schema::Schema;
 use serde::{Deserialize, Serialize};
 
-use crate::RpcResult;
+use crate::{RpcResult, info::WireFlashSector};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Schema)]
 pub struct JEP106Code {
@@ -49,7 +49,15 @@ pub struct ChipInfoRequest {
 #[derive(Debug, Serialize, Deserialize, Clone, Schema)]
 pub struct ChipData {
     pub cores: Vec<Core>,
-    pub memory_map: Vec<MemoryRegion>,
+    pub memory_map: Vec<ChipMemoryRegion>,
+}
+
+/// A memory region of a chip, with the flash algorithms that can program it.
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
+pub struct ChipMemoryRegion {
+    pub region: MemoryRegion,
+    /// Empty for a region that is not [`MemoryRegion::Nvm`].
+    pub flash_algorithms: Vec<FlashAlgorithm>,
 }
 
 /// An individual core inside a chip
@@ -123,6 +131,19 @@ pub struct NvmRegion {
     pub is_alias: bool,
     /// Access permissions for the region.
     pub access: Option<MemoryAccess>,
+}
+
+/// A flash algorithm, as it applies to one [`NvmRegion`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
+pub struct FlashAlgorithm {
+    /// The name of the flash algorithm.
+    pub name: String,
+    /// True if the region is programmed with this algorithm when the user prefers no other.
+    pub default: bool,
+    /// The page size, in bytes.
+    pub page_size: u32,
+    /// The whole sectors that overlap the region, grouped by size.
+    pub sectors: Vec<WireFlashSector>,
 }
 
 /// Represents a region in RAM.
