@@ -31,9 +31,6 @@ const LP_WDT_SWD_DISABLE: u32 = 1 << 30;
 
 const LP_AON_SYS_CFG: u32 = 0x600B_1034;
 const LP_AON_HPSYS_SW_RESET: u32 = 1 << 31;
-const LP_AON_CPUCORE0_CFG: u32 = 0x600B_1038;
-const LP_AON_CPU_CORE0_SW_RESET: u32 = 1 << 28;
-const LP_AON_CPU_CORE0_OCD_HALT_ON_RESET: u32 = 1 << 29;
 
 const DCSR: u16 = 0x7b0;
 const DCSR_EBREAKM: u64 = 1 << 15;
@@ -49,6 +46,15 @@ const PCR_SPI2_CLKM_EN: u32 = 1 << 22;
 const PCR_SEC_CONF: u64 = 0x6009_613C;
 // 0 selects XTAL.
 const PCR_SEC_CLK_SEL: u32 = 0b11;
+const PCR_SYSCLK_CONF: u64 = 0x6009_610C;
+// 0 selects XTAL.
+const PCR_SOC_CLK_SEL: u32 = 0b11 << 16;
+const PCR_CPU_FREQ_CONF: u64 = 0x6009_6114;
+const PCR_CPU_DIV_NUM: u32 = 0xFF;
+const PCR_AHB_FREQ_CONF: u64 = 0x6009_6118;
+const PCR_AHB_DIV_NUM: u32 = 0xFF;
+const PCR_BUS_CLK_UPDATE: u64 = 0x6009_6148;
+const PCR_BUS_CLOCK_UPDATE: u32 = 1 << 0;
 
 /// The debug sequence implementation for the ESP32H21.
 #[derive(Debug)]
@@ -141,10 +147,12 @@ impl RiscvDebugSequence for ESP32H21 {
         self.on_connect(interface)?;
 
         // The system reset keeps the PCR clock configuration of the firmware. Restore what
-        // ESP-IDF's `esp_system_reset_modules_on_exit` restores before its CPU reset:
+        // ESP-IDF restores before its CPU reset:
         // - the ROM fails to boot without UART0 SCLK,
         // - the SHA accelerator hangs the bootloader if the crypto clock is not XTAL,
-        // - a ROM bug breaks the USB-Serial-JTAG without the SPI2 clocks.
+        // - a ROM bug breaks the USB-Serial-JTAG without the SPI2 clocks,
+        // - the bootloader powers down the BBPLL if the CPU clock still selects it. The BBPLL also
+        //   clocks the USB-Serial-JTAG, which then stops responding if the probe is using it.
         let reg = interface.read_word_32(PCR_UART0_SCLK_CONF)?;
         interface.write_word_32(PCR_UART0_SCLK_CONF, reg | PCR_UART0_SCLK_EN)?;
         let reg = interface.read_word_32(PCR_SEC_CONF)?;
@@ -153,28 +161,15 @@ impl RiscvDebugSequence for ESP32H21 {
         interface.write_word_32(PCR_SPI2_CONF, reg | PCR_SPI2_CLK_EN)?;
         let reg = interface.read_word_32(PCR_SPI2_CLKM_CONF)?;
         interface.write_word_32(PCR_SPI2_CLKM_CONF, reg | PCR_SPI2_CLKM_EN)?;
+        let reg = interface.read_word_32(PCR_SYSCLK_CONF)?;
+        interface.write_word_32(PCR_SYSCLK_CONF, reg & !PCR_SOC_CLK_SEL)?;
+        let reg = interface.read_word_32(PCR_CPU_FREQ_CONF)?;
+        interface.write_word_32(PCR_CPU_FREQ_CONF, reg & !PCR_CPU_DIV_NUM)?;
+        let reg = interface.read_word_32(PCR_AHB_FREQ_CONF)?;
+        interface.write_word_32(PCR_AHB_FREQ_CONF, reg & !PCR_AHB_DIV_NUM)?;
+        interface.write_word_32(PCR_BUS_CLK_UPDATE, PCR_BUS_CLOCK_UPDATE)?;
 
-        // CPU reset that halts at the reset vector, like `esp_restart` without the halt.
-        // Do not use HARTRESET: after a JTAG CPU reset the USB-Serial-JTAG stops responding
-        // once the firmware boots, until the next CPU reset.
-        let cpu_cfg = interface.read_word_32(LP_AON_CPUCORE0_CFG.into())?;
-        interface.write_dm_register(Sbcs(0x447000))?;
-        interface.write_dm_register(Sbaddress0(LP_AON_CPUCORE0_CFG))?;
-        interface.write_dm_register(Sbdata0(
-            cpu_cfg | LP_AON_CPU_CORE0_SW_RESET | LP_AON_CPU_CORE0_OCD_HALT_ON_RESET,
-        ))?;
-
-        std::thread::sleep(Duration::from_millis(10));
-
-        let mut dmcontrol = Dmcontrol(0);
-        dmcontrol.set_dmactive(true);
-        dmcontrol.set_ackhavereset(true);
-        interface.write_dm_register(dmcontrol)?;
-
-        interface.enter_debug_mode()?;
-        interface.write_word_32(LP_AON_CPUCORE0_CFG.into(), cpu_cfg)?;
-
-        // The CPU reset clears `dcsr`. Halt on `ebreak` again for breakpoints and semihosting.
+        // The system reset clears `dcsr`. Halt on `ebreak` again for breakpoints and semihosting.
         let dcsr = interface.read_csr_progbuf(DCSR)?;
         interface.write_csr(DCSR, dcsr | DCSR_EBREAKM | DCSR_EBREAKS | DCSR_EBREAKU)?;
 
