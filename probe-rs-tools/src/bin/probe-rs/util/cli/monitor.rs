@@ -6,6 +6,7 @@ use std::ops::ControlFlow;
 use std::time::Duration;
 use std::{future::Future, path::Path, time::Instant};
 
+use futures_util::FutureExt;
 use rustyline_async::{Readline, ReadlineError, ReadlineEvent, SharedWriter};
 use tokio::sync::futures::Notified;
 use tokio::sync::{Mutex, MutexGuard, Notify};
@@ -28,6 +29,10 @@ use super::{
 // When channels are discovered, it can either stay in read-only mode, or switch to interactive mode if down channels are available.
 // Interactive mode allows the user to type into the prompt, and send data to the target.
 
+/// How long the prompt holds back a line without an end. The prompt redraws below each piece of
+/// a line, which breaks escape sequences and tabs, so a line that is still arriving stays whole.
+const PARTIAL_LINE_DELAY: Duration = Duration::from_millis(500);
+
 struct MonitorUiContext {
     change_notifier: Notify,
     ui_state: Mutex<MonitorUiState>,
@@ -44,6 +49,7 @@ impl MonitorUiContext {
             selected_down_channel,
             serial_input: false,
             shared_writer: None,
+            partial_line_since: None,
         });
         Self {
             change_notifier,
@@ -102,7 +108,10 @@ struct MonitorUiState {
     /// The target serial port sent data, so it can receive input too.
     serial_input: bool,
     shared_writer: Option<SharedWriter>,
+    /// When the line started that `shared_writer` holds back because it has no end yet.
+    partial_line_since: Option<Instant>,
 }
+
 /// A target of the user input.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InputTarget {
@@ -126,10 +135,42 @@ impl MonitorUiState {
     }
 
     fn print(&mut self, message: &str) {
-        if let Some(writer) = self.shared_writer.as_mut() {
-            _ = writer.write_all(message.as_bytes());
-        } else {
+        let Some(writer) = self.shared_writer.as_mut() else {
             print!("{message}");
+            _ = std::io::stdout().flush();
+            return;
+        };
+
+        // The prompt miscalculates the cursor position if one write contains both complete lines
+        // and the start of the next one.
+        let (lines, partial_line) = message.split_at(message.rfind('\n').map_or(0, |i| i + 1));
+        if !lines.is_empty() {
+            _ = writer.write_all(lines.as_bytes());
+            self.partial_line_since = None;
+        }
+        if !partial_line.is_empty() {
+            _ = writer.write_all(partial_line.as_bytes());
+            self.partial_line_since.get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// Shows a line that has waited for its end for [`PARTIAL_LINE_DELAY`].
+    fn flush_partial_line(&mut self) {
+        let Some(writer) = self.shared_writer.as_mut() else {
+            return;
+        };
+        if self
+            .partial_line_since
+            .is_none_or(|since| since.elapsed() < PARTIAL_LINE_DELAY)
+        {
+            return;
+        }
+
+        // `io::Write::flush` does nothing. The text stays in the writer if its queue is full.
+        // Waiting for space can deadlock, because the prompt also locks this state.
+        let flushed = futures_util::AsyncWriteExt::flush(writer).now_or_never();
+        if flushed.is_some() {
+            self.partial_line_since = None;
         }
     }
 
@@ -198,6 +239,14 @@ pub async fn monitor(
         pending().await
     };
 
+    let partial_lines = async {
+        let mut interval = tokio::time::interval(Duration::from_millis(100));
+        loop {
+            interval.tick().await;
+            ui_context.lock().await.flush_partial_line();
+        }
+    };
+
     // We exit when one of the futures cancels the session and the monitor exits.
     // TODO: this should be a loop
     let result = tokio::select! {
@@ -207,6 +256,7 @@ pub async fn monitor(
         // a cancellation event, then the monitor future will handle the rest.
         _ = ui => unreachable!(),
         _ = terminate => unreachable!(),
+        _ = partial_lines => unreachable!(),
     };
 
     let (print_stack_trace, result) =
