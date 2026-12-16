@@ -1,1 +1,1 @@
-The `allow` and `deny` lists of a `probe-rs serve` user are probe selectors: an entry covers each probe it would select, so `VID:PID` covers every serial number of that probe, and a list with an invalid entry is rejected when the config is read.
+A `probe-rs serve` user can only use the probes that `access` allows: without `access` there are none, and `deny` lists are no longer accepted. An `allow` list takes probe selectors, as in `--probe`.

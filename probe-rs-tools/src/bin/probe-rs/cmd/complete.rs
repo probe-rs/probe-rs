@@ -156,13 +156,10 @@ pub fn list_probes(lister: &Lister, starts_with: &str) -> Result<String> {
         if probe.identifier.starts_with(starts_with) {
             let selector = match &probe.transport {
                 ProbeTransport::Usb(usb) => format!(
-                    "{vid:04x}\\:{pid:04x}{sn}",
+                    "{vid:04x}\\:{pid:04x}\\:{sn}",
                     vid = usb.vendor_id,
                     pid = usb.product_id,
-                    sn = usb
-                        .serial_number
-                        .as_ref()
-                        .map_or(String::new(), |v| format!("\\:{v}")),
+                    sn = usb.serial_number.as_deref().unwrap_or_default(),
                 ),
                 transport => transport.to_string().replace(':', "\\:"),
             };

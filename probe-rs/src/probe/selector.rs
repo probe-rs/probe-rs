@@ -77,7 +77,7 @@ impl DebugProbeSelector {
         }
     }
 
-    /// Returns whether a probe that `probe` selects matches this selector.
+    /// Returns whether every probe that `probe` selects matches this selector.
     pub fn matches_selector(&self, probe: &DebugProbeSelector) -> bool {
         match (self, probe) {
             (DebugProbeSelector::Usb(selector), DebugProbeSelector::Usb(probe)) => {
@@ -245,8 +245,12 @@ impl UsbSelector {
         )
     }
 
-    /// Returns whether a probe that `probe` selects matches this selector.
+    /// Returns whether every probe that `probe` selects matches this selector.
     pub fn matches_selector(&self, probe: &UsbSelector) -> bool {
+        // `VID:PID` selects probes with any serial number, also when this selector is `VID:PID:`.
+        if self.serial_number.is_some() && probe.serial_number.is_none() {
+            return false;
+        }
         self.match_probe_selector(
             probe.vendor_id,
             probe.product_id,
@@ -357,7 +361,8 @@ impl From<DebugProbeInfo> for DebugProbeSelector {
             ProbeTransport::Usb(selector) => DebugProbeSelector::Usb(UsbSelector {
                 vendor_id: selector.vendor_id,
                 product_id: selector.product_id,
-                serial_number: selector.serial_number,
+                // `VID:PID:` selects the probe without a serial number, `VID:PID` any probe.
+                serial_number: Some(selector.serial_number.unwrap_or_default()),
                 interface: selector.interface,
                 usb_location: selector.usb_location,
             }),
@@ -374,7 +379,7 @@ impl From<&DebugProbeInfo> for DebugProbeSelector {
             ProbeTransport::Usb(selector) => DebugProbeSelector::Usb(UsbSelector {
                 vendor_id: selector.vendor_id,
                 product_id: selector.product_id,
-                serial_number: selector.serial_number.clone(),
+                serial_number: Some(selector.serial_number.clone().unwrap_or_default()),
                 interface: selector.interface,
                 usb_location: selector.usb_location.clone(),
             }),
@@ -632,6 +637,19 @@ mod test {
                 .parse::<DebugProbeSelector>()
                 .is_err()
         );
+    }
+
+    #[test]
+    fn selector_must_match_every_probe_of_the_other() {
+        let matches = |selector: &str, probe: &str| usb(selector).matches_selector(&usb(probe));
+
+        assert!(matches("1234:5678", "1234:5678"));
+        assert!(matches("1234:5678", "1234:5678:"));
+        assert!(matches("1234:5678", "1234:5678:B"));
+        assert!(matches("1234:5678:", "1234:5678:"));
+        assert!(!matches("1234:5678:", "1234:5678"));
+        assert!(!matches("1234:5678:", "1234:5678:B"));
+        assert!(!matches("1234:5678:B", "1234:5678"));
     }
 
     #[test]

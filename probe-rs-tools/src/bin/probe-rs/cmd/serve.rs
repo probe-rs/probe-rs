@@ -68,8 +68,13 @@ impl ServerConfig {
 pub(crate) struct ServerUser {
     pub name: String,
     pub token: String,
-    #[serde(default)]
+    /// The probes that the user may use: none, unless the config names them.
+    #[serde(default = "no_probes")]
     pub access: ProbeAccess,
+}
+
+fn no_probes() -> ProbeAccess {
+    ProbeAccess::Allow(Vec::new())
 }
 
 struct ServerState {
@@ -147,6 +152,15 @@ impl Cmd {
             return self
                 .run_unix(&PathBuf::from(socket_path), config, probe_broker)
                 .await;
+        }
+
+        for user in &config.users {
+            if matches!(&user.access, ProbeAccess::Allow(allow) if allow.is_empty()) {
+                tracing::warn!(
+                    "User {} can't use any probes. List the probes in `access`, or set it to \"all\".",
+                    user.name
+                );
+            }
         }
 
         self.run_tcp(config, probe_broker).await
@@ -521,12 +535,39 @@ async fn handle_unix_rpc(stream: tokio::net::UnixStream, probe_broker: Arc<Probe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use figment2::{
+        Figment,
+        providers::{Format as _, Toml},
+    };
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
 
     const TIMEOUT: Duration = Duration::from_secs(1);
     // Smaller than the reply to `ListChipFamiliesEndpoint`.
     const PIECE_LEN: usize = 1024;
+
+    #[test]
+    fn users_access_only_the_probes_in_the_config() {
+        let user = |access: &str| {
+            let toml = format!("name = \"user\"\ntoken = \"secret\"\n{access}");
+            Figment::from(Toml::string(&toml))
+                .extract::<ServerUser>()
+                .ok()
+        };
+
+        let default = user("").unwrap().access;
+        assert!(matches!(default, ProbeAccess::Allow(allow) if allow.is_empty()));
+
+        let all = user("access = \"all\"").unwrap().access;
+        assert!(matches!(all, ProbeAccess::All));
+
+        let listed = user("access = { allow = [\"0483:3748:A\"] }")
+            .unwrap()
+            .access;
+        assert!(matches!(listed, ProbeAccess::Allow(allow) if allow.len() == 1));
+
+        assert!(user("access = { deny = [\"0483:3748:A\"] }").is_none());
+    }
 
     /// The server must end the websocket with a close frame, so that the
     /// client can tell a refused login from a lost connection.

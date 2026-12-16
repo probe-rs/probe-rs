@@ -181,7 +181,8 @@ pub(super) fn open_device(
             let mut device_match = info.vendor_id() == vid && info.product_id() == pid;
 
             if let Some(sn) = sn {
-                device_match &= Some(sn) == info.serial_number();
+                // `VID:PID:` selects the probe without a serial number.
+                device_match &= sn == info.serial_number().unwrap_or("");
             }
 
             if let Some(hid_interface) = hid_device_info.as_ref().and_then(|info| {
