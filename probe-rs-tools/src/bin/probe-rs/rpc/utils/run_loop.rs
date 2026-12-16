@@ -80,9 +80,11 @@ impl RunLoop {
     /// * A core that halts for another reason, or is disabled, is polled until it runs again.
     ///   When no core can run, the predicate gets the halt of the core that halted last.
     ///
+    /// The firmware can reset or turn off a core other than [`Self::core_id`], so a core that does
+    /// not answer a poll counts as disabled.
+    ///
     /// A halt that a core is in when the run loop starts is left over from the reset or from an
-    /// earlier run. The run loop polls the core until it runs. An error on any core ends the run
-    /// loop.
+    /// earlier run. The run loop polls the core until it runs. Any other error ends the run loop.
     ///
     /// Upon halt the predicate is invoked with the halt reason:
     /// * If the predicate returns `Ok(Some(r))` the run loop returns `Ok(ReturnReason::Predicate(r))`.
@@ -277,7 +279,10 @@ fn vector_catches(
 }
 
 /// Sets the vector catches of a halted core.
-fn set_vector_catches(core: &mut Core<'_>, catches: [(bool, VectorCatchCondition); 4]) {
+fn set_vector_catches(
+    core: &mut Core<'_>,
+    catches: [(bool, VectorCatchCondition); 4],
+) -> Result<(), Error> {
     for (enabled, condition) in catches {
         let result = if enabled {
             core.enable_vector_catch(condition)
@@ -286,11 +291,10 @@ fn set_vector_catches(core: &mut Core<'_>, catches: [(bool, VectorCatchCondition
         };
         match result {
             Ok(_) | Err(Error::NotImplemented(_)) => {}
-            Err(e) => {
-                tracing::error!("Failed to set vector catch {:?}: {:?}", condition, e)
-            }
+            Err(error) => return Err(error),
         }
     }
+    Ok(())
 }
 
 /// Sets the vector catches of the core that the run loop starts, with the reset catch.
@@ -314,32 +318,11 @@ fn set_started_catches(core: &mut Core<'_>, vector_catch: VectorCatchConfig) -> 
         }
     }
 
-    set_vector_catches(core, vector_catches(vector_catch, vector_catch.catch_reset));
+    let catches = vector_catches(vector_catch, vector_catch.catch_reset);
+    if let Err(error) = set_vector_catches(core, catches) {
+        tracing::error!("Failed to set the vector catches: {error:?}");
+    }
     Ok(())
-}
-
-/// Sets the vector catches of a core other than the started one. The core must be halted for this.
-/// A core that runs is resumed after it, and one that is halted stays so: the run loop does not
-/// start it. Returns `false` for a locked-up core, which is left alone until a reset.
-fn set_catches_halted(core: &mut Core<'_>, vector_catch: VectorCatchConfig) -> Result<bool> {
-    let status = core.status()?;
-    if status == CoreStatus::LockedUp {
-        return Ok(false);
-    }
-    let running = !status.is_halted();
-    if running && let Err(error) = core.halt(Duration::from_millis(100)) {
-        // The halt request stays until the core halts. Take it back, so the core does not halt
-        // later for no reason.
-        _ = core.run();
-        return Err(error.into());
-    }
-    set_vector_catches(core, vector_catches(vector_catch, false));
-    // The core can halt by itself before the halt request, for example on a semihosting call.
-    // Then it stays halted for its poll.
-    if running && core.status()? == CoreStatus::Halted(HaltReason::Request) {
-        core.run()?;
-    }
-    Ok(true)
 }
 
 /// The run loop's view of every core.
@@ -359,9 +342,11 @@ impl Cores {
         let needs_vector_catch = vector_catch.any();
         let cores = (0..core_count)
             .map(|id| {
-                let mut core = WatchedCore::new(id, start);
+                let mut core = WatchedCore::new(id, id == started, start);
                 // The started core gets its catches when it starts.
-                core.catches_pending = needs_vector_catch && id != started;
+                if needs_vector_catch && !core.started {
+                    core.catches = Catches::Pending;
+                }
                 core
             })
             .collect();
@@ -385,7 +370,9 @@ impl Cores {
         if core.status()? == CoreStatus::LockedUp {
             // Only a reset takes the core out of a lockup. Until then the lockup is stale, and the
             // core gets the catches of the other cores once it runs.
-            self.cores[core_id].catches_pending = self.vector_catch.any();
+            if self.vector_catch.any() {
+                self.cores[core_id].catches = Catches::Pending;
+            }
             return Ok(());
         }
         if self.vector_catch.any() {
@@ -471,10 +458,11 @@ impl Cores {
     fn confirm_stopped(&mut self, session: &mut Session) -> Result<bool> {
         let mut stopped = true;
         for core in &mut self.cores {
-            let status = match session.core(core.id) {
-                Ok(mut handle) => Some(handle.status()?),
+            let status = match read_status(session, core.id) {
+                Ok(status) => Some(status),
                 Err(Error::CoreDisabled(_)) => None,
-                Err(error) => return Err(error.into()),
+                Err(error) if core.started => return Err(error.into()),
+                Err(_) => None,
             };
             if !core.is_still_stopped(status) {
                 core.next_poll = Some(Instant::now());
@@ -494,6 +482,11 @@ impl Cores {
             .min()
             .unwrap_or_else(|| Instant::now() + CORE_POLL_INTERVAL)
     }
+}
+
+fn read_status(session: &mut Session, core_id: usize) -> Result<CoreStatus, Error> {
+    let mut core = session.core(core_id)?;
+    core.status()
 }
 
 /// Fails the host call of a core, and runs the core if it is still at the call.
@@ -588,7 +581,7 @@ enum WatchState {
     Unseen,
     /// The core runs or sleeps.
     Running,
-    /// The core is disabled.
+    /// The core is disabled, or does not answer.
     Disabled,
     /// The core is halted for a reason other than a semihosting call.
     Halted(HaltReason),
@@ -609,43 +602,73 @@ enum WatchAction {
     Wait,
 }
 
+/// The vector catches of a core other than the started one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Catches {
+    /// The run loop has nothing to set.
+    Done,
+    /// The catches wait until the core can be reached.
+    Pending,
+    /// The run loop asked the core to halt for the catches, and did not resume it yet.
+    Halting,
+}
+
 /// A core of the run loop, which it observes with `status()`.
 ///
-/// A core ends the run loop through a semihosting call, an exception, a lockup or an error. A
-/// core that is disabled, or halted for another reason, is polled until it runs again.
+/// A core ends the run loop through a semihosting call, an exception or a lockup, and the started
+/// core also through an error. A core that is disabled, or halted for another reason, is polled
+/// until it runs again.
 struct WatchedCore {
     id: usize,
+    /// Whether the run loop started this core, and polls RTT through it.
+    started: bool,
     state: WatchState,
     /// When the core halted while the run loop ran. `None` for a halt from before the start.
     halted_at: Option<Instant>,
     /// When the core is due. `None` polls it at every pass of the run loop.
     next_poll: Option<Instant>,
     calls: CallBackoff,
-    /// The vector catches wait until the core can be reached.
-    catches_pending: bool,
+    catches: Catches,
 }
 
 impl WatchedCore {
-    fn new(id: usize, start: Instant) -> Self {
+    fn new(id: usize, started: bool, start: Instant) -> Self {
         Self {
             id,
+            started,
             state: WatchState::Unseen,
             halted_at: None,
             next_poll: Some(start),
             calls: CallBackoff::default(),
-            catches_pending: false,
+            catches: Catches::Done,
         }
     }
 
     /// Records the state of the core when the run loop starts. A semihosting call other than an
     /// exit goes to the predicate at the first poll.
     fn record_start(&mut self, session: &mut Session) -> Result<()> {
-        match session.core(self.id) {
-            Ok(mut core) => _ = self.observe(core.status()?),
-            Err(Error::CoreDisabled(_)) => self.enter(WatchState::Disabled),
-            Err(error) => return Err(error.into()),
+        match read_status(session, self.id) {
+            Ok(status) => _ = self.observe(status),
+            Err(error) => _ = self.on_unreachable(error)?,
         }
         Ok(())
+    }
+
+    /// Records that the core cannot be reached. Returns the time until the next poll, or `None` to
+    /// poll at every pass of the run loop.
+    fn on_unreachable(&mut self, error: Error) -> Result<Option<Duration>> {
+        let interval = match error {
+            // Retry at every pass of the run loop, so a hart that leaves reset is configured
+            // before it can panic.
+            Error::CoreDisabled(_) => None,
+            error if self.started => return Err(error.into()),
+            error => {
+                tracing::debug!("Core {} does not answer: {error:?}", self.id);
+                Some(CORE_POLL_INTERVAL)
+            }
+        };
+        self.enter(WatchState::Disabled);
+        Ok(interval)
     }
 
     /// Returns whether the core is due for a poll.
@@ -706,35 +729,17 @@ impl WatchedCore {
         handler: &mut Handler<'_, '_, R>,
         reply: Option<HostReply>,
     ) -> Result<Poll<R>> {
-        let mut core = match session.core(self.id) {
-            Ok(core) => core,
-            Err(Error::CoreDisabled(_)) => {
+        let (mut core, status) = match self.reach(session, vector_catch) {
+            Ok(reached) => reached,
+            Err(error) => {
                 if self.is_waiting() {
-                    // The hart was reset, so it does not wait for the call any more.
+                    // The core was reset, so it does not wait for the call any more.
                     handler.host.forget(self.id);
                 }
-                self.enter(WatchState::Disabled);
-                // Retry at every pass of the run loop, so a hart that leaves reset is configured
-                // before it can panic.
-                return Ok(Poll::Again(None));
+                return Ok(Poll::Again(self.on_unreachable(error)?));
             }
-            Err(error) => return Err(error.into()),
         };
 
-        if self.catches_pending {
-            match set_catches_halted(&mut core, vector_catch) {
-                Ok(done) => self.catches_pending = !done,
-                Err(error) => {
-                    self.catches_pending = false;
-                    tracing::warn!(
-                        "Failed to set the vector catches of core {}: {error:?}",
-                        self.id
-                    );
-                }
-            }
-        }
-
-        let status = core.status()?;
         if let (WatchState::Waiting(halt), Some(reply)) = (self.state, reply) {
             if halt.is_current(status, &mut core)? {
                 handler.host.on_reply(reply, &mut core)?;
@@ -754,6 +759,76 @@ impl WatchedCore {
             WatchAction::LockedUp => Ok(Poll::Return(ReturnReason::LockedUp)),
             WatchAction::Predicate(reason) => self.on_halt(reason, &mut core, handler),
         }
+    }
+
+    /// Reads the status of the core, after it sets the vector catches that wait for it.
+    fn reach<'s>(
+        &mut self,
+        session: &'s mut Session,
+        vector_catch: VectorCatchConfig,
+    ) -> Result<(Core<'s>, CoreStatus), Error> {
+        let mut core = session.core(self.id)?;
+        if self.catches == Catches::Done {
+            let status = core.status()?;
+            return Ok((core, status));
+        }
+
+        let result = self.set_catches(&mut core, vector_catch);
+        let status = core.status()?;
+        if let Err(error) = result {
+            if self.is_own_halt(status) {
+                tracing::debug!("Failed to resume core {}: {error:?}", self.id);
+            } else {
+                tracing::warn!(
+                    "Failed to set the vector catches of core {}: {error:?}",
+                    self.id
+                );
+                self.catches = Catches::Done;
+            }
+        }
+        Ok((core, status))
+    }
+
+    /// Sets the vector catches. The core must be halted for this. A core that runs is resumed after
+    /// it, and one that is halted stays so: the run loop does not start it. A locked-up core is left
+    /// alone until a reset.
+    fn set_catches(
+        &mut self,
+        core: &mut Core<'_>,
+        vector_catch: VectorCatchConfig,
+    ) -> Result<(), Error> {
+        let status = core.status()?;
+        if status == CoreStatus::LockedUp {
+            return Ok(());
+        }
+        if !status.is_halted() {
+            self.catches = Catches::Halting;
+            if let Err(error) = core.halt(Duration::from_millis(100)) {
+                // The halt request stays until the core halts. Take it back, so the core does not
+                // halt later for no reason.
+                _ = core.run();
+                return Err(error);
+            }
+        }
+        let result = set_vector_catches(core, vector_catches(vector_catch, false));
+        // The core can halt by itself before the halt request, for example on a semihosting call.
+        // Then it stays halted for its poll.
+        let status = core.status()?;
+        if self.is_own_halt(status) {
+            core.run()?;
+        }
+        self.catches = Catches::Done;
+        result
+    }
+
+    /// Returns whether the core is in the halt that the run loop asked for. [`Core::run`] steps
+    /// first, so a resume that failed can leave a step as the reason.
+    fn is_own_halt(&self, status: CoreStatus) -> bool {
+        self.catches == Catches::Halting
+            && matches!(
+                status,
+                CoreStatus::Halted(HaltReason::Request | HaltReason::Step)
+            )
     }
 
     /// Runs the predicate on a halt.
@@ -1009,7 +1084,7 @@ mod tests {
     ));
 
     fn watched() -> WatchedCore {
-        WatchedCore::new(1, Instant::now())
+        WatchedCore::new(1, false, Instant::now())
     }
 
     #[test]
@@ -1205,7 +1280,7 @@ mod tests {
         let now = Instant::now();
         let mut every_pass = watched();
         every_pass.next_poll = None;
-        let polled = WatchedCore::new(1, now + CORE_POLL_INTERVAL);
+        let polled = WatchedCore::new(1, false, now + CORE_POLL_INTERVAL);
         let cores = Cores {
             cores: vec![every_pass, polled],
             vector_catch: VectorCatchConfig::default(),
@@ -1237,5 +1312,37 @@ mod tests {
 
         assert!(!deadline.check(start + ms(1049), false, ms(50)));
         assert!(deadline.check(start + ms(1050), false, ms(0)));
+    }
+
+    #[test]
+    fn a_core_that_does_not_answer_is_polled_until_it_runs() {
+        let mut core = watched();
+        core.observe(CoreStatus::Running);
+
+        let interval = core.on_unreachable(Error::Timeout).unwrap();
+        assert_eq!(interval, Some(CORE_POLL_INTERVAL));
+        assert!(core.is_stopped());
+
+        assert_eq!(core.observe(CoreStatus::Running), WatchAction::Wait);
+        assert_eq!(core.state, WatchState::Running);
+    }
+
+    #[test]
+    fn an_error_on_the_started_core_ends_the_run() {
+        let mut core = WatchedCore::new(0, true, Instant::now());
+
+        assert!(core.on_unreachable(Error::Timeout).is_err());
+    }
+
+    #[test]
+    fn only_a_halt_that_the_run_loop_asked_for_is_its_own() {
+        let mut core = watched();
+        core.catches = Catches::Pending;
+        assert!(!core.is_own_halt(CoreStatus::Halted(HaltReason::Request)));
+
+        core.catches = Catches::Halting;
+        assert!(core.is_own_halt(CoreStatus::Halted(HaltReason::Request)));
+        assert!(core.is_own_halt(CoreStatus::Halted(HaltReason::Step)));
+        assert!(!core.is_own_halt(CoreStatus::Halted(WRITE)));
     }
 }
