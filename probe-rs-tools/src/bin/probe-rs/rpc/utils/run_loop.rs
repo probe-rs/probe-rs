@@ -165,16 +165,30 @@ impl RunLoop {
             cores.start(&mut session, self.core_id)?;
         }
 
+        let result = self.poll_until_end(shared_session, &mut cores, poller, timeout, handler);
+        cores.end_calls(&mut shared_session.session_blocking(), handler.host);
+        result
+    }
+
+    /// Polls the cores and RTT until there is a reason to end the run loop.
+    fn poll_until_end<R>(
+        &self,
+        shared_session: &SessionState<'_>,
+        cores: &mut Cores,
+        poller: &mut impl RunLoopPoller,
+        timeout: Option<Duration>,
+        handler: &mut Handler<'_, '_, R>,
+    ) -> Result<ReturnReason<R>> {
         let start = Instant::now();
         // `None` while the poller wants no poll.
         let mut next_rtt_poll = Some(start);
         let mut reply = None;
 
-        let result = (|| loop {
+        loop {
             {
                 let mut session = shared_session.session_blocking();
 
-                let end = self.poll_cores(&mut cores, &mut session, handler, &mut reply)?;
+                let end = self.poll_cores(cores, &mut session, handler, &mut reply)?;
 
                 // Poll RTT after the halt checks, so one last poll after the end flushes
                 // messages that the firmware printed before it stopped, such as a panic message.
@@ -203,10 +217,7 @@ impl RunLoop {
             let next = cores.next_poll(next_rtt_poll);
             let wait = next.saturating_duration_since(Instant::now());
             reply = handler.host.wait(wait);
-        })();
-
-        cores.end_calls(&mut shared_session.session_blocking(), handler.host);
-        result
+        }
     }
 
     /// Polls the cores that are due. Returns a reason to end the run loop.
