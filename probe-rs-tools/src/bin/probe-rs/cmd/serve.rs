@@ -561,10 +561,10 @@ mod tests {
         let all = user("access = \"all\"").unwrap().access;
         assert!(matches!(all, ProbeAccess::All));
 
-        let listed = user("access = { allow = [\"0483:3748:A\"] }")
+        let listed = user("access = { allow = [\"usb://*\", \"dev://sifli@A\"] }")
             .unwrap()
             .access;
-        assert!(matches!(listed, ProbeAccess::Allow(allow) if allow.len() == 1));
+        assert!(matches!(listed, ProbeAccess::Allow(allow) if allow.len() == 2));
 
         assert!(user("access = { deny = [\"0483:3748:A\"] }").is_none());
     }
