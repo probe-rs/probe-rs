@@ -2,10 +2,7 @@
 
 use super::{
     CortexMState, Dfsr,
-    cortex_m::{
-        clear_dfsr_if_set, clear_step_before_reset, enable_halting_debug, exit_halt,
-        read_debug_status, set_vector_catch,
-    },
+    cortex_m::{clear_dfsr_if_set, clear_step_before_reset, exit_halt, read_debug_status},
     registers::cortex_m::*,
 };
 use crate::{
@@ -497,6 +494,9 @@ impl<'probe> Armv6m<'probe> {
     fn read_status(&mut self, expect_halt: bool) -> Result<CoreStatus, Error> {
         let (dhcsr, dfsr) = read_debug_status(&mut *self.memory, expect_halt)?;
 
+        self.state
+            .restore_after_debug_reset(&mut *self.memory, dhcsr.c_debugen())?;
+
         if dhcsr.s_lockup() {
             tracing::debug!(
                 "The core is in locked up status as a result of an unrecoverable exception"
@@ -597,6 +597,7 @@ impl CoreInterface for Armv6m<'_> {
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         // TODO: Generic halt support
+        self.state.check_debug_reset(&mut *self.memory)?;
         self.state.clear_pending_step();
         self.state.pc_written = false;
 
@@ -649,6 +650,8 @@ impl CoreInterface for Armv6m<'_> {
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
         self.state.hw_breakpoints_enabled = false;
+        // The reset can clear DEMCR, as on the RP2040.
+        self.state.try_restore_vector_catches(&mut *self.memory);
         Ok(())
     }
 
@@ -690,6 +693,7 @@ impl CoreInterface for Armv6m<'_> {
         }
 
         self.reset_catch_clear()?;
+        self.state.restore_vector_catches(&mut *self.memory)?;
 
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
@@ -945,12 +949,13 @@ impl CoreInterface for Armv6m<'_> {
 
     #[tracing::instrument(skip(self))]
     fn enable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
-        enable_halting_debug(&mut *self.memory)?;
-        set_vector_catch(&mut *self.memory, condition, true)
+        self.state
+            .enable_vector_catch(&mut *self.memory, condition, false)
     }
 
     fn disable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
-        set_vector_catch(&mut *self.memory, condition, false)
+        self.state
+            .disable_vector_catch(&mut *self.memory, condition, false)
     }
 }
 
@@ -962,5 +967,43 @@ impl CoreMemoryInterface for Armv6m<'_> {
     }
     fn memory_mut(&mut self) -> &mut dyn MemoryInterface<Self::ErrorType> {
         self.memory.as_mut()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Armv6m, Demcr, Dfsr, Dhcsr};
+    use crate::architecture::arm::core::{CortexMState, mock::MockProbe};
+    use crate::architecture::arm::sequences::DefaultArmSequence;
+    use crate::{CoreInterface, CoreStatus, HaltReason, MemoryMappedRegister};
+
+    #[test]
+    fn a_status_read_restores_the_catches_after_a_debug_reset() {
+        const C_DEBUGEN: u32 = 1 << 0;
+        const VC_HARDERR: u32 = 1 << 10;
+        let (dhcsr, demcr) = (Dhcsr::get_mmio_address(), Demcr::get_mmio_address());
+        let dfsr = Dfsr::get_mmio_address();
+
+        let mut state = CortexMState::new();
+        state.initialize();
+        state.vector_catches = VC_HARDERR;
+        state.current_state = CoreStatus::Halted(HaltReason::Request);
+        state.hw_breakpoints_enabled = true;
+
+        let mut probe = MockProbe::new(0);
+        probe.expected_read(dhcsr, 0);
+        probe.expected_read(dfsr, 0);
+        probe.expected_read(demcr, 0);
+        probe.expected_write(demcr, VC_HARDERR);
+        probe.expected_read(dhcsr, 0);
+        probe.expected_write(dhcsr, (0xA05F << 16) | C_DEBUGEN);
+        // The catches are back, so the next read changes nothing.
+        probe.expected_read(dhcsr, C_DEBUGEN);
+
+        let sequence = DefaultArmSequence::create();
+        let mut core = Armv6m::new(Box::new(probe), &mut state, sequence).unwrap();
+        assert_eq!(core.status().unwrap(), CoreStatus::Running);
+        assert!(!core.hw_breakpoints_enabled());
+        assert_eq!(core.status().unwrap(), CoreStatus::Running);
     }
 }
