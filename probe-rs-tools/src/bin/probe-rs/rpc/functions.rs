@@ -241,11 +241,9 @@ impl LimitedLister {
     /// covers a probe as a selector would select it: `VID:PID` every serial number of that
     /// probe, and each other selector the one probe that it names.
     fn is_allowed(&self, selector: &DebugProbeSelector) -> bool {
-        let covers = |entry: &DebugProbeSelector| entry.matches_selector(selector);
         match &self.probe_access {
             ProbeAccess::All => true,
-            ProbeAccess::Allow(allow) => allow.iter().any(covers),
-            ProbeAccess::Deny(deny) => !deny.iter().any(covers),
+            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.matches_selector(selector)),
         }
     }
 }
@@ -269,16 +267,14 @@ impl ProbeLister for LimitedLister {
     }
 }
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-//#[serde(rename_all = "snake_case", tag = "type", content = "probes")]
+/// The probes that a client may use.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ProbeAccess {
-    #[default]
+    /// Every probe, also probes at an address that the client chooses. Only for trusted clients.
     All,
     /// Only the probes that these selectors select.
     Allow(Vec<DebugProbeSelector>),
-    /// All probes except those that these selectors select.
-    Deny(Vec<DebugProbeSelector>),
 }
 
 /// Access to the files of the server host.
@@ -775,6 +771,7 @@ mod tests {
             selector("0483:3748"),
             selector("tcp://cmsis-dap@host:4441"),
             selector("dev://spidev@/dev/spidev0.0"),
+            selector("0403:6010-1"),
         ]));
         assert!(allow.is_allowed(&selector("0483:3748:ABC")));
         assert!(!allow.is_allowed(&selector("0483:374b:ABC")));
@@ -782,10 +779,8 @@ mod tests {
         assert!(!allow.is_allowed(&selector("tcp://xvc@host:4441")));
         assert!(allow.is_allowed(&selector("dev://spidev@/dev/spidev0.0")));
         assert!(!allow.is_allowed(&selector("dev://spidev@/dev/spidev0.1")));
-
-        let deny = LimitedLister::new(ProbeAccess::Deny(vec![selector("0483:3748:ABC")]));
-        assert!(!deny.is_allowed(&selector("0483:3748:ABC")));
-        assert!(deny.is_allowed(&selector("0483:3748:DEF")));
+        assert!(allow.is_allowed(&selector("0403:6010-1:A")));
+        assert!(!allow.is_allowed(&selector("0403:6010:A")));
     }
 
     #[tokio::test]
