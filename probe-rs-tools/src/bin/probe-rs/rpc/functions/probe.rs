@@ -10,8 +10,8 @@ use probe_rs::probe::{
 };
 use probe_rs_rpc::file::ServerPath;
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, DebugProbeEntry, ListProbesResponse, ProbeTransport,
-    SelectProbeRequest, SelectProbeResponse, SelectProbeResult, WireProtocol,
+    AttachRequest, AttachResult, DebugProbeEntry, ListProbesResponse, SelectProbeRequest,
+    SelectProbeResponse, SelectProbeResult, WireProtocol,
 };
 
 use crate::rpc::SharedTargetSerial;
@@ -41,19 +41,6 @@ pub async fn select_probe(
 ) -> SelectProbeResponse {
     let lister = ctx.lister();
 
-    // Capture the requested interface before consuming the selector.
-    // Some probe types (e.g. FTDI multi-channel) list one entry per USB device
-    // without per-channel DebugProbeInfo entries; the channel is resolved at
-    // open() time via the selector. We must propagate the interface from the
-    // original selector into the returned DebugProbeEntry so that the subsequent
-    // attach() call opens the correct channel.
-    let requested_interface = request.probe.as_ref().and_then(|selector| match selector {
-        probe_rs_rpc::probe::DebugProbeSelector::Usb(selector) => selector.interface,
-        probe_rs_rpc::probe::DebugProbeSelector::Tcp(_)
-        | probe_rs_rpc::probe::DebugProbeSelector::Unix(_)
-        | probe_rs_rpc::probe::DebugProbeSelector::Device(_) => None,
-    });
-
     let mut list = lister.list_with_access(
         request
             .probe
@@ -62,25 +49,14 @@ pub async fn select_probe(
             .as_ref(),
     );
 
-    // If the probe entry does not carry an interface (common for FTDI probes)
-    // but the caller requested one, copy it from the original selector.
-    let with_interface = |mut entry: DebugProbeEntry| {
-        if let ProbeTransport::Usb(usb) = &mut entry.transport
-            && usb.interface.is_none()
-        {
-            usb.interface = requested_interface;
-        }
-        entry
-    };
-
     match default_probe_index(list.iter().map(|item| &item.info)) {
-        Some(index) => Ok(SelectProbeResult::Success(with_interface(
+        Some(index) => Ok(SelectProbeResult::Success(
             convert::to_wire_debug_probe_entry(list.swap_remove(index)),
-        ))),
+        )),
         None if list.is_empty() => Err(OperationError::NoProbesFound.into()),
         None => Ok(SelectProbeResult::MultipleProbes(
             list.into_iter()
-                .map(|e| with_interface(convert::to_wire_debug_probe_entry(e)))
+                .map(convert::to_wire_debug_probe_entry)
                 .collect(),
         )),
     }
