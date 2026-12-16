@@ -15,69 +15,17 @@ use probe_rs::{
 };
 use probe_rs_rpc::{
     host_calls::{
-        FileKind, HostCall, HostError, HostReply, HostRequest, HostValue, MAX_CHUNK,
-        MAX_OPEN_FILES, OpenMode,
+        FIRST_HOST_HANDLE, FileKind, HostCall, HostError, HostReply, HostRequest, HostValue,
+        MAX_CHUNK, OpenMode, STDERR_HANDLE, STDOUT_HANDLE,
     },
     monitor::SemihostingEvent,
 };
 
 use crate::rpc::{HostReplies, functions::monitor::MonitorSender};
 
-#[derive(Clone, Copy)]
-enum TargetHandle {
-    Stdout,
-    Stderr,
-    /// A handle of the client.
-    Host {
-        handle: u32,
-        kind: FileKind,
-    },
-}
-
-/// The handles that the target sees. A handle is its index plus one.
-#[derive(Default)]
-struct HandleTable(Vec<Option<TargetHandle>>);
-
-impl HandleTable {
-    fn get(&self, handle: u32) -> Option<TargetHandle> {
-        *self.0.get((handle as usize).checked_sub(1)?)?
-    }
-
-    fn is_full(&self) -> bool {
-        self.0.iter().flatten().count() >= MAX_OPEN_FILES
-    }
-
-    fn add(&mut self, handle: TargetHandle) -> NonZeroU32 {
-        let index = self.0.iter().position(Option::is_none).unwrap_or_else(|| {
-            self.0.push(None);
-            self.0.len() - 1
-        });
-        self.0[index] = Some(handle);
-        NonZeroU32::new(index as u32 + 1).expect("an index plus one is not zero")
-    }
-
-    fn remove(&mut self, handle: u32) {
-        if let Some(entry) = (handle as usize)
-            .checked_sub(1)
-            .and_then(|index| self.0.get_mut(index))
-        {
-            *entry = None;
-        }
-    }
-
-    /// Removes `handle` if it still leads to the client handle `client`. Another core can close
-    /// the handle first, and an open can then reuse it.
-    fn remove_host(&mut self, handle: u32, client: u32) {
-        if matches!(self.get(handle), Some(TargetHandle::Host { handle, .. }) if handle == client) {
-            self.remove(handle);
-        }
-    }
-}
-
 /// A read or write, which moves one chunk with each request to the client.
+#[derive(Default)]
 struct Transfer {
-    handle: u32,
-    kind: FileKind,
     /// The number of bytes that are done.
     done: u32,
     /// The length of the chunk that the client works on.
@@ -85,22 +33,13 @@ struct Transfer {
 }
 
 impl Transfer {
-    fn new(handle: u32, kind: FileKind) -> Self {
-        Self {
-            handle,
-            kind,
-            done: 0,
-            chunk: 0,
-        }
-    }
-
     /// Records that the client moved `moved` bytes of the chunk. Returns whether another chunk
     /// follows.
-    fn advance(&mut self, moved: u32, total: u32) -> bool {
+    fn advance(&mut self, kind: FileKind, moved: u32, total: u32) -> bool {
         self.done += moved;
         // A stream returns what it has. Another read could block for a long time, so only a file
         // gets the next chunk.
-        moved == self.chunk && self.done < total && self.kind == FileKind::File
+        moved == self.chunk && self.done < total && kind == FileKind::File
     }
 }
 
@@ -113,18 +52,12 @@ enum PendingCall {
     },
     Close {
         request: CloseRequest,
-        /// The handle of the target.
-        target: u32,
-        /// The handle of the client.
-        handle: u32,
     },
     Seek {
         request: SeekRequest,
-        handle: u32,
     },
     FileLength {
         request: FileLengthRequest,
-        handle: u32,
     },
     Read {
         request: ReadRequest,
@@ -141,7 +74,6 @@ pub struct SemihostingHandler<'a> {
     sender: &'a MonitorSender,
     /// `None` if the client has no file mappings.
     replies: Option<HostReplies>,
-    handles: HandleTable,
     /// What `SYS_ERRNO` reports.
     last_error: Option<HostError>,
     /// The call of each core that waits for the client, with its id.
@@ -153,7 +85,6 @@ impl<'a> SemihostingHandler<'a> {
         Self {
             sender,
             replies,
-            handles: HandleTable::default(),
             last_error: None,
             pending: HashMap::new(),
         }
@@ -187,17 +118,17 @@ impl<'a> SemihostingHandler<'a> {
             SemihostingCommand::Close(request) => self.on_close(request, core)?,
             SemihostingCommand::Write(request) => self.on_write(request, core)?,
             SemihostingCommand::Read(request) => self
-                .client_handle("read from", request.file_handle())
-                .map(|(handle, kind)| PendingCall::Read {
+                .accept_host_handle("read from", request.file_handle())
+                .then(|| PendingCall::Read {
                     request,
-                    transfer: Transfer::new(handle, kind),
+                    transfer: Transfer::default(),
                 }),
             SemihostingCommand::Seek(request) => self
-                .client_handle("seek in", request.file_handle())
-                .map(|(handle, _)| PendingCall::Seek { request, handle }),
+                .accept_host_handle("seek in", request.file_handle())
+                .then_some(PendingCall::Seek { request }),
             SemihostingCommand::FileLength(request) => self
-                .client_handle("read the file length of", request.file_handle())
-                .map(|(handle, _)| PendingCall::FileLength { request, handle }),
+                .accept_host_handle("read the file length of", request.file_handle())
+                .then_some(PendingCall::FileLength { request }),
             SemihostingCommand::WriteConsole(request) => {
                 self.send_output("stdout", request.read(core)?.into_bytes());
                 None
@@ -231,24 +162,21 @@ impl<'a> SemihostingHandler<'a> {
             });
     }
 
-    /// Returns the client handle of a target handle. Logs why there is none, and records the error.
-    fn client_handle(&mut self, action: &str, handle: u32) -> Option<(u32, FileKind)> {
-        match self.handles.get(handle) {
-            Some(TargetHandle::Host { handle, kind }) => return Some((handle, kind)),
-            Some(_) => {
-                tracing::warn!(
-                    "Target wanted to {action} the console handle {handle}, \
-                    but probe-rs does not support this operation. Continuing..."
-                );
-            }
-            None => {
-                tracing::warn!(
-                    "Target wanted to {action} invalid file handle {handle}. Continuing..."
-                );
-            }
+    /// Returns whether the client can answer a call on `handle`. Otherwise logs why not, and records
+    /// the error.
+    fn accept_host_handle(&mut self, action: &str, handle: u32) -> bool {
+        if console_stream(handle).is_some() {
+            tracing::warn!(
+                "Target wanted to {action} the console handle {handle}, \
+                but probe-rs does not support this operation. Continuing..."
+            );
+        } else if self.replies.is_none() {
+            tracing::warn!("Target wanted to {action} invalid file handle {handle}. Continuing...");
+        } else {
+            return true;
         }
         self.last_error = Some(HostError::BadHandle);
-        None
+        false
     }
 
     fn on_open(
@@ -266,15 +194,10 @@ impl<'a> SemihostingHandler<'a> {
             return Ok(None);
         };
 
-        if self.handles.is_full() {
-            self.last_error = Some(HostError::TooManyFiles);
-            return Ok(None);
-        }
-
         if path == ":tt" {
             let handle = match request.mode().as_bytes().first() {
-                Some(b'w') => TargetHandle::Stdout,
-                Some(b'a') => TargetHandle::Stderr,
+                Some(b'w') => STDOUT_HANDLE,
+                Some(b'a') => STDERR_HANDLE,
                 _ => {
                     tracing::warn!(
                         "Target wanted to read from :tt, \
@@ -284,7 +207,7 @@ impl<'a> SemihostingHandler<'a> {
                     return Ok(None);
                 }
             };
-            let handle = self.handles.add(handle);
+            let handle = NonZeroU32::new(handle).expect("a console handle is not zero");
             request.respond_with_handle(core, handle)?;
             return Ok(None);
         }
@@ -316,27 +239,14 @@ impl<'a> SemihostingHandler<'a> {
         request: CloseRequest,
         core: &mut Core<'_>,
     ) -> anyhow::Result<Option<PendingCall>> {
-        let target_handle = request.file_handle();
-        let call = match self.handles.get(target_handle) {
-            Some(TargetHandle::Host { handle, .. }) => Some(PendingCall::Close {
-                request,
-                target: target_handle,
-                handle,
-            }),
-            Some(_) => {
-                self.handles.remove(target_handle);
-                request.success(core)?;
-                None
-            }
-            None => {
-                tracing::warn!(
-                    "Target wanted to close invalid file handle {target_handle}. Continuing..."
-                );
-                self.last_error = Some(HostError::BadHandle);
-                None
-            }
-        };
-        Ok(call)
+        let handle = request.file_handle();
+        if console_stream(handle).is_some() {
+            request.success(core)?;
+            return Ok(None);
+        }
+
+        let accepted = self.accept_host_handle("close", handle);
+        Ok(accepted.then_some(PendingCall::Close { request }))
     }
 
     fn on_write(
@@ -344,21 +254,13 @@ impl<'a> SemihostingHandler<'a> {
         request: WriteRequest,
         core: &mut Core<'_>,
     ) -> anyhow::Result<Option<PendingCall>> {
-        let stream = match self.handles.get(request.file_handle()) {
-            Some(TargetHandle::Host { handle, kind }) => {
-                let transfer = Transfer::new(handle, kind);
-                return Ok(Some(PendingCall::Write { request, transfer }));
-            }
-            Some(TargetHandle::Stdout) => "stdout",
-            Some(TargetHandle::Stderr) => "stderr",
-            None => {
-                tracing::warn!(
-                    "Target wanted to write to invalid file handle {}. Continuing...",
-                    request.file_handle()
-                );
-                self.last_error = Some(HostError::BadHandle);
-                return Ok(None);
-            }
+        let handle = request.file_handle();
+        let Some(stream) = console_stream(handle) else {
+            let accepted = self.accept_host_handle("write to", handle);
+            return Ok(accepted.then(|| PendingCall::Write {
+                request,
+                transfer: Transfer::default(),
+            }));
         };
 
         let bytes = request.read(core)?;
@@ -381,16 +283,20 @@ impl<'a> SemihostingHandler<'a> {
                 mode: *mode,
             },
             // The client answers a second close of the same handle with an error.
-            PendingCall::Close { handle, .. } => HostRequest::Close { handle: *handle },
-            PendingCall::Seek { request, handle } => HostRequest::Seek {
-                handle: *handle,
+            PendingCall::Close { request } => HostRequest::Close {
+                handle: request.file_handle(),
+            },
+            PendingCall::Seek { request } => HostRequest::Seek {
+                handle: request.file_handle(),
                 pos: request.position(),
             },
-            PendingCall::FileLength { handle, .. } => HostRequest::FileLength { handle: *handle },
+            PendingCall::FileLength { request } => HostRequest::FileLength {
+                handle: request.file_handle(),
+            },
             PendingCall::Read { request, transfer } => {
                 transfer.chunk = (request.bytes_to_read() - transfer.done).min(MAX_CHUNK);
                 HostRequest::Read {
-                    handle: transfer.handle,
+                    handle: request.file_handle(),
                     len: transfer.chunk,
                 }
             }
@@ -398,7 +304,7 @@ impl<'a> SemihostingHandler<'a> {
                 let bytes = request.read_chunk(core, transfer.done, MAX_CHUNK)?;
                 transfer.chunk = bytes.len() as u32;
                 HostRequest::Write {
-                    handle: transfer.handle,
+                    handle: request.file_handle(),
                     bytes,
                 }
             }
@@ -425,9 +331,6 @@ impl<'a> SemihostingHandler<'a> {
             Ok(value) => value,
             Err(error) => {
                 self.last_error = Some(error);
-                if let PendingCall::Close { target, handle, .. } = call {
-                    self.handles.remove_host(target, handle);
-                }
                 return finish_with_progress(&call, core);
             }
         };
@@ -447,44 +350,36 @@ impl<'a> SemihostingHandler<'a> {
         core: &mut Core<'_>,
     ) -> anyhow::Result<bool> {
         match (call, value) {
-            (PendingCall::Open { request, .. }, HostValue::Opened { handle, kind }) => {
-                let handle = self.handles.add(TargetHandle::Host { handle, kind });
+            (PendingCall::Open { request, .. }, HostValue::Opened { handle }) => {
+                let Some(handle) = host_handle(handle) else {
+                    bail!("The client opened a file with the invalid handle {handle}");
+                };
                 request.respond_with_handle(core, handle)?;
             }
-            (
-                PendingCall::Close {
-                    request,
-                    target,
-                    handle,
-                },
-                HostValue::Done,
-            ) => {
-                self.handles.remove_host(*target, *handle);
-                request.success(core)?;
-            }
-            (PendingCall::Seek { request, .. }, HostValue::Done) => request.success(core)?,
-            (PendingCall::FileLength { request, .. }, HostValue::Length(length)) => {
+            (PendingCall::Close { request }, HostValue::Done) => request.success(core)?,
+            (PendingCall::Seek { request }, HostValue::Done) => request.success(core)?,
+            (PendingCall::FileLength { request }, HostValue::Length(length)) => {
                 // A larger value does not fit the return value, which then looks like an error.
                 match i32::try_from(length) {
                     Ok(length) => request.write_length(core, length)?,
                     Err(_) => self.last_error = Some(HostError::InvalidInput),
                 }
             }
-            (PendingCall::Read { request, transfer }, HostValue::Read(bytes)) => {
+            (PendingCall::Read { request, transfer }, HostValue::Read { kind, bytes }) => {
                 if bytes.len() > transfer.chunk as usize {
                     bail!("The client sent more data than the target asked for");
                 }
                 request.write_chunk_to_target(core, transfer.done, &bytes)?;
-                if transfer.advance(bytes.len() as u32, request.bytes_to_read()) {
+                if transfer.advance(kind, bytes.len() as u32, request.bytes_to_read()) {
                     return Ok(true);
                 }
                 request.finish(core, transfer.done)?;
             }
-            (PendingCall::Write { request, transfer }, HostValue::Written(count)) => {
+            (PendingCall::Write { request, transfer }, HostValue::Written { kind, count }) => {
                 if count > transfer.chunk {
                     bail!("The client wrote more data than the target sent");
                 }
-                if transfer.advance(count, request.bytes_to_write()) {
+                if transfer.advance(kind, count, request.bytes_to_write()) {
                     return Ok(true);
                 }
                 request.finish(core, transfer.done)?;
@@ -535,6 +430,20 @@ fn finish_with_progress(call: &PendingCall, core: &mut Core<'_>) -> anyhow::Resu
     Ok(())
 }
 
+fn console_stream(handle: u32) -> Option<&'static str> {
+    match handle {
+        STDOUT_HANDLE => Some("stdout"),
+        STDERR_HANDLE => Some("stderr"),
+        _ => None,
+    }
+}
+
+/// Checks a handle that the client chose. The target must not take it for the console or an error.
+fn host_handle(handle: u32) -> Option<NonZeroU32> {
+    let valid = (FIRST_HOST_HANDLE..=i32::MAX as u32).contains(&handle);
+    NonZeroU32::new(handle).filter(|_| valid)
+}
+
 fn open_mode(mode: &str) -> Option<OpenMode> {
     Some(match mode {
         "r" | "rb" => OpenMode::Read,
@@ -551,57 +460,32 @@ fn open_mode(mode: &str) -> Option<OpenMode> {
 mod test {
     use super::*;
 
-    const HOST: TargetHandle = TargetHandle::Host {
-        handle: 7,
-        kind: FileKind::File,
-    };
-
     #[test]
-    fn handle_zero_is_invalid() {
-        let mut table = HandleTable::default();
-        table.add(HOST);
-
-        assert!(table.get(0).is_none());
-        table.remove(0);
-        assert!(table.get(1).is_some());
-    }
-
-    /// Two cores can close the same handle, and an open can reuse it before the second close ends.
-    #[test]
-    fn a_late_close_keeps_a_reused_handle() {
-        let mut table = HandleTable::default();
-        let handle = table.add(HOST).get();
-        table.remove_host(handle, 7);
-        let reopened = TargetHandle::Host {
-            handle: 8,
-            kind: FileKind::File,
-        };
-        assert_eq!(table.add(reopened).get(), handle);
-
-        table.remove_host(handle, 7);
-
-        assert!(table.get(handle).is_some());
-    }
-
-    #[test]
-    fn a_closed_target_handle_can_be_used_again() {
-        let mut table = HandleTable::default();
-        assert_eq!(table.add(TargetHandle::Stdout).get(), 1);
-        assert_eq!(table.add(TargetHandle::Stderr).get(), 2);
-
-        table.remove(1);
-        assert!(table.get(1).is_none());
-        assert_eq!(table.add(HOST).get(), 1);
-    }
-
-    #[test]
-    fn the_table_is_limited() {
-        let mut table = HandleTable::default();
-        for _ in 0..MAX_OPEN_FILES {
-            assert!(!table.is_full());
-            table.add(HOST);
+    fn a_client_handle_cannot_look_like_the_console_or_an_error() {
+        for handle in [
+            0,
+            STDOUT_HANDLE,
+            STDERR_HANDLE,
+            i32::MAX as u32 + 1,
+            u32::MAX,
+        ] {
+            assert_eq!(host_handle(handle), None, "{handle}");
         }
-        assert!(table.is_full());
+        for handle in [FIRST_HOST_HANDLE, i32::MAX as u32] {
+            assert_eq!(host_handle(handle).map(NonZeroU32::get), Some(handle));
+        }
+    }
+
+    #[test]
+    fn only_a_full_chunk_of_a_file_gets_another_chunk() {
+        for (kind, moved, more) in [
+            (FileKind::File, 10, true),
+            (FileKind::File, 9, false),
+            (FileKind::Stream, 10, false),
+        ] {
+            let mut transfer = Transfer { done: 0, chunk: 10 };
+            assert_eq!(transfer.advance(kind, moved, 20), more, "{kind:?} {moved}");
+        }
     }
 
     #[test]

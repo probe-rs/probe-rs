@@ -17,8 +17,8 @@ use std::{
 use postcard_rpc::host_client::Subscription;
 use probe_rs_rpc::HostReplyTopic;
 use probe_rs_rpc::host_calls::{
-    FileKind, HostCall, HostError, HostReply, HostRequest, HostValue, MAX_CHUNK, MAX_OPEN_FILES,
-    MAX_PATH, OpenMode,
+    FIRST_HOST_HANDLE, FileKind, HostCall, HostError, HostReply, HostRequest, HostValue, MAX_CHUNK,
+    MAX_OPEN_FILES, MAX_PATH, OpenMode,
 };
 use tokio::{
     sync::{Mutex, oneshot},
@@ -142,7 +142,14 @@ impl Handle {
         }
     }
 
-    fn kind(&self) -> &'static str {
+    fn kind(&self) -> FileKind {
+        match self {
+            Self::File(_) => FileKind::File,
+            _ => FileKind::Stream,
+        }
+    }
+
+    fn name(&self) -> &'static str {
         match self {
             Self::File(_) => "file",
             Self::Tcp(_) => "TCP stream",
@@ -167,7 +174,7 @@ impl HandleTable {
         Self {
             mappings,
             handles: HashMap::new(),
-            next_handle: 1,
+            next_handle: FIRST_HOST_HANDLE,
         }
     }
 
@@ -184,14 +191,20 @@ impl HandleTable {
                 let mut buf = vec![0; len as usize];
                 let read = entry.stream().read(&mut buf)?;
                 buf.truncate(read);
-                Ok(HostValue::Read(buf))
+                Ok(HostValue::Read {
+                    kind: entry.kind(),
+                    bytes: buf,
+                })
             }),
             HostRequest::Write { bytes, .. } if bytes.len() > MAX_CHUNK as usize => {
                 Err(HostError::InvalidInput)
             }
             HostRequest::Write { handle, bytes } => self.on_handle("write to", handle, |entry| {
                 let written = entry.stream().write(&bytes)?;
-                Ok(HostValue::Written(written as u32))
+                Ok(HostValue::Written {
+                    kind: entry.kind(),
+                    count: written as u32,
+                })
             }),
             HostRequest::Seek { handle, pos } => self.on_handle("seek in", handle, |entry| {
                 let file = entry.file()?;
@@ -217,10 +230,10 @@ impl HandleTable {
         let Some(entry) = self.handles.get_mut(&handle) else {
             return Err(not_open(action, handle));
         };
-        let kind = entry.kind();
+        let name = entry.name();
         operation(entry).map_err(|error| {
             tracing::warn!(
-                "The target wanted to {action} the {kind} with host handle {handle}, \
+                "The target wanted to {action} the {name} with handle {handle}, \
                 but it failed: {error}"
             );
             HostError::from(error)
@@ -244,20 +257,15 @@ impl HandleTable {
             tracing::warn!("The target wanted to open {path:?}, but it failed: {error}");
             HostError::from(error)
         })?;
-        let kind = match handle {
-            Handle::File(_) => FileKind::File,
-            _ => FileKind::Stream,
-        };
-
         let id = self.next_handle;
         self.next_handle += 1;
         self.handles.insert(id, handle);
-        Ok(HostValue::Opened { handle: id, kind })
+        Ok(HostValue::Opened { handle: id })
     }
 }
 
 fn not_open(action: &str, handle: u32) -> HostError {
-    tracing::warn!("The target wanted to {action} host handle {handle}, which is not open.");
+    tracing::warn!("The target wanted to {action} handle {handle}, which is not open.");
     HostError::BadHandle
 }
 
@@ -365,7 +373,7 @@ mod test {
             path: path.to_owned(),
             mode,
         })? {
-            HostValue::Opened { handle, .. } => Ok(handle),
+            HostValue::Opened { handle } => Ok(handle),
             _ => panic!("open returned another value"),
         }
     }
@@ -381,7 +389,10 @@ mod test {
                 handle,
                 bytes: CONTENTS.to_vec()
             }),
-            Ok(HostValue::Written(10))
+            Ok(HostValue::Written {
+                kind: FileKind::File,
+                count: 10
+            })
         );
         assert_eq!(
             table.run(HostRequest::FileLength { handle }),
@@ -393,7 +404,10 @@ mod test {
         );
         assert_eq!(
             table.run(HostRequest::Read { handle, len: 100 }),
-            Ok(HostValue::Read(b"89".to_vec()))
+            Ok(HostValue::Read {
+                kind: FileKind::File,
+                bytes: b"89".to_vec()
+            })
         );
         assert_eq!(
             table.run(HostRequest::Close { handle }),
@@ -467,7 +481,7 @@ mod test {
     }
 
     #[test]
-    fn a_stream_cannot_seek_or_tell_its_length() {
+    fn a_stream_takes_data_but_cannot_seek_or_tell_its_length() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut options = SemihostingOptions::new();
         options
@@ -479,6 +493,16 @@ mod test {
         let mut table = HandleTable::new(Arc::new(Mappings::new(&options).unwrap()));
 
         let handle = open(&mut table, "stream", OpenMode::ReadUpdate).unwrap();
+        assert_eq!(
+            table.run(HostRequest::Write {
+                handle,
+                bytes: b"a".to_vec()
+            }),
+            Ok(HostValue::Written {
+                kind: FileKind::Stream,
+                count: 1
+            })
+        );
         assert_eq!(
             table.run(HostRequest::Seek { handle, pos: 0 }),
             Err(HostError::InvalidInput)
@@ -498,6 +522,7 @@ mod test {
         table.run(HostRequest::Close { handle: first }).unwrap();
         let second = open(&mut table, "in/file.txt", OpenMode::Append).unwrap();
 
+        assert_eq!(first, FIRST_HOST_HANDLE);
         assert_ne!(first, second);
     }
 
