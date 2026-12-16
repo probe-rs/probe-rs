@@ -1,4 +1,9 @@
 //! SiFli UART Debug Probe, Only support SiFli chip.
+//!
+//! `dev://sifli@SERIAL` selects a board by the serial number of its USB to UART bridge, and
+//! `dev://sifli@PORT` by its serial port, for example `dev://sifli@COM5`. Use the selector that
+//! the probe list shows in an access list or a probe config: these compare selectors as text.
+//!
 //! Refer to <https://webfile.lovemcu.cn/file/user%20manual/UM5201-SF32LB52x-%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C%20V0p81.pdf#153> for specific communication formats
 
 mod arm;
@@ -7,10 +12,11 @@ use crate::Error;
 use crate::architecture::arm::sequences::ArmDebugSequence;
 use crate::architecture::arm::{ArmDebugInterface, ArmError};
 use crate::probe::sifliuart::arm::SifliUartArmDebug;
-use crate::probe::usb_util::{UsbSerialPort, usb_serial_ports};
+use crate::probe::usb_util::{UsbSerialPort, list_usb_devices, usb_serial_ports};
 use crate::probe::{
-    DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector, ProbeCreationError,
-    ProbeFactory, ProbeTransport, UsbProbeInfo, WireProtocol, list::ProbeListItem,
+    DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector, DeviceAddress,
+    ProbeCreationError, ProbeFactory, ProbeTransport, WireProtocol,
+    list::{ProbeListItem, device_node_accessibility},
 };
 use serialport::SerialPort;
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -23,6 +29,9 @@ const START_WORD: [u8; 2] = [0x7E, 0x79];
 const DEFAULT_RECV_TIMEOUT: Duration = Duration::from_secs(3);
 
 const DEFAULT_UART_BAUD: u32 = 1000000;
+
+/// The driver name in a `dev://` selector.
+const DRIVER: &str = "sifli";
 
 #[derive(Debug)]
 pub(crate) enum SifliUartCommand<'a> {
@@ -369,6 +378,73 @@ impl DebugProbe for SifliUart {
     }
 }
 
+/// A SiFli board, behind a USB to UART bridge.
+#[derive(Debug)]
+struct Board {
+    /// The OS name of the serial port, for example `COM5` or `/dev/ttyUSB0`.
+    port_name: String,
+    /// The serial number of the USB to UART bridge. Not every bridge has one.
+    serial_number: Option<String>,
+}
+
+/// Returns the address of `board` in a selector: its serial number, which stays the same after a
+/// replug, or the port name if no serial number tells the board apart from the others in `boards`.
+fn board_address<'a>(board: &'a Board, boards: &[Board]) -> &'a str {
+    let same_serial_number = boards
+        .iter()
+        .filter(|other| other.serial_number == board.serial_number)
+        .count();
+    match &board.serial_number {
+        Some(serial_number) if same_serial_number == 1 => serial_number,
+        _ => &board.port_name,
+    }
+}
+
+/// Returns the boards that `address` selects, by the port name or the serial number.
+fn select_boards<'a>(boards: &'a [Board], address: &str) -> Vec<&'a Board> {
+    boards
+        .iter()
+        .filter(|board| {
+            board.port_name == address || board.serial_number.as_deref() == Some(address)
+        })
+        .collect()
+}
+
+/// Returns the address that `selector` gives to this driver.
+fn selected_address(selector: &DebugProbeSelector) -> Option<&str> {
+    match selector {
+        DebugProbeSelector::Device(device) if device.driver == DRIVER => Some(&device.address),
+        _ => None,
+    }
+}
+
+fn list_item(board: &Board, address: &str) -> ProbeListItem {
+    ProbeListItem {
+        info: DebugProbeInfo::with_transport(
+            "Sifli uart debug probe",
+            ProbeTransport::Device(DeviceAddress {
+                driver: DRIVER.to_string(),
+                address: address.to_string(),
+            }),
+            &SifliUartFactory,
+        ),
+        // The SiFli probe is accessed over a serial port; check that node, not usbfs.
+        accessibility: device_node_accessibility(&board.port_name),
+    }
+}
+
+/// Lists the boards that `address` selects.
+fn selected_items(boards: &[Board], address: &str) -> Vec<ProbeListItem> {
+    match select_boards(boards, address).as_slice() {
+        // Keep the address of the selector, because access lists compare it.
+        [board] => vec![list_item(board, address)],
+        selected => selected
+            .iter()
+            .map(|board| list_item(board, &board.port_name))
+            .collect(),
+    }
+}
+
 /// Factory for creating [`SifliUart`] probes.
 #[derive(Debug)]
 pub struct SifliUartFactory;
@@ -383,25 +459,23 @@ impl SifliUartFactory {
                 .is_some_and(|product| product.to_lowercase().contains("sifli"))
     }
 
-    /// Returns the probe info if `port` is a SiFli UART probe.
-    fn sifli_probe_info(port: &UsbSerialPort) -> Option<DebugProbeInfo> {
-        if !Self::is_sifli_uart(port) {
-            return None;
-        }
+    /// Lists the serial ports of the SiFli boards.
+    fn boards() -> Result<Vec<Board>, serialport::Error> {
+        let mut ports = usb_serial_ports()?;
+        ports.retain(Self::is_sifli_uart);
 
-        Some(DebugProbeInfo {
-            identifier: "Sifli uart debug probe".to_string(),
-            transport: ProbeTransport::Usb(UsbProbeInfo {
-                vendor_id: port.info.vid,
-                product_id: port.info.pid,
-                // The port name is the serial number, so that the user can select the port.
-                serial_number: Some(port.port_name.clone()),
-                interface: port.info.interface,
-                is_hid_interface: false,
-                usb_location: None,
-            }),
-            probe_factory: &SifliUartFactory,
-        })
+        // Without the devices, the port names still select the boards.
+        let devices: Vec<_> = list_usb_devices()
+            .map(Iterator::collect)
+            .unwrap_or_default();
+        let boards = ports
+            .into_iter()
+            .map(|port| Board {
+                serial_number: port.device_serial_number(&devices),
+                port_name: port.port_name,
+            })
+            .collect();
+        Ok(boards)
     }
 
     fn open_port(&self, port_name: &str) -> Result<Box<dyn DebugProbe>, DebugProbeError> {
@@ -439,49 +513,126 @@ impl std::fmt::Display for SifliUartFactory {
 
 impl ProbeFactory for SifliUartFactory {
     fn open(&self, selector: &DebugProbeSelector) -> Result<Box<dyn DebugProbe>, DebugProbeError> {
-        // Probes of this driver are selected by VID:PID; other selectors are for other drivers.
-        let DebugProbeSelector::Usb(selector) = selector else {
+        let Some(address) = selected_address(selector) else {
             return Err(DebugProbeError::ProbeCouldNotBeCreated(
                 ProbeCreationError::NotFound,
             ));
         };
-        let Ok(ports) = usb_serial_ports() else {
+        let Ok(boards) = Self::boards() else {
             return Err(DebugProbeError::ProbeCouldNotBeCreated(
                 ProbeCreationError::CouldNotOpen,
             ));
         };
 
-        match ports
-            .iter()
-            .filter(|port| {
-                selector
-                    .serial_number
-                    .as_ref()
-                    .map(|serial_number| serial_number == &port.port_name)
-                    .unwrap_or(true)
-            })
-            .find(|port| Self::is_sifli_uart(port))
-        {
-            Some(port) => self.open_port(&port.port_name),
-            None => Err(DebugProbeError::ProbeCouldNotBeCreated(
+        match select_boards(&boards, address).as_slice() {
+            [board] => self.open_port(&board.port_name),
+            [] => Err(DebugProbeError::ProbeCouldNotBeCreated(
                 ProbeCreationError::NotFound,
+            )),
+            _ => Err(DebugProbeError::ProbeCouldNotBeCreated(
+                ProbeCreationError::Other(
+                    "Several SiFli boards have this serial number. Select the board by its serial port, as in dev://sifli@COM5.",
+                ),
             )),
         }
     }
 
     fn list_probes(&self) -> Vec<ProbeListItem> {
-        let Ok(ports) = usb_serial_ports() else {
+        let boards = Self::boards().unwrap_or_default();
+        boards
+            .iter()
+            .map(|board| list_item(board, board_address(board, &boards)))
+            .collect()
+    }
+
+    fn list_probes_filtered(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
+        let Some(selector) = selector else {
+            return self.list_probes();
+        };
+        let Some(address) = selected_address(selector) else {
             return vec![];
         };
-        ports
-            .iter()
-            .filter_map(|port| {
-                Some(ProbeListItem {
-                    info: Self::sifli_probe_info(port)?,
-                    // The SiFli probe is accessed over a serial port; check that node, not usbfs.
-                    accessibility: crate::probe::list::device_node_accessibility(&port.port_name),
-                })
-            })
-            .collect()
+
+        let boards = Self::boards().unwrap_or_default();
+        selected_items(&boards, address)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn board(port_name: &str, serial_number: Option<&str>) -> Board {
+        Board {
+            port_name: port_name.to_string(),
+            serial_number: serial_number.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn address_is_the_serial_number_if_it_names_one_board() {
+        let boards = [
+            board("COM1", Some("A")),
+            board("COM2", Some("B")),
+            board("COM3", Some("B")),
+            board("COM4", None),
+        ];
+
+        let addresses = boards.each_ref().map(|board| board_address(board, &boards));
+
+        assert_eq!(addresses, ["A", "COM2", "COM3", "COM4"]);
+    }
+
+    #[test]
+    fn serial_number_and_port_name_select_a_board() {
+        let boards = [
+            board("COM1", Some("A")),
+            board("COM2", Some("B")),
+            board("COM3", Some("B")),
+            board("COM4", None),
+        ];
+        let select = |address| -> Vec<&str> {
+            select_boards(&boards, address)
+                .into_iter()
+                .map(|board| board.port_name.as_str())
+                .collect()
+        };
+
+        assert_eq!(select("A"), ["COM1"]);
+        assert_eq!(select("COM1"), ["COM1"]);
+        assert_eq!(select("B"), ["COM2", "COM3"]);
+        assert_eq!(select("COM4"), ["COM4"]);
+        assert!(select("COM5").is_empty());
+    }
+
+    #[test]
+    fn filtered_list_keeps_the_address_of_the_selector() {
+        let boards = [
+            board("COM1", Some("A")),
+            board("COM2", Some("B")),
+            board("COM3", Some("B")),
+        ];
+        let list = |address| -> Vec<String> {
+            selected_items(&boards, address)
+                .iter()
+                .map(|item| item.info.transport.to_string())
+                .collect()
+        };
+
+        assert_eq!(list("COM1"), ["dev://sifli@COM1"]);
+        assert_eq!(list("A"), ["dev://sifli@A"]);
+        assert_eq!(list("B"), ["dev://sifli@COM2", "dev://sifli@COM3"]);
+    }
+
+    #[test]
+    fn only_a_selector_of_this_driver_gives_an_address() {
+        let address = |selector: &str| {
+            let selector = selector.parse().unwrap();
+            selected_address(&selector).map(str::to_string)
+        };
+
+        assert_eq!(address("dev://sifli@COM5").as_deref(), Some("COM5"));
+        assert_eq!(address("dev://spidev@COM5"), None);
+        assert_eq!(address("1a86:55d3:COM5"), None);
     }
 }

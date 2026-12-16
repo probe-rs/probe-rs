@@ -1,0 +1,1 @@
+SiFli UART probes now have the selector `dev://sifli@SERIAL`, or `dev://sifli@PORT` with the serial port, as in `dev://sifli@COM5`, instead of `VID:PID:PORT`. In the config file, use the selector that `probe-rs list` shows.
