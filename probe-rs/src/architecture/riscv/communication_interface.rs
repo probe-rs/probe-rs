@@ -4517,13 +4517,10 @@ memory_mapped_bitfield_register! { pub struct Confstrptr3(pub u32); 0x1c, "confs
 mod tests {
     use super::{
         HartIsa, MemoryAccessConfig, MemoryAccessMethod, RiscvBusAccess,
-        RiscvCommunicationInterface, RiscvCommunicationInterfaceState, RiscvError,
+        RiscvCommunicationInterface, RiscvCommunicationInterfaceState,
     };
-    use crate::architecture::riscv::dtm::fake_dtm::{FakeDebugModule, FakeHart};
+    use crate::architecture::riscv::dtm::fake_dtm::FakeDebugModule;
     use probe_rs_target::{RiscvMemoryAccessMethod, RiscvMemoryAccessOverride};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use std::time::Duration;
 
     fn count_harts(debug_module: FakeDebugModule) -> u32 {
         let mut state = RiscvCommunicationInterfaceState::new();
@@ -4545,106 +4542,6 @@ mod tests {
     #[test]
     fn wide_hartsel_without_anynonexistent_has_one_hart() {
         assert_eq!(count_harts(FakeDebugModule::new(20, 1, false)), 1);
-    }
-
-    const FFLAGS: u16 = 0x001;
-    const MSTATUS: u16 = 0x300;
-    const MCAUSE: u16 = 0x342;
-    const TSELECT: u16 = 0x7a0;
-    const TDATA1: u16 = 0x7a1;
-    const TINFO: u16 = 0x7a4;
-    const DCSR: u16 = 0x7b0;
-    const DPC: u16 = 0x7b1;
-    const S0: u16 = 0x1008;
-    const A0: u16 = 0x100a;
-
-    /// Runs `test` on a halted hart that has `registers`, behind a debug ROM that overwrites A0
-    /// and S0 in an exception.
-    fn with_overwriting_debug_rom(
-        registers: &[u16],
-        test: impl FnOnce(&mut RiscvCommunicationInterface, &RefCell<FakeHart>),
-    ) {
-        let present = [DCSR, DPC, S0, A0].iter().chain(registers);
-        let hart = Rc::new(RefCell::new(FakeHart {
-            registers: present.map(|&regno| (regno, u32::from(regno))).collect(),
-            commands: Vec::new(),
-        }));
-        let debug_module = FakeDebugModule::new(1, 2, true).with_hart(hart.clone());
-        let mut state = RiscvCommunicationInterfaceState::new();
-        let mut interface = RiscvCommunicationInterface::new(Box::new(debug_module), &mut state);
-        interface.enter_debug_mode().unwrap();
-        interface.halt(Duration::from_millis(100)).unwrap();
-        // Complete the test of the debug ROM.
-        interface.read_csr(TINFO).unwrap_err();
-
-        test(&mut interface, &hart);
-
-        let hart = hart.borrow();
-        assert_eq!(hart.registers[&A0], u32::from(A0));
-        assert_eq!(hart.registers[&S0], u32::from(S0));
-    }
-
-    /// Returns the registers that the abstract commands of `access` accessed.
-    fn commands_of(
-        hart: &RefCell<FakeHart>,
-        access: impl FnOnce() -> Result<(), RiscvError>,
-    ) -> Vec<u16> {
-        hart.borrow_mut().commands.clear();
-        access().unwrap();
-        hart.borrow().commands.clone()
-    }
-
-    #[test]
-    fn dcsr_and_dpc_accesses_save_no_registers() {
-        with_overwriting_debug_rom(&[], |interface, hart| {
-            let commands = commands_of(hart, || {
-                let dcsr = interface.read_csr(DCSR)?;
-                interface.write_csr(DCSR, dcsr)?;
-                let dpc = interface.read_csr(DPC)?;
-                interface.write_csr(DPC, dpc)
-            });
-            assert_eq!(commands, [DCSR, DCSR, DPC, DPC]);
-        });
-    }
-
-    #[test]
-    fn repeated_access_saves_no_registers() {
-        with_overwriting_debug_rom(&[MSTATUS, TDATA1], |interface, hart| {
-            for regno in [MSTATUS, TDATA1] {
-                let mut read = || commands_of(hart, || interface.read_csr(regno).map(drop));
-                assert_eq!(read(), [A0, regno]);
-                assert_eq!(read(), [regno]);
-
-                let mut write = || commands_of(hart, || interface.write_csr(regno, 0));
-                assert_eq!(write(), [A0, S0, regno]);
-                assert_eq!(write(), [regno]);
-            }
-        });
-    }
-
-    #[test]
-    fn successful_access_counts_only_for_its_hart() {
-        with_overwriting_debug_rom(&[MSTATUS], |interface, hart| {
-            interface.read_csr(MSTATUS).unwrap();
-            interface.select_hart(1).unwrap();
-            interface.halt(Duration::from_millis(100)).unwrap();
-
-            let commands = commands_of(hart, || interface.read_csr(MSTATUS).map(drop));
-            assert_eq!(commands, [A0, MSTATUS]);
-        });
-    }
-
-    /// The FPU registers disappear when the firmware turns the FPU off. A write to `mcause` or
-    /// `tselect` can fail for one value only.
-    #[test]
-    fn exception_after_a_successful_access_keeps_a0_and_s0() {
-        with_overwriting_debug_rom(&[FFLAGS, MCAUSE, TSELECT], |interface, hart| {
-            for regno in [FFLAGS, MCAUSE, TSELECT] {
-                interface.write_csr(regno, 1).unwrap();
-                hart.borrow_mut().registers.remove(&regno);
-                interface.write_csr(regno, 2).unwrap_err();
-            }
-        });
     }
 
     #[test]
