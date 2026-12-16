@@ -3109,7 +3109,8 @@ impl<'state> RiscvCommunicationInterface<'state> {
         cmd
     }
 
-    pub(crate) fn execute_abstract_command(&mut self, command: u32) -> Result<(), RiscvError> {
+    /// Schedule the `dmcontrol` write that an abstract command needs before it.
+    fn schedule_clear_dmcontrol_requests(&mut self) -> Result<(), RiscvError> {
         // ensure that preconditions are fulfilled
         // haltreq      = 0
         // resumereq    = 0
@@ -3120,34 +3121,67 @@ impl<'state> RiscvCommunicationInterface<'state> {
         dmcontrol.set_haltreq(false);
         dmcontrol.set_resumereq(false);
         dmcontrol.set_ackhavereset(false);
-        self.schedule_write_dm_register(dmcontrol)?;
+        self.schedule_write_dm_register(dmcontrol)
+    }
+
+    fn schedule_abstract_command(&mut self, command: Command) -> Result<(), RiscvError> {
+        // Clear any previous command errors.
+        let mut abstractcs_clear = Abstractcs(0);
+        abstractcs_clear.set_cmderr(0x7);
+
+        self.schedule_write_dm_register(abstractcs_clear)?;
+        self.schedule_write_dm_register(command)
+    }
+
+    /// Poll `abstractcs` until the abstract command completes.
+    fn wait_for_abstract_command(&mut self) -> Result<Abstractcs, RiscvError> {
+        let start_time = Instant::now();
+
+        loop {
+            let abstractcs = self.read_dm_register::<Abstractcs>()?;
+
+            if !abstractcs.busy() {
+                return Ok(abstractcs);
+            }
+
+            if start_time.elapsed() > RISCV_TIMEOUT {
+                return Err(RiscvError::Timeout);
+            }
+        }
+    }
+
+    /// Run an abstract command and read `data0`, in one batch.
+    ///
+    /// Returns `None` if the command failed or did not complete in time. The debug module is idle
+    /// then, and the caller can run the command again.
+    fn try_batched_abstract_read(&mut self, command: Command) -> Result<Option<u32>, RiscvError> {
+        self.schedule_clear_dmcontrol_requests()?;
+        self.schedule_abstract_command(command)?;
+        let abstractcs = self.schedule_read_dm_register::<Abstractcs>()?;
+        let data0 = self.schedule_read_dm_register::<Data0>()?;
+
+        let abstractcs = Abstractcs(self.dtm.read_deferred_result(abstractcs)?.into_u32());
+        let data0 = self.dtm.read_deferred_result(data0)?.into_u32();
+
+        if abstractcs.busy() {
+            // The read of `data0` during the command can set `cmderr`, which hides the result of
+            // the command.
+            self.wait_for_abstract_command()?;
+            return Ok(None);
+        }
+
+        Ok((abstractcs.cmderr() == 0).then_some(data0))
+    }
+
+    pub(crate) fn execute_abstract_command(&mut self, command: u32) -> Result<(), RiscvError> {
+        self.schedule_clear_dmcontrol_requests()?;
 
         fn do_execute_abstract_command(
             core: &mut RiscvCommunicationInterface,
             command: Command,
         ) -> Result<(), RiscvError> {
-            // Clear any previous command errors.
-            let mut abstractcs_clear = Abstractcs(0);
-            abstractcs_clear.set_cmderr(0x7);
-
-            core.schedule_write_dm_register(abstractcs_clear)?;
-            core.schedule_write_dm_register(command)?;
-
-            let start_time = Instant::now();
-
-            // Poll busy flag in abstractcs.
-            let mut abstractcs;
-            loop {
-                abstractcs = core.read_dm_register::<Abstractcs>()?;
-
-                if !abstractcs.busy() {
-                    break;
-                }
-
-                if start_time.elapsed() > RISCV_TIMEOUT {
-                    return Err(RiscvError::Timeout);
-                }
-            }
+            core.schedule_abstract_command(command)?;
+            let abstractcs = core.wait_for_abstract_command()?;
 
             tracing::debug!("abstracts: {:?}", abstractcs);
 
@@ -3257,6 +3291,10 @@ impl<'state> RiscvCommunicationInterface<'state> {
         command.set_aarsize(RiscvBusAccess::A32);
 
         command.set_regno(regno.0 as u32);
+
+        if let Some(value) = self.try_batched_abstract_read(Command(command.0))? {
+            return Ok(value);
+        }
 
         match self.execute_abstract_command(command.0) {
             Ok(_) => (),
@@ -3644,7 +3682,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
         // clear resume request.
         dmcontrol.set_resumereq(false);
-        self.write_dm_register(dmcontrol)?;
+        self.schedule_write_dm_register(dmcontrol)?;
 
         let status = Dmstatus(self.dtm.read_deferred_result(status_idx)?.into_u32());
         if status.allresumeack() || status.allrunning() {
