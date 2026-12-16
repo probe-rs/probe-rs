@@ -338,15 +338,6 @@ pub(crate) fn parse_semihosting_options(arg: &[String]) -> anyhow::Result<Option
     Ok(Some(host_files))
 }
 
-/// Fails if the semihosting mappings are wrong. Call this before the target is attached and
-/// flashed.
-pub(crate) fn check_semihosting_options(
-    options: &crate::cmd::run::MonitoringOptions,
-) -> anyhow::Result<()> {
-    parse_semihosting_options(&options.semihosting_file)?;
-    Ok(())
-}
-
 #[derive(Default)]
 pub struct FileMetadata {
     pub defmt_data: Option<DefmtState>,

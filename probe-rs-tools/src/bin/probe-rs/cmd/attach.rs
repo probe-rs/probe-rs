@@ -40,7 +40,8 @@ impl Cmd {
             Some(path) => parse_metadata(path).await?,
             None => FileMetadata::default(),
         };
-        cli::check_semihosting_options(&self.monitor_options)?;
+        // Report a bad mapping before the target is touched.
+        cli::parse_semihosting_options(&self.monitor_options.semihosting_file)?;
 
         // Show the output of the serial port to the target.
         let probe_options = ProbeOptions {
