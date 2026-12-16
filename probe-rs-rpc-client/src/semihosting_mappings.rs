@@ -149,7 +149,7 @@ impl Mappings {
 
 impl CompiledMapping {
     fn new(mapping: &Mapping) -> Result<Self, MappingError> {
-        Ok(match mapping {
+        let compiled = match mapping {
             Mapping::Exact(from, to) => Self::Exact {
                 from: from.clone(),
                 to: to.clone(),
@@ -199,7 +199,8 @@ impl CompiledMapping {
                     rest: rest.to_owned(),
                 }
             }
-        })
+        };
+        Ok(compiled)
     }
 }
 

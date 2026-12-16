@@ -317,7 +317,7 @@ impl<'a> SemihostingHandler<'a> {
         core: &mut Core<'_>,
     ) -> anyhow::Result<Option<PendingCall>> {
         let target_handle = request.file_handle();
-        Ok(match self.handles.get(target_handle) {
+        let call = match self.handles.get(target_handle) {
             Some(TargetHandle::Host { handle, .. }) => Some(PendingCall::Close {
                 request,
                 target: target_handle,
@@ -335,7 +335,8 @@ impl<'a> SemihostingHandler<'a> {
                 self.last_error = Some(HostError::BadHandle);
                 None
             }
-        })
+        };
+        Ok(call)
     }
 
     fn on_write(

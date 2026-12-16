@@ -228,13 +228,14 @@ impl RunLoop {
         handler: &mut Handler<'_, '_, R>,
         reply: &mut Option<(usize, HostReply)>,
     ) -> Result<Option<ReturnReason<R>>> {
-        Ok(match cores.poll(session, handler, reply)? {
+        let end = match cores.poll(session, handler, reply)? {
             ControlFlow::Break(reason) => Some(reason),
             ControlFlow::Continue(()) if self.cancellation_token.is_cancelled() => {
                 Some(ReturnReason::Cancelled)
             }
             ControlFlow::Continue(()) => None,
-        })
+        };
+        Ok(end)
     }
 
     /// Polls RTT through [`Self::core_id`]. Returns the time until the next poll.
