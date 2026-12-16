@@ -239,11 +239,12 @@ impl LimitedLister {
 
     /// Whether the access list lets clients use the probe that `selector` selects. An entry
     /// covers a probe as a selector would select it: `VID:PID` every serial number of that
-    /// probe, and each other selector the one probe that it names.
+    /// probe, and each other selector the one probe that it names. `SCHEME://*` covers every
+    /// selector of the scheme.
     fn is_allowed(&self, selector: &DebugProbeSelector) -> bool {
         match &self.probe_access {
             ProbeAccess::All => true,
-            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.matches_selector(selector)),
+            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.covers(selector)),
         }
     }
 }
@@ -273,8 +274,69 @@ impl ProbeLister for LimitedLister {
 pub(crate) enum ProbeAccess {
     /// Every probe, also probes at an address that the client chooses. Only for trusted clients.
     All,
-    /// Only the probes that these selectors select.
-    Allow(Vec<DebugProbeSelector>),
+    /// Only the probes that these entries cover.
+    Allow(Vec<AllowEntry>),
+}
+
+/// An entry of an `allow` list: a probe selector, or `SCHEME://*` for every selector of a scheme.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub(crate) enum AllowEntry {
+    /// `usb://*`
+    AnyUsb,
+    /// `tcp://*`
+    AnyTcp,
+    /// `unix://*`
+    AnyUnix,
+    /// `dev://*`
+    AnyDevice,
+    Selector(DebugProbeSelector),
+}
+
+impl AllowEntry {
+    /// Whether the entry covers every probe that `selector` selects.
+    fn covers(&self, selector: &DebugProbeSelector) -> bool {
+        match self {
+            AllowEntry::AnyUsb => matches!(selector, DebugProbeSelector::Usb(_)),
+            AllowEntry::AnyTcp => matches!(selector, DebugProbeSelector::Tcp(_)),
+            AllowEntry::AnyUnix => matches!(selector, DebugProbeSelector::Unix(_)),
+            AllowEntry::AnyDevice => matches!(selector, DebugProbeSelector::Device(_)),
+            AllowEntry::Selector(entry) => entry.matches_selector(selector),
+        }
+    }
+}
+
+impl TryFrom<String> for AllowEntry {
+    type Error = String;
+
+    fn try_from(entry: String) -> Result<Self, Self::Error> {
+        match entry.as_str() {
+            "usb://*" => Ok(AllowEntry::AnyUsb),
+            "tcp://*" => Ok(AllowEntry::AnyTcp),
+            "unix://*" => Ok(AllowEntry::AnyUnix),
+            "dev://*" => Ok(AllowEntry::AnyDevice),
+            // As a selector, `dev://sifli@*` would silently cover nothing.
+            pattern if pattern.contains('*') => Err(format!(
+                "`{pattern}` is not supported: `*` can only stand for a whole scheme, as in `usb://*`"
+            )),
+            selector => match selector.parse() {
+                Ok(selector) => Ok(AllowEntry::Selector(selector)),
+                Err(error) => Err(format!("`{selector}`: {error}")),
+            },
+        }
+    }
+}
+
+impl From<AllowEntry> for String {
+    fn from(entry: AllowEntry) -> Self {
+        match entry {
+            AllowEntry::AnyUsb => "usb://*".to_owned(),
+            AllowEntry::AnyTcp => "tcp://*".to_owned(),
+            AllowEntry::AnyUnix => "unix://*".to_owned(),
+            AllowEntry::AnyDevice => "dev://*".to_owned(),
+            AllowEntry::Selector(selector) => selector.to_string(),
+        }
+    }
 }
 
 /// Access to the files of the server host.
@@ -768,10 +830,10 @@ mod tests {
         let selector = |s: &str| s.parse::<DebugProbeSelector>().unwrap();
 
         let allow = LimitedLister::new(ProbeAccess::Allow(vec![
-            selector("0483:3748"),
-            selector("tcp://cmsis-dap@host:4441"),
-            selector("dev://spidev@/dev/spidev0.0"),
-            selector("0403:6010-1"),
+            AllowEntry::Selector(selector("0483:3748")),
+            AllowEntry::Selector(selector("tcp://cmsis-dap@host:4441")),
+            AllowEntry::Selector(selector("dev://spidev@/dev/spidev0.0")),
+            AllowEntry::Selector(selector("0403:6010-1")),
         ]));
         assert!(allow.is_allowed(&selector("0483:3748:ABC")));
         assert!(!allow.is_allowed(&selector("0483:374b:ABC")));
@@ -781,6 +843,41 @@ mod tests {
         assert!(!allow.is_allowed(&selector("dev://spidev@/dev/spidev0.1")));
         assert!(allow.is_allowed(&selector("0403:6010-1:A")));
         assert!(!allow.is_allowed(&selector("0403:6010:A")));
+    }
+
+    #[test]
+    fn a_scheme_wildcard_covers_only_its_scheme() {
+        let schemes = [
+            ("usb://*", "0483:3748:ABC"),
+            ("tcp://*", "tcp://cmsis-dap@host:4441"),
+            ("unix://*", "unix://glasgow@/run/glasgow.sock"),
+            ("dev://*", "dev://spidev@/dev/spidev0.0"),
+        ];
+
+        for (wildcard, _) in schemes {
+            let entry = AllowEntry::try_from(wildcard.to_owned()).unwrap();
+            assert_eq!(String::from(entry.clone()), wildcard);
+
+            let lister = LimitedLister::new(ProbeAccess::Allow(vec![entry]));
+            for (scheme, selector) in schemes {
+                let allowed = lister.is_allowed(&selector.parse().unwrap());
+                assert_eq!(allowed, scheme == wildcard, "{wildcard} and {selector}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wildcard_stands_only_for_a_whole_scheme() {
+        for entry in [
+            "*",
+            "usb://0483:*",
+            "0483:3748:*",
+            "dev://sifli@*",
+            "tcp://*@host",
+        ] {
+            assert!(AllowEntry::try_from(entry.to_owned()).is_err(), "{entry}");
+        }
+        assert!("usb://*".parse::<DebugProbeSelector>().is_err());
     }
 
     #[tokio::test]
