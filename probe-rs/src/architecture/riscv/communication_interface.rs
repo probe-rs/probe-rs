@@ -477,6 +477,10 @@ pub struct RiscvCommunicationInterfaceState {
     /// then waits for each program.
     progbuf_needs_wait: bool,
 
+    /// Whether an abstract register read was still running when its result was read in the same
+    /// batch. A register read then waits for the command first.
+    register_read_needs_wait: bool,
+
     /// Pointer to the configuration string
     confstrptr: Option<u128>,
 
@@ -642,6 +646,8 @@ impl RiscvCommunicationInterfaceState {
             supports_autoexec: false,
 
             progbuf_needs_wait: false,
+
+            register_read_needs_wait: false,
 
             confstrptr: None,
 
@@ -3152,9 +3158,13 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
     /// Run an abstract command and read `data0`, in one batch.
     ///
-    /// Returns `None` if the command failed or did not complete in time. The debug module is idle
-    /// then, and the caller can run the command again.
+    /// Returns `None` if the command failed, or if it does not complete in time on this target. The
+    /// debug module is idle then, and the caller can run the command again.
     fn try_batched_abstract_read(&mut self, command: Command) -> Result<Option<u32>, RiscvError> {
+        if self.state.register_read_needs_wait {
+            return Ok(None);
+        }
+
         self.schedule_clear_dmcontrol_requests()?;
         self.schedule_abstract_command(command)?;
         let abstractcs = self.schedule_read_dm_register::<Abstractcs>()?;
@@ -3167,6 +3177,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
             // The read of `data0` during the command can set `cmderr`, which hides the result of
             // the command.
             self.wait_for_abstract_command()?;
+            self.state.register_read_needs_wait = true;
             return Ok(None);
         }
 
