@@ -1568,10 +1568,15 @@ impl ProbeFactory for BlackMagicProbeFactory {
                 continue;
             };
 
-            if selector.serial_number.is_some() && selector.serial_number != info.serial_number {
+            // `VID:PID:` selects the probe without a serial number.
+            let serial_number = info.serial_number.unwrap_or_default();
+            if selector
+                .serial_number
+                .as_ref()
+                .is_some_and(|requested| *requested != serial_number)
+            {
                 tracing::trace!(
-                    "serial number {:?} doesn't match requested number {:?}",
-                    info.serial_number,
+                    "serial number {serial_number:?} doesn't match requested number {:?}",
                     selector.serial_number
                 );
                 continue;
