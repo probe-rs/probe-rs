@@ -377,7 +377,7 @@ impl<'a> SemihostingHandler<'a> {
     fn send_call(&mut self, mut call: PendingCall, core: &mut Core<'_>) -> anyhow::Result<()> {
         let request = match &mut call {
             PendingCall::Open { path, mode, .. } => HostRequest::Open {
-                path: path.clone(),
+                path: std::mem::take(path),
                 mode: *mode,
             },
             // The client answers a second close of the same handle with an error.
