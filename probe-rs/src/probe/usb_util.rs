@@ -217,6 +217,32 @@ impl UsbSerialPort {
         self.info.serial_number.as_deref()
     }
 
+    /// Returns the serial number of the one of `devices` that this port belongs to.
+    ///
+    /// Unlike [`serial_number`](Self::serial_number), returns `None` for a device without a
+    /// serial number on Windows too.
+    pub fn device_serial_number(&self, devices: &[nusb::DeviceInfo]) -> Option<String> {
+        let serial_numbers = devices
+            .iter()
+            .filter(|device| {
+                (device.vendor_id(), device.product_id()) == (self.info.vid, self.info.pid)
+            })
+            .filter_map(|device| device.serial_number());
+        self.find_serial_number(serial_numbers).map(str::to_string)
+    }
+
+    /// Returns the one of `serial_numbers`, read from USB devices, that this port reports.
+    fn find_serial_number<'a>(
+        &self,
+        mut serial_numbers: impl Iterator<Item = &'a str>,
+    ) -> Option<&'a str> {
+        // On Windows, the reported number comes from the instance ID. For a device without a
+        // serial number, it is a number that Windows made up.
+        let reported = self.serial_number().filter(|number| !number.is_empty())?;
+        // Windows can change the case of the number in the instance ID.
+        serial_numbers.find(|number| number.eq_ignore_ascii_case(reported))
+    }
+
     /// The FTDI driver on Windows does not report the interface. It adds the channel letter to
     /// the serial number, for example `FT1234B` for channel B of `FT1234`. Returns the serial
     /// number without the letter, and the interface number of the channel.
@@ -389,6 +415,20 @@ mod tests {
         assert!(filter.matches(&port("COM3", Some("ABC"), None)));
         assert!(!filter.matches(&port("COM3", Some("XYZ"), None)));
         assert!(!filter.matches(&port("COM3", None, None)));
+    }
+
+    #[test]
+    fn serial_number_must_belong_to_a_device() {
+        let find = |reported| {
+            let port = port("COM3", reported, None);
+            port.find_serial_number(["", "5c4c19"].into_iter())
+                .map(str::to_string)
+        };
+        assert_eq!(find(Some("5C4C19")).as_deref(), Some("5c4c19"));
+        // Windows reports the start of the instance ID, as in `6&A694CA9&0&2`.
+        assert_eq!(find(Some("6")), None);
+        assert_eq!(find(Some("")), None);
+        assert_eq!(find(None), None);
     }
 
     #[test]
