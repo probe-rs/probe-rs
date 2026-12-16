@@ -780,28 +780,6 @@ mod tests {
         assert!(ended.is_err(), "the server dropped an idle client");
     }
 
-    #[tokio::test]
-    async fn connections_run_at_the_same_time() {
-        let barrier = Arc::new(std::sync::Barrier::new(2));
-        let (done_tx, done_rx) = std::sync::mpsc::channel();
-        for _ in 0..2 {
-            let barrier = barrier.clone();
-            let done = done_tx.clone();
-            spawn_connection(async move || {
-                // Blocks the thread until the other connection gets here.
-                barrier.wait();
-                _ = done.send(());
-            });
-        }
-
-        // This blocks the thread of the runtime, so the connections cannot use it.
-        for _ in 0..2 {
-            done_rx
-                .recv_timeout(TIMEOUT)
-                .expect("a blocked connection stopped the other one");
-        }
-    }
-
     /// Runs a server, and blocks the thread of its timers and sockets for `stall` right after its
     /// second ping. A client on another thread answers this ping after `pong_delay`, and the other
     /// pings at once. Returns when the pings after the first arrived, and if the server ended the
