@@ -60,6 +60,7 @@ fn same_device(a: &DebugProbeInfo, b: &DebugProbeInfo) -> bool {
         }
         (ProbeTransport::Tcp(a), ProbeTransport::Tcp(b)) => a == b,
         (ProbeTransport::Unix(a), ProbeTransport::Unix(b)) => a == b,
+        (ProbeTransport::Device(a), ProbeTransport::Device(b)) => a == b,
         _ => false,
     }
 }

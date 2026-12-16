@@ -50,7 +50,8 @@ pub async fn select_probe(
     let requested_interface = request.probe.as_ref().and_then(|selector| match selector {
         probe_rs_rpc::probe::DebugProbeSelector::Usb(selector) => selector.interface,
         probe_rs_rpc::probe::DebugProbeSelector::Tcp(_)
-        | probe_rs_rpc::probe::DebugProbeSelector::Unix(_) => None,
+        | probe_rs_rpc::probe::DebugProbeSelector::Unix(_)
+        | probe_rs_rpc::probe::DebugProbeSelector::Device(_) => None,
     });
 
     let mut list = lister.list_with_access(
@@ -663,6 +664,9 @@ pub(crate) mod convert {
             probe_rs::probe::ProbeTransport::Unix(address) => {
                 probe_rs_rpc::probe::ProbeTransport::Unix(to_wire_unix_address(address))
             }
+            probe_rs::probe::ProbeTransport::Device(address) => {
+                probe_rs_rpc::probe::ProbeTransport::Device(to_wire_device_address(address))
+            }
         };
         DebugProbeEntry {
             probe_type,
@@ -719,6 +723,9 @@ pub(crate) mod convert {
             probe_rs::probe::DebugProbeSelector::Unix(address) => {
                 probe_rs_rpc::probe::DebugProbeSelector::Unix(to_wire_unix_address(address))
             }
+            probe_rs::probe::DebugProbeSelector::Device(address) => {
+                probe_rs_rpc::probe::DebugProbeSelector::Device(to_wire_device_address(address))
+            }
         }
     }
 
@@ -734,6 +741,9 @@ pub(crate) mod convert {
             }
             probe_rs_rpc::probe::DebugProbeSelector::Unix(address) => {
                 probe_rs::probe::DebugProbeSelector::Unix(from_wire_unix_address(address))
+            }
+            probe_rs_rpc::probe::DebugProbeSelector::Device(address) => {
+                probe_rs::probe::DebugProbeSelector::Device(from_wire_device_address(address))
             }
         }
     }
@@ -795,6 +805,24 @@ pub(crate) mod convert {
         probe_rs::probe::UnixAddress {
             driver: address.driver,
             path: address.path,
+        }
+    }
+
+    fn to_wire_device_address(
+        address: probe_rs::probe::DeviceAddress,
+    ) -> probe_rs_rpc::probe::DeviceAddress {
+        probe_rs_rpc::probe::DeviceAddress {
+            driver: address.driver,
+            address: address.address,
+        }
+    }
+
+    fn from_wire_device_address(
+        address: probe_rs_rpc::probe::DeviceAddress,
+    ) -> probe_rs::probe::DeviceAddress {
+        probe_rs::probe::DeviceAddress {
+            driver: address.driver,
+            address: address.address,
         }
     }
 

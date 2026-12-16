@@ -24,8 +24,8 @@
 //! drive strength. However, 1 kilo-ohm is a good starting value, and has been found
 //! to work well at speeds of 18 MHz.
 //!
-//! Any explicit probe selection may use a synthetic selector of the form
-//! `0:0:/dev/spidevX.Y`, for example `0:0:/dev/spidev0.0`.
+//! Select any spidev device with `dev://spidev@/dev/spidevX.Y`, for example
+//! `dev://spidev@/dev/spidev0.0`.
 //! *For safety*, probe listing only exposes explicit `/dev/spidev_swd*` udev-links, so probe-rs
 //! does not implicitly touch every SPI bus on the system.
 //! If you want probe-rs list to search for devices on a SPI bus, you can create such a link with a udev rule:
@@ -37,8 +37,8 @@
 
 use probe_rs::probe::{
     BatchError, BatchExecutionError, BitSequence, CommandResult, DebugProbe, DebugProbeError,
-    DebugProbeInfo, DebugProbeSelector, ProbeCreationError, ProbeError, ProbeFactory, Results,
-    SwdSettings, WireProtocol,
+    DebugProbeInfo, DebugProbeSelector, DeviceAddress, ProbeCreationError, ProbeError,
+    ProbeFactory, ProbeTransport, Results, SwdSettings, WireProtocol,
     list::ProbeListItem,
     swd::{Direction, Port, SwdBatch, SwdOp, SwdProbe, SwdTransferError},
 };
@@ -47,6 +47,8 @@ use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
 const LINUX_SPIDEV_SWD_IDENTIFIER: &str = "Linux spidev SWD";
+/// The driver name in a `dev://` selector.
+const DRIVER: &str = "spidev";
 const SPIDEV_DIR: &str = "/dev";
 const SPIDEV_PREFIX: &str = "spidev";
 const SPIDEV_LIST_PREFIX: &str = "spidev_swd";
@@ -69,8 +71,12 @@ impl std::fmt::Display for LinuxSpidevSwdFactory {
 
 impl ProbeFactory for LinuxSpidevSwdFactory {
     fn open(&self, selector: &DebugProbeSelector) -> Result<Box<dyn DebugProbe>, DebugProbeError> {
-        let path = find_matching_device(selector)?;
-        let spidev = spidev::Spidev::open(&path).map_err(|error| {
+        let Some(path) = selected_path(selector) else {
+            return Err(DebugProbeError::ProbeCouldNotBeCreated(
+                ProbeCreationError::NotFound,
+            ));
+        };
+        let spidev = spidev::Spidev::open(path).map_err(|error| {
             DebugProbeError::ProbeCouldNotBeCreated(match error.kind() {
                 std::io::ErrorKind::NotFound => ProbeCreationError::NotFound,
                 _ => ProbeCreationError::CouldNotOpen,
@@ -91,20 +97,9 @@ impl ProbeFactory for LinuxSpidevSwdFactory {
         let Some(selector) = selector else {
             return self.list_probes();
         };
-        if let DebugProbeSelector::Usb(usb) = selector
-            && usb
-                .serial_number
-                .as_deref()
-                .is_some_and(|serial| is_valid_spidev_path(Path::new(serial)))
-        {
-            return vec![ProbeListItem::accessible(probe_info_for_path(Path::new(
-                usb.serial_number.as_deref().unwrap(),
-            )))];
-        }
-
-        self.list_probes()
+        selected_path(selector)
+            .map(|path| ProbeListItem::accessible(probe_info_for_path(path)))
             .into_iter()
-            .filter(|probe| selector.matches_probe(&probe.info))
             .collect()
     }
 }
@@ -483,26 +478,13 @@ fn batch_error(
     }
 }
 
-fn find_matching_device(selector: &DebugProbeSelector) -> Result<PathBuf, DebugProbeError> {
-    // This probe is selected with a placeholder VID:PID and its device path as the serial number.
-    let DebugProbeSelector::Usb(selector) = selector else {
-        return Err(DebugProbeError::ProbeCouldNotBeCreated(
-            ProbeCreationError::NotFound,
-        ));
-    };
-    let Some(serial_number) = selector.serial_number.as_deref() else {
-        return Err(DebugProbeError::ProbeCouldNotBeCreated(
-            ProbeCreationError::NotFound,
-        ));
-    };
-
-    let path = PathBuf::from(serial_number);
-    if !is_valid_spidev_path(&path) || !path.exists() {
-        Err(DebugProbeError::ProbeCouldNotBeCreated(
-            ProbeCreationError::NotFound,
-        ))
-    } else {
-        Ok(path)
+/// The spidev device a selector names (`dev://spidev@PATH`), if it names one.
+fn selected_path(selector: &DebugProbeSelector) -> Option<&Path> {
+    match selector {
+        DebugProbeSelector::Device(address) if address.driver == DRIVER => {
+            Some(Path::new(&address.address)).filter(|path| is_valid_spidev_path(path))
+        }
+        _ => None,
     }
 }
 
@@ -537,14 +519,13 @@ fn is_valid_spidev_link(path: &Path) -> bool {
 }
 
 fn probe_info_for_path(path: &Path) -> DebugProbeInfo {
-    DebugProbeInfo::new(
+    DebugProbeInfo::with_transport(
         LINUX_SPIDEV_SWD_IDENTIFIER,
-        0,
-        0,
-        Some(path.display().to_string()),
+        ProbeTransport::Device(DeviceAddress {
+            driver: DRIVER.to_string(),
+            address: path.display().to_string(),
+        }),
         &LinuxSpidevSwdFactory,
-        None,
-        false,
     )
 }
 
@@ -709,31 +690,18 @@ fn is_line_reset_pattern(bits: &BitSequence) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use probe_rs::probe::ProbeTransport;
 
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
     const SWD_LINE_RESET_ONES: u64 = 0x0007_FFFF_FFFF_FFFF;
 
-    #[test]
-    fn probe_info_uses_spidev_path_as_serial() {
-        let info = probe_info_for_path(Path::new("/dev/spidev_swd0"));
-
-        assert_eq!(info.identifier, LINUX_SPIDEV_SWD_IDENTIFIER);
-        let ProbeTransport::Usb(info) = &info.transport else {
-            panic!("not a USB probe");
-        };
-        assert_eq!(info.serial_number.as_deref(), Some("/dev/spidev_swd0"));
-        assert_eq!(info.interface, None);
-    }
-
-    #[test]
-    fn selector_matches_direct_spidev_probe_info() {
-        let info = probe_info_for_path(Path::new("/dev/spidev1.0"));
-        let selector: DebugProbeSelector = "0:0:/dev/spidev1.0".parse().unwrap();
-
-        assert!(selector.matches_probe(&info));
+    fn listed(selector: &str) -> Vec<DebugProbeSelector> {
+        LinuxSpidevSwdFactory
+            .list_probes_filtered(Some(&selector.parse().unwrap()))
+            .iter()
+            .map(|probe| DebugProbeSelector::from(&probe.info))
+            .collect()
     }
 
     #[test]
@@ -754,14 +722,16 @@ mod tests {
 
     #[test]
     fn filtered_list_allows_direct_spidev_selector() {
-        let selector: DebugProbeSelector = "0:0:/dev/spidev0.0".parse().unwrap();
-        let probes = LinuxSpidevSwdFactory.list_probes_filtered(Some(&selector));
+        let selector = "dev://spidev@/dev/spidev0.0";
+        assert_eq!(listed(selector), [selector.parse().unwrap()]);
+    }
 
-        assert_eq!(probes.len(), 1);
-        let ProbeTransport::Usb(info) = &probes[0].info.transport else {
-            panic!("not a USB probe");
-        };
-        assert_eq!(info.serial_number.as_deref(), Some("/dev/spidev0.0"));
+    #[test]
+    fn only_spidev_selectors_name_a_device() {
+        assert_eq!(listed("0:0:/dev/spidev0.0"), []);
+        assert_eq!(listed("0483:3748:/dev/spidev0.0"), []);
+        assert_eq!(listed("dev://gpiod@/dev/spidev0.0"), []);
+        assert_eq!(listed("dev://spidev@/dev/ttyUSB0"), []);
     }
 
     /// The bytes that a target returns for a write with `ack`, in wire order.

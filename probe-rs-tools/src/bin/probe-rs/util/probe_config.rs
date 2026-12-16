@@ -258,7 +258,9 @@ impl ProbeConfigs {
                 selector.interface.is_some(),
             ),
             // These entries name one probe, like an entry with a serial number.
-            DebugProbeSelector::Tcp(_) | DebugProbeSelector::Unix(_) => (true, false),
+            DebugProbeSelector::Tcp(_)
+            | DebugProbeSelector::Unix(_)
+            | DebugProbeSelector::Device(_) => (true, false),
         });
 
         let mut resolved = ProbeConfig::default();

@@ -148,27 +148,25 @@ pub fn list_chips(starts_with: &str) -> Result<String> {
 /// Lists all the probes that are available for autocompletion to read.
 /// This are all the probes that are currently connected.
 ///
-/// Output will be one line per probe and print the PID:VID:SERIAL and the full name.
+/// Output will be one line per probe and print the probe selector and the full name.
 pub fn list_probes(lister: &Lister, starts_with: &str) -> Result<String> {
     let mut output = String::new();
     let probes = lister.list_all();
     for probe in probes {
         if probe.identifier.starts_with(starts_with) {
-            // Only USB probes are found by listing.
-            let ProbeTransport::Usb(usb) = &probe.transport else {
-                continue;
+            let selector = match &probe.transport {
+                ProbeTransport::Usb(usb) => format!(
+                    "{vid:04x}\\:{pid:04x}{sn}",
+                    vid = usb.vendor_id,
+                    pid = usb.product_id,
+                    sn = usb
+                        .serial_number
+                        .as_ref()
+                        .map_or(String::new(), |v| format!("\\:{v}")),
+                ),
+                transport => transport.to_string().replace(':', "\\:"),
             };
-            writeln!(
-                &mut output,
-                "{vid:04x}\\:{pid:04x}{sn}B[{id}B]",
-                vid = usb.vendor_id,
-                pid = usb.product_id,
-                sn = usb
-                    .serial_number
-                    .clone()
-                    .map_or("".to_owned(), |v| format!("\\:{v}")),
-                id = probe.identifier,
-            )?;
+            writeln!(&mut output, "{selector}B[{id}B]", id = probe.identifier)?;
         }
     }
     Ok(output)
