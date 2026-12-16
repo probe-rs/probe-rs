@@ -270,10 +270,12 @@ pub async fn core_dump(
     _header: VarHeader,
     request: CoreDumpRequest,
 ) -> RpcResult<WireCoreDump> {
+    let ranges = request.ranges.checked(ctx)?;
+
     let mut session = ctx.session(request.sessid).await;
     let mut core = lift(session.core(request.core as usize))?;
 
-    let dump = lift(CoreDump::dump_core(&mut core, request.ranges))?;
+    let dump = lift(CoreDump::dump_core(&mut core, ranges))?;
 
     Ok(convert::to_wire_core_dump(dump))
 }

@@ -451,7 +451,7 @@ impl RpcBackend {
         memory_reference: u64,
         byte_offset: i64,
         instruction_offset: i64,
-        instruction_count: i64,
+        instruction_count: usize,
     ) -> Result<
         Vec<crate::cmd::dap_server::debug_adapter::dap::dap_types::DisassembledInstruction>,
         Error,

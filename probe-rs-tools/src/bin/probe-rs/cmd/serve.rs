@@ -31,7 +31,7 @@ use std::path::PathBuf;
 use std::{fmt::Write, sync::Arc, time::Duration};
 
 use crate::{
-    rpc::functions::{HostFiles, ProbeAccess, RpcApp},
+    rpc::functions::{HostFiles, LimitedLister, ProbeAccess, RpcApp, RpcContext},
     rpc::probe_broker::ProbeBroker,
     util::{probe_config::ProbeConfigs, pwr},
 };
@@ -43,7 +43,13 @@ pub(crate) struct ServerConfig {
     pub address: Option<String>,
     pub port: Option<u16>,
     pub cycle_power: bool,
+    /// The most memory that the server uses for the data that one request reads, in bytes. A
+    /// disassembled instruction takes much more than its size on the target. An RTT scan of all RAM
+    /// has no limit. A client does not accept a reply larger than 256 MiB.
+    pub max_read_size: Option<u64>,
 }
+
+const DEFAULT_MAX_READ_SIZE: u64 = 128 * 1024 * 1024;
 
 impl ServerConfig {
     #[cfg(unix)]
@@ -51,6 +57,13 @@ impl ServerConfig {
         self.address
             .as_ref()
             .and_then(|addr| addr.strip_prefix("socket://"))
+    }
+
+    /// Creates the RPC context of a connection that can use the probes in `access`.
+    fn rpc_context(&self, access: ProbeAccess, probe_broker: Arc<ProbeBroker>) -> RpcContext {
+        let lister = Arc::new(LimitedLister::new(access));
+        RpcContext::with_lister(lister, probe_broker, HostFiles::Deny)
+            .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -196,7 +209,7 @@ impl Cmd {
     async fn run_unix(
         self,
         socket_path: &PathBuf,
-        _config: ServerConfig,
+        config: ServerConfig,
         probe_broker: Arc<ProbeBroker>,
     ) -> anyhow::Result<()> {
         use std::fs::{metadata, set_permissions};
@@ -220,7 +233,8 @@ impl Cmd {
             let (stream, _) = listener.accept().await?;
 
             // Spawn a new task for each connection
-            tokio::spawn(handle_unix_rpc(stream, probe_broker.clone()));
+            let context = config.rpc_context(ProbeAccess::All, probe_broker.clone());
+            tokio::spawn(handle_unix_rpc(stream, context));
         }
     }
 }
@@ -387,12 +401,10 @@ async fn serve_socket(
     tracing::info!("User {} connected", user.name);
     reader.set_max_len(MAX_REQUEST_LEN);
 
-    let (server, tx, mut rx) = RpcApp::create_server(
-        SERVER_DEPTH,
-        user.access.clone(),
-        state.probe_broker.clone(),
-        HostFiles::Deny,
-    );
+    let context = state
+        .config
+        .rpc_context(user.access.clone(), state.probe_broker.clone());
+    let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
 
     // Connect the server's channels to the websocket connection
     let sender = async {
@@ -480,7 +492,7 @@ async fn serve_socket(
 }
 
 #[cfg(unix)]
-async fn handle_unix_rpc(stream: tokio::net::UnixStream, probe_broker: Arc<ProbeBroker>) {
+async fn handle_unix_rpc(stream: tokio::net::UnixStream, context: RpcContext) {
     use probe_rs_rpc::transport::{
         MAX_REQUEST_LEN,
         memory::{PostcardReceiver, PostcardSender},
@@ -490,12 +502,7 @@ async fn handle_unix_rpc(stream: tokio::net::UnixStream, probe_broker: Arc<Probe
     tracing::info!("Unix socket client connected");
 
     let (reader, writer) = stream.into_split();
-    let (server, tx, mut rx) = RpcApp::create_server(
-        SERVER_DEPTH,
-        ProbeAccess::All,
-        probe_broker,
-        HostFiles::Deny,
-    );
+    let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
 
     // Connect the server's channels to the unix socket connection
     let sender = async {
@@ -539,6 +546,10 @@ mod tests {
         Figment,
         providers::{Format as _, Toml},
     };
+    use probe_rs_rpc::{
+        Key, memory::ReadRanges, rtt_client::ScanRegion, rtt_config::RttChannelConfig,
+    };
+    use probe_rs_rpc_client::{RpcClient, SessionInterface};
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
 
@@ -567,6 +578,54 @@ mod tests {
         assert!(matches!(listed, ProbeAccess::Allow(allow) if allow.len() == 2));
 
         assert!(user("access = { deny = [\"0483:3748:A\"] }").is_none());
+    }
+
+    #[tokio::test]
+    async fn requests_over_the_configured_read_size_are_refused() {
+        let config = ServerConfig {
+            max_read_size: Some(1024),
+            ..ServerConfig::default()
+        };
+        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
+        let server = tokio::spawn(server.run());
+
+        let client = RpcClient::new_local_from_wire(tx, rx);
+        // The size check comes before the session lookup, so no session has to exist.
+        let session = SessionInterface::new(client, Key::new());
+        let core = session.core(0);
+
+        let scan = ScanRegion::Ranges(ReadRanges::new(vec![0..1000, 2000..2025]));
+        let errors = [
+            core.read_memory_8(0, 1025).await.err(),
+            core.read_memory_64(0, 129).await.err(),
+            core.read_bytes(0, 1025).await.err(),
+            core.dump_core(vec![0..1000, 2000..2025]).await.err(),
+            session
+                .create_rtt_client(scan, vec![], RttChannelConfig::default())
+                .await
+                .err(),
+            session.disassemble(0, 0, 0, 0, 1024).await.err(),
+            session.disassemble(0, 0, 0, -1024, 1).await.err(),
+            session
+                .disassemble(0, 0, 0, i64::MIN, usize::MAX)
+                .await
+                .err(),
+        ];
+        for (i, error) in errors.into_iter().enumerate() {
+            let error = error.unwrap_or_else(|| panic!("request {i} was accepted"));
+            assert!(
+                format!("{error:?}").contains("max_read_size"),
+                "request {i}: {error:?}"
+            );
+        }
+
+        // The size of a reversed range wraps around.
+        let reversed = std::ops::Range { start: 2, end: 1 };
+        assert!(core.dump_core(vec![reversed]).await.is_err());
+
+        drop((core, session));
+        server.await.unwrap();
     }
 
     /// The server must end the websocket with a close frame, so that the

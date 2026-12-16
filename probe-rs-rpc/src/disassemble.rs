@@ -1,7 +1,7 @@
 use postcard_schema::Schema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Key, RpcResult, Session};
+use crate::{Key, RpcResult, Session, memory::ReadCount};
 
 #[derive(Serialize, Deserialize, Schema)]
 pub struct DisassembleRequest {
@@ -10,7 +10,7 @@ pub struct DisassembleRequest {
     pub memory_reference: u64,
     pub byte_offset: i64,
     pub instruction_offset: i64,
-    pub instruction_count: i64,
+    pub instruction_count: ReadCount,
 }
 
 #[derive(Serialize, Deserialize, Schema, Clone)]

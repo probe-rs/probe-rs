@@ -1,6 +1,7 @@
 use postcard_schema::Schema;
 use serde::{Deserialize, Serialize};
 
+use crate::memory::ReadRanges;
 use crate::rtt_config::RttChannelConfig;
 use crate::{Key, RpcError, RpcResult, RttClient, Session};
 
@@ -8,7 +9,7 @@ use crate::{Key, RpcError, RpcResult, RttClient, Session};
 pub enum ScanRegion {
     #[default]
     Ram,
-    Ranges(Vec<(u64, u64)>),
+    Ranges(ReadRanges),
     Exact(u64),
 }
 
