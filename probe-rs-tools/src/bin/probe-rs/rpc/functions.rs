@@ -5,7 +5,7 @@ use crate::rpc::debug_state::ServerDebugState;
 use crate::rpc::functions::file::{append_temp_file, create_temp_file};
 use crate::rpc::probe_broker::ProbeBroker;
 use crate::rpc::{
-    ConnectionState, Key, ObjectMarker, Session, SessionState, SharedTargetSerial,
+    ConnectionState, HostReplies, Key, ObjectMarker, Session, SessionState, SharedTargetSerial,
     functions::{
         breakpoints::{resolve_source_breakpoints, resolve_source_locations},
         chip::{chip_info, list_families, load_chip_family},
@@ -40,7 +40,7 @@ use crate::rpc::{
 };
 use crate::util::probe_config::ConfiguredLister;
 use probe_rs_rpc::file::FileAccess;
-use probe_rs_rpc::semihosting_options::SemihostingOptions;
+use probe_rs_rpc::host_calls::HostReply;
 use probe_rs_rpc::transport::{
     MAX_REQUEST_LEN,
     memory::{WireRx, WireTx},
@@ -188,19 +188,9 @@ impl RpcSpawnContext {
         Lister::with_lister(Box::new(ArcLister(self.lister.clone())))
     }
 
-    /// Returns the semihosting options of a request, or an error if they map paths and the
-    /// server does not give access to its files.
-    pub(crate) fn semihosting_options(
-        &self,
-        options: SemihostingOptions,
-    ) -> anyhow::Result<SemihostingOptions> {
-        if self.host_files == HostFiles::Deny && !options.mappings().is_empty() {
-            anyhow::bail!(
-                "This server does not give semihosting access to its files. \
-                Remove the semihosting file mappings."
-            );
-        }
-        Ok(options)
+    /// Returns the replies to host calls, if the call uses them.
+    pub(crate) fn host_replies(&self, host_calls: bool) -> anyhow::Result<Option<HostReplies>> {
+        host_calls.then(|| self.state.host_replies()).transpose()
     }
 
     pub(crate) async fn set_session(
@@ -487,6 +477,15 @@ impl RpcContext {
     }
 }
 
+async fn host_reply_handler(
+    ctx: &mut RpcContext,
+    _header: VarHeader,
+    reply: HostReply,
+    _sender: &PostcardSender<WireTxImpl>,
+) {
+    ctx.state.deliver_host_reply(reply);
+}
+
 async fn cancel_handler(
     ctx: &mut RpcContext,
     _header: VarHeader,
@@ -628,6 +627,7 @@ postcard_rpc::define_dispatch! {
         | TopicTy                   | kind      | handler                       |
         | ----------                | ----      | -------                       |
         | CancelTopic               | async     | cancel_handler                |
+        | HostReplyTopic            | async     | host_reply_handler            |
     };
     topics_out: {
         list: TOPICS_OUT_LIST;
@@ -765,7 +765,7 @@ pub(crate) mod convert {
 mod tests {
     use super::*;
     use postcard_rpc::header::VarKeyKind;
-    use probe_rs_rpc::{RttTopic, monitor::RttEvent};
+    use probe_rs_rpc::{RttTopic, host_calls::HostValue, monitor::RttEvent};
 
     #[test]
     fn access_lists_cover_probes_as_selectors_do() {
@@ -820,17 +820,6 @@ mod tests {
 
         drop(ctx);
         assert_eq!(frames.await.unwrap(), EVENTS);
-    }
-
-    fn context_with_host_files(host_files: HostFiles) -> RpcSpawnContext {
-        let (wire_tx, _) = channel::<Vec<u8>>(1);
-        RpcSpawnContext {
-            state: ConnectionState::new(),
-            sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
-            probe_broker: Arc::new(ProbeBroker::new()),
-            lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
-            host_files,
-        }
     }
 
     #[test]
@@ -968,22 +957,22 @@ mod tests {
     }
 
     #[test]
-    fn remote_server_rejects_semihosting_file_mappings() {
-        let mut mapped = SemihostingOptions::new();
-        mapped
-            .add_file("in.txt".to_owned(), "/etc/passwd".to_owned())
-            .unwrap();
+    fn one_call_at_a_time_gets_the_host_replies() {
+        let state = ConnectionState::new();
 
-        let remote = context_with_host_files(HostFiles::Deny);
-        assert!(remote.semihosting_options(mapped.clone()).is_err());
-        assert!(
-            remote
-                .semihosting_options(SemihostingOptions::new())
-                .is_ok()
-        );
+        let first = state.host_replies().unwrap();
+        let old_id = first.next_id();
+        assert!(state.host_replies().is_err());
+        drop(first);
 
-        let local = context_with_host_files(HostFiles::Allow);
-        assert!(local.semihosting_options(mapped).is_ok());
+        let second = state.host_replies().unwrap();
+        let id = second.next_id();
+        assert_ne!(id, old_id);
+        state.deliver_host_reply(HostReply {
+            id,
+            result: Ok(HostValue::Done),
+        });
+        assert_eq!(second.receiver().try_recv().unwrap().id, id);
     }
 
     /// The client can go away while a task publishes events. The server must

@@ -5,9 +5,27 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, bail};
-use probe_rs_rpc::semihosting_options::{Mapping, SemihostingOptions};
 use regex::Regex;
+
+use crate::semihosting_options::{Mapping, SemihostingOptions};
+
+/// A semihosting mapping that the client refuses.
+#[derive(Debug, docsplay::Display, thiserror::Error)]
+#[non_exhaustive]
+pub enum MappingError {
+    /// The semihosting directory {0} does not exist.
+    MissingDirectory(String),
+    /// The semihosting mapping of {from} must name a directory: {to} must end with a slash.
+    NotADirectory { from: String, to: String },
+    /// The semihosting mapping of {from} must start with a directory, and not with {to}.
+    NoLeadingDirectory { from: String, to: String },
+    /// The semihosting mapping of {0} uses the whole file name: use a capture group.
+    WholeFileName(String),
+    /// The semihosting mapping of {from} to {to} must be an exact mapping.
+    StreamNeedsExactMapping { from: String, to: String },
+    /// Invalid semihosting mapping {0}
+    InvalidRegex(String, #[source] regex::Error),
+}
 
 /// The resource that a file name of the target maps to.
 #[derive(Debug, PartialEq, Eq)]
@@ -50,17 +68,17 @@ enum CompiledMapping {
 pub struct Mappings(Vec<CompiledMapping>);
 
 impl Mappings {
-    pub fn new(options: &SemihostingOptions) -> anyhow::Result<Self> {
+    pub fn new(options: &SemihostingOptions) -> Result<Self, MappingError> {
         options
             .mappings()
             .iter()
             .map(CompiledMapping::new)
-            .collect::<anyhow::Result<_>>()
+            .collect::<Result<_, _>>()
             .map(Self)
     }
 
     /// Fails if the directory of a prefix or regex mapping does not exist.
-    pub fn check_roots(&self) -> anyhow::Result<()> {
+    pub fn check_roots(&self) -> Result<(), MappingError> {
         for mapping in &self.0 {
             if let CompiledMapping::Prefix { root, .. } | CompiledMapping::Regex { root, .. } =
                 mapping
@@ -69,7 +87,7 @@ impl Mappings {
                     .canonicalize()
                     .is_ok_and(|root| root.is_dir());
                 if !is_dir {
-                    bail!("The semihosting directory {root} does not exist.");
+                    return Err(MappingError::MissingDirectory(root.clone()));
                 }
             }
         }
@@ -130,8 +148,8 @@ impl Mappings {
 }
 
 impl CompiledMapping {
-    fn new(mapping: &Mapping) -> anyhow::Result<Self> {
-        Ok(match mapping {
+    fn new(mapping: &Mapping) -> Result<Self, MappingError> {
+        let compiled = match mapping {
             Mapping::Exact(from, to) => Self::Exact {
                 from: from.clone(),
                 to: to.clone(),
@@ -139,10 +157,10 @@ impl CompiledMapping {
             Mapping::Prefix(prefix, to) => {
                 let root = directory_target(to, prefix)?;
                 if !root.ends_with(['/', '\\']) {
-                    bail!(
-                        "The semihosting mapping of {prefix} must name a directory: \
-                        {to} must end with a slash."
-                    );
+                    return Err(MappingError::NotADirectory {
+                        from: prefix.clone(),
+                        to: to.clone(),
+                    });
                 }
                 Self::Prefix {
                     prefix: prefix.clone(),
@@ -151,7 +169,7 @@ impl CompiledMapping {
             }
             Mapping::Regex(regex, to) => {
                 let compiled = Regex::new(regex)
-                    .with_context(|| format!("Invalid semihosting mapping {regex}"))?;
+                    .map_err(|error| MappingError::InvalidRegex(regex.clone(), error))?;
 
                 let references = capture_references(to);
                 let Some(&(first_reference, _)) = references.first() else {
@@ -161,20 +179,17 @@ impl CompiledMapping {
                     });
                 };
                 if references.iter().any(|(_, name)| name.parse() == Ok(0)) {
-                    bail!(
-                        "The semihosting mapping of {regex} uses the whole file name: \
-                        use a capture group."
-                    );
+                    return Err(MappingError::WholeFileName(regex.clone()));
                 }
 
                 let target = directory_target(to, regex)?;
                 // `directory_target` removes text only from the start.
                 let first_reference = first_reference - (to.len() - target.len());
                 let Some(separator) = target[..first_reference].rfind(['/', '\\']) else {
-                    bail!(
-                        "The semihosting mapping of {regex} must start with a directory, \
-                        and not with {to}."
-                    );
+                    return Err(MappingError::NoLeadingDirectory {
+                        from: regex.clone(),
+                        to: to.clone(),
+                    });
                 };
                 let (root, rest) = target.split_at(separator + 1);
 
@@ -184,15 +199,19 @@ impl CompiledMapping {
                     rest: rest.to_owned(),
                 }
             }
-        })
+        };
+        Ok(compiled)
     }
 }
 
 /// Removes the file scheme from a mapping that expands text from the target. The target must not
 /// choose where a stream connects to, so a stream needs an exact mapping.
-fn directory_target<'a>(to: &'a str, from: &str) -> anyhow::Result<&'a str> {
+fn directory_target<'a>(to: &'a str, from: &str) -> Result<&'a str, MappingError> {
     if to.starts_with("tcp:") || to.starts_with("unix:") {
-        bail!("The semihosting mapping of {from} to {to} must be an exact mapping.");
+        return Err(MappingError::StreamNeedsExactMapping {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        });
     }
     Ok(to.strip_prefix("file:").unwrap_or(to))
 }
@@ -278,16 +297,25 @@ fn is_special_on_windows(component: &str) -> bool {
 mod test {
     use super::*;
 
+    /// Adds the mappings. `Err` means that the regex of a mapping is invalid.
+    fn options(args: &[Mapping]) -> Result<SemihostingOptions, regex::Error> {
+        let mut options = SemihostingOptions::new();
+        for mapping in args.iter().cloned() {
+            match mapping {
+                Mapping::Exact(from, to) => options.add_file(from, to).unwrap(),
+                Mapping::Prefix(from, to) => options.add_file_prefix(from, to).unwrap(),
+                Mapping::Regex(from, to) => options.add_file_regex(from, to)?,
+            }
+        }
+        Ok(options)
+    }
+
     fn mappings(args: &[Mapping]) -> Mappings {
-        let options: SemihostingOptions =
-            serde_json::from_value(serde_json::json!({ "mappings": args })).unwrap();
-        Mappings::new(&options).unwrap()
+        Mappings::new(&options(args).unwrap()).unwrap()
     }
 
     fn is_refused(mapping: Mapping) -> bool {
-        let options: SemihostingOptions =
-            serde_json::from_value(serde_json::json!({ "mappings": [mapping] })).unwrap();
-        Mappings::new(&options).is_err()
+        options(&[mapping]).map_or(true, |options| Mappings::new(&options).is_err())
     }
 
     fn prefix(from: &str, to: &str) -> Mapping {
