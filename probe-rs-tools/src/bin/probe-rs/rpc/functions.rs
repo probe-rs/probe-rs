@@ -2,7 +2,7 @@ use std::{collections::HashMap, convert::Infallible, future::Future};
 use std::{ops::DerefMut, panic::AssertUnwindSafe, sync::Arc};
 
 use crate::rpc::debug_state::ServerDebugState;
-use crate::rpc::functions::file::{append_temp_file, create_temp_file};
+use crate::rpc::functions::file::{append_temp_file, create_temp_file, remove_temp_file};
 use crate::rpc::probe_broker::ProbeBroker;
 use crate::rpc::{
     ConnectionState, HostReplies, Key, ObjectMarker, Session, SessionState, SharedTargetSerial,
@@ -468,10 +468,6 @@ impl RpcContext {
         self.sender = Some(sender);
     }
 
-    pub(crate) fn add_upload(&self, path: String) {
-        self.state.add_upload(path);
-    }
-
     pub async fn publish<T>(&self, seq_no: VarSeq, msg: &T::Message) -> anyhow::Result<()>
     where
         T: ?Sized,
@@ -667,6 +663,7 @@ postcard_rpc::define_dispatch! {
 
         | CreateTempFileEndpoint           | async | create_temp_file           |
         | TempFileDataEndpoint             | async | append_temp_file           |
+        | RemoveTempFileEndpoint           | async | remove_temp_file           |
 
         | ListChipFamiliesEndpoint         | async | list_families              |
         | ChipInfoEndpoint                 | async | chip_info                  |
@@ -950,9 +947,11 @@ mod tests {
     #[test]
     fn remote_server_opens_only_uploads() {
         let state = ConnectionState::new();
-        state.add_upload("/tmp/upload".to_owned());
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().display().to_string();
+        state.add_upload(file);
 
-        assert!(check_file_access(&state, HostFiles::Deny, "/tmp/upload").is_ok());
+        assert!(check_file_access(&state, HostFiles::Deny, &path).is_ok());
         assert!(check_file_access(&state, HostFiles::Deny, "/etc/passwd").is_err());
         assert!(check_file_access(&state, HostFiles::Allow, "/etc/passwd").is_ok());
     }
@@ -967,7 +966,7 @@ mod tests {
         use probe_rs_rpc::{
             Key, ListChipFamiliesEndpoint,
             debug_vars::LoadSvdRequest,
-            file::ServerPath,
+            file::{AppendFileRequest, RemoveFileRequest, ServerPath, TempFile},
             flash::BuildRequest,
             format::FormatOptions,
             stack_trace::{LoadDebugInfoRequest, TakeStackTraceRequest},
@@ -1019,6 +1018,33 @@ mod tests {
                     .await;
             assert!(result.is_err());
             assert!(!is_refused(result));
+        }
+
+        #[tokio::test]
+        async fn a_removed_upload_is_refused() {
+            let mut ctx = remote_context();
+            let TempFile { path, key } = file::create_temp_file(&mut ctx, header(), ())
+                .await
+                .unwrap();
+            file::remove_temp_file(&mut ctx, header(), RemoveFileRequest { key })
+                .await
+                .unwrap();
+
+            let load = load_debug_info_request(ServerPath::new(path));
+            assert!(is_refused(
+                stack_trace::load_debug_info(&mut ctx, header(), load).await
+            ));
+            let append = AppendFileRequest { data: vec![0], key };
+            assert!(
+                file::append_temp_file(&mut ctx, header(), append)
+                    .await
+                    .is_err()
+            );
+            assert!(
+                file::remove_temp_file(&mut ctx, header(), RemoveFileRequest { key })
+                    .await
+                    .is_err()
+            );
         }
 
         #[tokio::test]

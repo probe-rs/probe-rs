@@ -18,7 +18,7 @@ use crate::debug_vars::{
     VariablesResponse,
 };
 use crate::disassemble::{DisassembleRequest, DisassembleResponse};
-use crate::file::{AppendFileRequest, CreateFileResponse};
+use crate::file::{AppendFileRequest, CreateFileResponse, RemoveFileRequest};
 use crate::flash::{
     BootRequest, BuildRequest, BuildResponse, EraseAllRequest, EraseRangeRequest, FlashRequest,
     LoadRegionRequest, NewFlashLoaderRequest, NewFlashLoaderResponse, ProgressEvent, VerifyRequest,
@@ -122,6 +122,7 @@ endpoints! {
 
     | CreateTempFileEndpoint    | ()                      | CreateFileResponse      | "temp_file/new"    |
     | TempFileDataEndpoint      | AppendFileRequest       | NoResponse              | "temp_file/append" |
+    | RemoveTempFileEndpoint    | RemoveFileRequest       | NoResponse              | "temp_file/remove" |
 
     | ListChipFamiliesEndpoint  | ()                      | ListFamiliesResponse    | "chips/list"       |
     | ChipInfoEndpoint          | ChipInfoRequest         | ChipInfoResponse        | "chips/info"       |

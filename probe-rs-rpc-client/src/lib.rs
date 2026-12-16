@@ -49,7 +49,7 @@ use probe_rs_rpc::debug_vars::{
     VariablesRequest, WireEvaluateResponse, WireScope, WireSetVariableResponse, WireVariable,
 };
 use probe_rs_rpc::disassemble::{DisassembleRequest, WireDisassembledInstruction};
-use probe_rs_rpc::file::{AppendFileRequest, ServerPath, TempFile};
+use probe_rs_rpc::file::{AppendFileRequest, RemoveFileRequest, ServerPath, TempFile};
 use probe_rs_rpc::flash::{
     BootInfo, BootRequest, BuildRequest, BuildResult, DownloadOptions, EraseAllRequest,
     EraseRangeRequest, FlashRequest, LoadRegionRequest, NewFlashLoaderRequest, ProgressEvent,
@@ -99,14 +99,15 @@ use probe_rs_rpc::{
     ListTestsEndpoint, LoadChipFamilyEndpoint, LoadDebugInfoEndpoint, LoadRegionEndpoint,
     LoadSvdEndpoint, MonitorEndpoint, NewFlashLoaderEndpoint, PollRttUpEndpoint,
     ProgressEventTopic, ReadBytesEndpoint, ReadMemory8Endpoint, ReadMemory16Endpoint,
-    ReadMemory32Endpoint, ReadMemory64Endpoint, ResetCoreAndHaltEndpoint, ResetCoreEndpoint,
-    ResetTargetEndpoint, ResolveSourceBreakpointsEndpoint, ResolveSourceLocationsEndpoint,
-    ResumeCoresEndpoint, RpcError, RpcResult, RttDownEndpoint, RttTopic, RunTestEndpoint,
-    ScopesEndpoint, SelectProbeEndpoint, SemihostingTopic, SerialTopic, SerialWriteEndpoint,
-    SetVariableEndpoint, TakeRichStackTraceEndpoint, TakeStackTraceEndpoint, TargetInfoDataTopic,
-    TargetInfoEndpoint, TargetMetadataEndpoint, TempFileDataEndpoint, TestKickoffEndpoint,
-    TokioSpawner, VariablesEndpoint, VerifyEndpoint, WriteBytesEndpoint, WriteMemory8Endpoint,
-    WriteMemory16Endpoint, WriteMemory32Endpoint, WriteMemory64Endpoint,
+    ReadMemory32Endpoint, ReadMemory64Endpoint, RemoveTempFileEndpoint, ResetCoreAndHaltEndpoint,
+    ResetCoreEndpoint, ResetTargetEndpoint, ResolveSourceBreakpointsEndpoint,
+    ResolveSourceLocationsEndpoint, ResumeCoresEndpoint, RpcError, RpcResult, RttDownEndpoint,
+    RttTopic, RunTestEndpoint, ScopesEndpoint, SelectProbeEndpoint, SemihostingTopic, SerialTopic,
+    SerialWriteEndpoint, SetVariableEndpoint, TakeRichStackTraceEndpoint, TakeStackTraceEndpoint,
+    TargetInfoDataTopic, TargetInfoEndpoint, TargetMetadataEndpoint, TempFileDataEndpoint,
+    TempFileHandle, TestKickoffEndpoint, TokioSpawner, VariablesEndpoint, VerifyEndpoint,
+    WriteBytesEndpoint, WriteMemory8Endpoint, WriteMemory16Endpoint, WriteMemory32Endpoint,
+    WriteMemory64Endpoint,
 };
 use probe_rs_rpc::{FlashLoader, Key, RttClient, Session};
 
@@ -664,55 +665,43 @@ impl RpcClient {
     ///
     /// Reads and hashes the file once, reuses a prior remote upload when the
     /// canonical path and content hash match, and uploads only on cache miss.
-    /// Failed uploads never update the cache. The file is hashed even for a
-    /// local session, where the returned hash is the caller's only way to tell
-    /// whether the contents changed since a previous resolve.
+    /// An upload with other contents replaces the prior upload of the file, and
+    /// the server then refuses the path of the prior one. Failed uploads never
+    /// update the cache.
+    ///
+    /// The file is hashed even for a local session, where the returned hash is
+    /// the caller's only way to tell whether the contents changed since a
+    /// previous resolve.
     pub async fn resolve_upload(&self, src_path: &Path) -> Result<ResolvedUpload, ClientError> {
         let src_path = src_path
             .canonicalize()
             .unwrap_or_else(|_| src_path.to_path_buf());
+
+        // One resolve at a time, so that a slow upload of old contents does not replace a newer
+        // one.
+        let mut cache = self.upload_cache.lock().await;
 
         let data = tokio::fs::read(&src_path)
             .await
             .map_err(|e| ClientError::FileRead(src_path.clone(), e))?;
         let content_hash = ContentHash::from_bytes(&data);
 
-        if self.is_localhost {
-            return Ok(ResolvedUpload {
-                remote_path: local_server_path(&src_path),
-                canonical_path: src_path,
-                content_hash,
-            });
-        }
-
-        if let Some(remote_path) = self
-            .upload_cache
-            .lock()
-            .await
-            .lookup(&src_path, content_hash)
-        {
+        let remote_path = if self.is_localhost {
+            local_server_path(&src_path)
+        } else if let Some(remote_path) = cache.lookup(&src_path, content_hash) {
             tracing::debug!("Reusing cached upload for {}", src_path.display());
-            return Ok(ResolvedUpload {
-                canonical_path: src_path,
-                content_hash,
-                remote_path,
-            });
-        }
-
-        let remote_path = self
-            .upload_bytes(&src_path, &data)
-            .await
-            .map_err(|e| TransportError::Message(format!("Failed to upload file: {e}")))?;
-
-        let mut cache = self.upload_cache.lock().await;
-        if let Some(existing) = cache.lookup(&src_path, content_hash) {
-            return Ok(ResolvedUpload {
-                canonical_path: src_path,
-                content_hash,
-                remote_path: existing,
-            });
-        }
-        cache.insert(src_path.clone(), content_hash, remote_path.clone());
+            remote_path
+        } else {
+            let file = self
+                .upload_bytes(&src_path, &data)
+                .await
+                .map_err(|e| TransportError::Message(format!("Failed to upload file: {e}")))?;
+            let remote_path = ServerPath::new(&file.path);
+            if let Some(replaced) = cache.insert(src_path.clone(), content_hash, file) {
+                self.remove_upload(replaced).await;
+            }
+            remote_path
+        };
 
         Ok(ResolvedUpload {
             canonical_path: src_path,
@@ -739,21 +728,32 @@ impl RpcClient {
         Ok(self.resolve_upload(src_path).await?.remote_path)
     }
 
-    async fn upload_bytes(&self, src_path: &Path, data: &[u8]) -> Result<ServerPath, ClientError> {
+    async fn upload_bytes(&self, src_path: &Path, data: &[u8]) -> Result<TempFile, ClientError> {
         tracing::debug!("Uploading {} ({} bytes)", src_path.display(), data.len());
 
-        let TempFile { key, path } = self.send_resp::<CreateTempFileEndpoint, _>(&()).await?;
+        let file = self.send_resp::<CreateTempFileEndpoint, _>(&()).await?;
 
         for chunk in data.chunks(1024 * 512) {
-            self.send_resp::<TempFileDataEndpoint, _>(&AppendFileRequest {
+            let request = AppendFileRequest {
                 data: chunk.into(),
-                key,
-            })
-            .await?;
+                key: file.key,
+            };
+            if let Err(error) = self.send_resp::<TempFileDataEndpoint, _>(&request).await {
+                self.remove_upload(file.key).await;
+                return Err(error);
+            }
         }
 
-        tracing::debug!("Uploaded file to {path}");
-        Ok(ServerPath::new(path))
+        tracing::debug!("Uploaded file to {}", file.path);
+        Ok(file)
+    }
+
+    /// Deletes an uploaded file on the server. A failure only costs disk space there.
+    async fn remove_upload(&self, key: Key<TempFileHandle>) {
+        let request = RemoveFileRequest { key };
+        if let Err(error) = self.send_resp::<RemoveTempFileEndpoint, _>(&request).await {
+            tracing::warn!("Failed to delete an unused upload: {error}");
+        }
     }
 
     pub async fn attach_probe(&self, request: AttachRequest) -> Result<AttachResult, ClientError> {

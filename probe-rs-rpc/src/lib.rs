@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 pub struct Session;
 pub struct FlashLoader;
 pub struct RttClient;
+#[derive(Debug)]
 pub struct TempFileHandle;
 
 #[derive(Serialize, Deserialize, Debug)]

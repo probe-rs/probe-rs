@@ -1,8 +1,10 @@
 use std::{
     any::Any,
-    collections::{HashMap, HashSet},
+    collections::HashMap,
+    io::Write,
     marker::PhantomData,
     ops::{Deref, DerefMut},
+    path::Path,
     sync::{
         Arc, Weak,
         atomic::{AtomicU64, Ordering},
@@ -10,8 +12,10 @@ use std::{
     },
 };
 
+use anyhow::Context as _;
 use probe_rs::config::Registry;
 use probe_rs_rpc::host_calls::HostReply;
+use tempfile::NamedTempFile;
 use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
@@ -59,10 +63,6 @@ impl ObjectMarker for FlashLoader {
 
 impl ObjectMarker for RttClient {
     type Object = crate::util::rtt::client::RttClient;
-}
-
-impl ObjectMarker for TempFileHandle {
-    type Object = tempfile::NamedTempFile;
 }
 
 pub mod debug_state;
@@ -165,8 +165,8 @@ pub struct ConnectionState {
     target_serials: Arc<parking_lot::Mutex<HashMap<Key<Session>, WeakTargetSerial>>>,
     host_replies: HostReplySlot,
     next_host_call_id: Arc<AtomicU64>,
-    /// The paths of the temporary files that this connection created.
-    uploads: Arc<parking_lot::Mutex<HashSet<String>>>,
+    /// The files that the client uploaded and did not remove.
+    uploads: Arc<parking_lot::Mutex<HashMap<Key<TempFileHandle>, NamedTempFile>>>,
     /// The RTT down channels that run loops write, keyed by RTT client.
     rtt_down: Streams<Key<RttClient>, RttDownStream>,
     /// The write queues of the serial ports that run loops write, keyed by session.
@@ -183,7 +183,7 @@ impl ConnectionState {
             target_serials: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             host_replies: Arc::new(parking_lot::Mutex::new(None)),
             next_host_call_id: Arc::new(AtomicU64::new(0)),
-            uploads: Arc::new(parking_lot::Mutex::new(HashSet::new())),
+            uploads: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             rtt_down: Streams::new(),
             serial_writes: Streams::new(),
             token: CancellationToken::new(),
@@ -273,14 +273,36 @@ impl ConnectionState {
         }
     }
 
-    /// Records the path of a temporary file that this connection created.
-    pub fn add_upload(&self, path: String) {
-        self.uploads.lock().insert(path);
+    /// Keeps `file` until the client removes it or disconnects.
+    pub fn add_upload(&self, file: NamedTempFile) -> Key<TempFileHandle> {
+        let key = Key::new();
+        self.uploads.lock().insert(key, file);
+        key
     }
 
-    /// Returns `true` if this connection created the temporary file at `path`.
+    pub fn append_to_upload(&self, key: Key<TempFileHandle>, data: &[u8]) -> anyhow::Result<()> {
+        self.uploads
+            .lock()
+            .get_mut(&key)
+            .context("The uploaded file does not exist")?
+            .write_all(data)
+            .context("Failed to write temporary file")
+    }
+
+    /// Deletes an uploaded file. The server refuses its path from now on.
+    pub fn remove_upload(&self, key: Key<TempFileHandle>) -> anyhow::Result<()> {
+        let file = self.uploads.lock().remove(&key);
+        file.context("The uploaded file does not exist")?
+            .close()
+            .context("Failed to delete temporary file")
+    }
+
+    /// Returns `true` if the client uploaded the file at `path` and did not remove it.
     pub fn is_upload(&self, path: &str) -> bool {
-        self.uploads.lock().contains(path)
+        self.uploads
+            .lock()
+            .values()
+            .any(|file| file.path() == Path::new(path))
     }
 
     pub fn shared_session(&self, sid: Key<Session>) -> SessionState<'_> {

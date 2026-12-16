@@ -1,12 +1,14 @@
-//! Content-addressed client upload cache for remote RPC sessions.
+//! Client upload cache for remote RPC sessions.
 //!
-//! Remote uploads are keyed by `(canonical source path, content hash)` so
-//! changed bytes at the same path produce a new upload instead of reusing the
-//! stale one. Entries are never evicted: the server keeps every uploaded temp
-//! file for the lifetime of the connection, so a recorded upload stays valid
-//! and dropping the entry would only cause the same bytes to be sent again.
+//! The cache keeps the last upload of each source file. Changed bytes at the
+//! same path produce a new upload, which replaces the old one on the server.
+//! So a session that rebuilds a binary many times does not fill the disk of
+//! the server.
 
-use probe_rs_rpc::file::ServerPath;
+use probe_rs_rpc::{
+    Key, TempFileHandle,
+    file::{ServerPath, TempFile},
+};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -26,6 +28,9 @@ impl ContentHash {
 
 /// A resolved local upload: canonical path, content identity, and the path
 /// the RPC server should read (remote temp path, or the local path in-process).
+///
+/// The remote path is valid until the same file is resolved with other contents.
+/// After that, the server refuses it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedUpload {
     pub canonical_path: PathBuf,
@@ -39,16 +44,17 @@ impl ResolvedUpload {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct UploadCacheKey {
-    canonical_path: PathBuf,
+#[derive(Debug)]
+struct CachedUpload {
     content_hash: ContentHash,
+    path: ServerPath,
+    key: Key<TempFileHandle>,
 }
 
-/// Cache of prior remote uploads for one connection.
+/// The last upload of each source file of one connection, by canonical path.
 #[derive(Debug, Default)]
 pub(crate) struct UploadCache {
-    entries: HashMap<UploadCacheKey, ServerPath>,
+    entries: HashMap<PathBuf, CachedUpload>,
 }
 
 impl UploadCache {
@@ -58,27 +64,27 @@ impl UploadCache {
         content_hash: ContentHash,
     ) -> Option<ServerPath> {
         self.entries
-            .get(&UploadCacheKey {
-                canonical_path: canonical_path.to_path_buf(),
-                content_hash,
-            })
-            .cloned()
+            .get(canonical_path)
+            .filter(|upload| upload.content_hash == content_hash)
+            .map(|upload| upload.path.clone())
     }
 
-    /// Record a successful upload.
+    /// Records a successful upload. Returns the upload that it replaces, which the caller must
+    /// remove from the server.
+    #[must_use]
     pub(crate) fn insert(
         &mut self,
         canonical_path: PathBuf,
         content_hash: ContentHash,
-        remote_path: ServerPath,
-    ) {
-        self.entries.insert(
-            UploadCacheKey {
-                canonical_path,
-                content_hash,
-            },
-            remote_path,
-        );
+        file: TempFile,
+    ) -> Option<Key<TempFileHandle>> {
+        let upload = CachedUpload {
+            content_hash,
+            path: ServerPath::new(file.path),
+            key: file.key,
+        };
+        let replaced = self.entries.insert(canonical_path, upload)?;
+        Some(replaced.key)
     }
 }
 
@@ -90,34 +96,30 @@ mod tests {
         ContentHash::from_bytes(bytes)
     }
 
+    fn temp_file(path: &str) -> TempFile {
+        TempFile {
+            path: path.to_owned(),
+            key: Key::new(),
+        }
+    }
+
     #[test]
-    fn changed_content_at_same_path_is_a_miss() {
+    fn changed_content_replaces_the_upload() {
         let mut cache = UploadCache::default();
         let path = PathBuf::from("/tmp/firmware.elf");
+        let v1 = temp_file("/remote/v1");
+        let v1_key = v1.key;
 
-        cache.insert(path.clone(), hash(b"v1"), ServerPath::new("/remote/v1"));
-
+        assert_eq!(cache.insert(path.clone(), hash(b"v1"), v1), None);
         assert_eq!(
             cache.lookup(&path, hash(b"v1")),
             Some(ServerPath::new("/remote/v1"))
         );
         assert_eq!(cache.lookup(&path, hash(b"v2")), None);
-    }
 
-    /// Rebuilding back to a previously uploaded binary reuses that upload,
-    /// since the server still holds the temp file.
-    #[test]
-    fn earlier_content_at_same_path_stays_cached() {
-        let mut cache = UploadCache::default();
-        let path = PathBuf::from("/tmp/firmware.elf");
-
-        cache.insert(path.clone(), hash(b"v1"), ServerPath::new("/remote/v1"));
-        cache.insert(path.clone(), hash(b"v2"), ServerPath::new("/remote/v2"));
-
-        assert_eq!(
-            cache.lookup(&path, hash(b"v1")),
-            Some(ServerPath::new("/remote/v1"))
-        );
+        let replaced = cache.insert(path.clone(), hash(b"v2"), temp_file("/remote/v2"));
+        assert_eq!(replaced, Some(v1_key));
+        assert_eq!(cache.lookup(&path, hash(b"v1")), None);
         assert_eq!(
             cache.lookup(&path, hash(b"v2")),
             Some(ServerPath::new("/remote/v2"))
@@ -130,7 +132,10 @@ mod tests {
         let elf = PathBuf::from("/tmp/firmware.elf");
         let copy = PathBuf::from("/tmp/copy.elf");
 
-        cache.insert(elf.clone(), hash(b"elf"), ServerPath::new("/remote/elf"));
+        assert_eq!(
+            cache.insert(elf.clone(), hash(b"elf"), temp_file("/remote/elf")),
+            None
+        );
 
         assert_eq!(
             cache.lookup(&elf, hash(b"elf")),

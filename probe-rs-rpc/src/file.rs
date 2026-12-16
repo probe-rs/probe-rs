@@ -44,3 +44,8 @@ pub struct AppendFileRequest {
     pub data: Vec<u8>,
     pub key: Key<TempFileHandle>,
 }
+
+#[derive(Serialize, Deserialize, Schema)]
+pub struct RemoveFileRequest {
+    pub key: Key<TempFileHandle>,
+}
