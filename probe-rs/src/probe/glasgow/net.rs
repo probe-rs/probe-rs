@@ -4,7 +4,7 @@ use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 
 use crate::probe::{
-    DebugProbeError, DebugProbeSelector, ProbeCreationError, UsbSelector,
+    DebugProbeError, ProbeCreationError,
     glasgow::mux::{DiscoveryError, hexdump},
 };
 
@@ -17,37 +17,27 @@ impl ReadWrite for UnixStream {}
 pub struct GlasgowNetDevice(Box<dyn ReadWrite + Send>);
 
 impl GlasgowNetDevice {
-    pub fn new_from_selector(selector: &DebugProbeSelector) -> Result<Self, ProbeCreationError> {
-        let DebugProbeSelector::Usb(UsbSelector {
-            serial_number: Some(qual_addr),
-            ..
-        }) = selector
-        else {
-            Err(ProbeCreationError::NotFound)?
-        };
-        let stream: Box<dyn ReadWrite + Send> = match *qual_addr.splitn(2, ":").collect::<Vec<_>>()
-        {
-            ["tcp", addr] => {
-                super::warn_deprecated_tcp_selector(addr);
-                return Self::connect_tcp(addr);
-            }
-            #[cfg(unix)]
-            ["unix", addr] => {
-                Box::new(UnixStream::connect(addr).map_err(DiscoveryError::ConnectionFailed)?)
-            }
-            #[cfg(not(unix))]
-            ["unix", _addr] => Err(ProbeCreationError::NotFound)?,
-            _ => Err(DiscoveryError::InvalidFormat)?,
-        };
-        tracing::info!("opened Glasgow Interface Explorer ({qual_addr})");
-        Ok(Self(stream))
-    }
-
     /// Connects to the Glasgow at `addr`, given as `host:port`.
     pub fn connect_tcp(addr: &str) -> Result<Self, ProbeCreationError> {
         let stream = TcpStream::connect(addr).map_err(DiscoveryError::ConnectionFailed)?;
         tracing::info!("opened Glasgow Interface Explorer (tcp:{addr})");
         Ok(Self(Box::new(stream)))
+    }
+
+    /// Connects to the Glasgow at the Unix socket `path`.
+    pub fn connect_unix(path: &str) -> Result<Self, ProbeCreationError> {
+        cfg_select! {
+            unix => {
+                let stream = UnixStream::connect(path).map_err(DiscoveryError::ConnectionFailed)?;
+                tracing::info!("opened Glasgow Interface Explorer (unix:{path})");
+                Ok(Self(Box::new(stream)))
+            }
+            _ => {
+                let _ = path;
+                let error = std::io::ErrorKind::Unsupported.into();
+                Err(DiscoveryError::ConnectionFailed(error).into())
+            }
+        }
     }
 
     pub fn transfer(

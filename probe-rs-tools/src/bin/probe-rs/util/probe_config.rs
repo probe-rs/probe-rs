@@ -257,8 +257,8 @@ impl ProbeConfigs {
                 selector.serial_number.is_some(),
                 selector.interface.is_some(),
             ),
-            // A TCP entry names one probe, like an entry with a serial number.
-            DebugProbeSelector::Tcp(_) => (true, false),
+            // These entries name one probe, like an entry with a serial number.
+            DebugProbeSelector::Tcp(_) | DebugProbeSelector::Unix(_) => (true, false),
         });
 
         let mut resolved = ProbeConfig::default();

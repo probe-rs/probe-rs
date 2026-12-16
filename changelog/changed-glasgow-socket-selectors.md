@@ -1,0 +1,1 @@
+A Glasgow Interface Explorer on a socket is now selected with `--probe tcp://glasgow@<host>:<port>` or `--probe unix://glasgow@<path>` instead of `20b7:9db1:tcp:<host>:<port>` or `20b7:9db1:unix:<path>`.

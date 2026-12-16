@@ -15,7 +15,8 @@ use nusb::DeviceInfo;
 /// parsed as hexadecimal numbers. The string may start with `usb://`.
 ///
 /// `tcp://DRIVER@ADDRESS` selects a probe reached over TCP, as in `tcp://cmsis-dap@192.168.1.50`.
-/// See [`TcpAddress`].
+/// `unix://DRIVER@PATH` selects a probe reached over a Unix socket, as in
+/// `unix://glasgow@/run/glasgow.sock`. See [`TcpAddress`] and [`UnixAddress`].
 ///
 /// If SERIALNUMBER exists (i.e. the selector contains a second color) and is empty,
 /// probe-rs will select probes that have no serial number, or where the serial number is empty.
@@ -49,12 +50,14 @@ use nusb::DeviceInfo;
 pub enum DebugProbeSelector {
     /// A USB probe, selected by its VID and PID.
     ///
-    /// Some probes that are not on USB, such as the Linux GPIO and SPI probes and some probes
-    /// reached over TCP, are selected through this variant too for now: with a placeholder VID and
-    /// PID, and their address in the serial number.
+    /// Some probes that are not on USB, such as the Linux GPIO and SPI probes, are selected through
+    /// this variant too for now: with a placeholder VID and PID, and their address in the serial
+    /// number.
     Usb(UsbSelector),
     /// A probe reached over TCP.
     Tcp(TcpAddress),
+    /// A probe reached over a Unix socket.
+    Unix(UnixAddress),
 }
 
 impl DebugProbeSelector {
@@ -64,6 +67,9 @@ impl DebugProbeSelector {
             DebugProbeSelector::Usb(selector) => selector.matches_probe(info),
             DebugProbeSelector::Tcp(address) => {
                 matches!(&info.transport, ProbeTransport::Tcp(info) if info == address)
+            }
+            DebugProbeSelector::Unix(address) => {
+                matches!(&info.transport, ProbeTransport::Unix(info) if info == address)
             }
         }
     }
@@ -75,6 +81,9 @@ impl DebugProbeSelector {
                 selector.matches_selector(probe)
             }
             (DebugProbeSelector::Tcp(address), DebugProbeSelector::Tcp(probe)) => address == probe,
+            (DebugProbeSelector::Unix(address), DebugProbeSelector::Unix(probe)) => {
+                address == probe
+            }
             _ => false,
         }
     }
@@ -98,16 +107,45 @@ impl fmt::Display for TcpAddress {
 impl TcpAddress {
     /// Parses `DRIVER@ADDRESS`, without the scheme.
     fn parse(s: &str) -> Result<Self, DebugProbeSelectorParseError> {
-        match s.split_once('@') {
-            Some((driver, address)) if !driver.is_empty() && !address.is_empty() => {
-                Ok(TcpAddress {
-                    driver: driver.to_string(),
-                    address: address.to_string(),
-                })
-            }
-            _ => Err(DebugProbeSelectorParseError::Format),
-        }
+        let (driver, address) = split_driver(s)?;
+        Ok(TcpAddress {
+            driver: driver.to_string(),
+            address: address.to_string(),
+        })
     }
+}
+
+/// A probe reached over a Unix socket: the driver that speaks its protocol, and the socket's path.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UnixAddress {
+    /// The name of the driver, as in `glasgow`.
+    pub driver: String,
+    /// The path of the socket.
+    pub path: String,
+}
+
+impl fmt::Display for UnixAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unix://{}@{}", self.driver, self.path)
+    }
+}
+
+impl UnixAddress {
+    /// Parses `DRIVER@PATH`, without the scheme.
+    fn parse(s: &str) -> Result<Self, DebugProbeSelectorParseError> {
+        let (driver, path) = split_driver(s)?;
+        Ok(UnixAddress {
+            driver: driver.to_string(),
+            path: path.to_string(),
+        })
+    }
+}
+
+/// Splits `DRIVER@REST`. Both parts must be present.
+fn split_driver(s: &str) -> Result<(&str, &str), DebugProbeSelectorParseError> {
+    s.split_once('@')
+        .filter(|(driver, rest)| !driver.is_empty() && !rest.is_empty())
+        .ok_or(DebugProbeSelectorParseError::Format)
 }
 
 /// Selects a USB probe by its vendor and product ID, and optionally its interface, serial number
@@ -272,6 +310,7 @@ impl std::str::FromStr for DebugProbeSelector {
             None => Ok(DebugProbeSelector::Usb(UsbSelector::parse(s)?)),
             Some(("usb", rest)) => Ok(DebugProbeSelector::Usb(UsbSelector::parse(rest)?)),
             Some(("tcp", rest)) => Ok(DebugProbeSelector::Tcp(TcpAddress::parse(rest)?)),
+            Some(("unix", rest)) => Ok(DebugProbeSelector::Unix(UnixAddress::parse(rest)?)),
             Some((scheme, _)) => Err(DebugProbeSelectorParseError::UnknownScheme(
                 scheme.to_string(),
             )),
@@ -290,6 +329,7 @@ impl From<DebugProbeInfo> for DebugProbeSelector {
                 usb_location: selector.usb_location,
             }),
             ProbeTransport::Tcp(address) => DebugProbeSelector::Tcp(address),
+            ProbeTransport::Unix(address) => DebugProbeSelector::Unix(address),
         }
     }
 }
@@ -305,6 +345,7 @@ impl From<&DebugProbeInfo> for DebugProbeSelector {
                 usb_location: selector.usb_location.clone(),
             }),
             ProbeTransport::Tcp(address) => DebugProbeSelector::Tcp(address.clone()),
+            ProbeTransport::Unix(address) => DebugProbeSelector::Unix(address.clone()),
         }
     }
 }
@@ -320,6 +361,7 @@ impl fmt::Display for DebugProbeSelector {
         match self {
             DebugProbeSelector::Usb(selector) => selector.fmt(f),
             DebugProbeSelector::Tcp(address) => address.fmt(f),
+            DebugProbeSelector::Unix(address) => address.fmt(f),
         }
     }
 }
@@ -365,13 +407,13 @@ pub enum DebugProbeSelectorParseError {
     /// The format of the selector is invalid. Please use a string in the form `VID:PID<-Interface>:<Serial>`, where Serial  and Interface are optional.
     Format,
 
-    /// Unknown probe selector scheme `{0}://`. The schemes are `usb://` and `tcp://`.
+    /// Unknown probe selector scheme `{0}://`. The schemes are `usb://`, `tcp://` and `unix://`.
     UnknownScheme(String),
 }
 
 #[cfg(test)]
 mod test {
-    use crate::probe::{DebugProbeSelector, TcpAddress, UsbSelector};
+    use crate::probe::{DebugProbeSelector, TcpAddress, UnixAddress, UsbSelector};
 
     fn usb(selector: &str) -> UsbSelector {
         let Ok(DebugProbeSelector::Usb(selector)) = selector.parse() else {
@@ -519,6 +561,22 @@ mod test {
         assert_eq!(selector.to_string(), "tcp://cmsis-dap@[::1]:4441");
         assert!(
             "tcp://localhost:4441"
+                .parse::<DebugProbeSelector>()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn unix_names_the_driver_and_the_path() {
+        let selector: DebugProbeSelector = "unix://glasgow@/run/a@b.sock".parse().unwrap();
+        let address = UnixAddress {
+            driver: "glasgow".to_string(),
+            path: "/run/a@b.sock".to_string(),
+        };
+        assert_eq!(selector, DebugProbeSelector::Unix(address));
+        assert_eq!(selector.to_string(), "unix://glasgow@/run/a@b.sock");
+        assert!(
+            "unix:///run/glasgow.sock"
                 .parse::<DebugProbeSelector>()
                 .is_err()
         );

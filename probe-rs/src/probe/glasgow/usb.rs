@@ -11,7 +11,7 @@ use nusb::{
 };
 
 use crate::probe::{
-    DebugProbeError, DebugProbeSelector, ProbeCreationError, UsbSelector,
+    DebugProbeError, ProbeCreationError, UsbSelector,
     glasgow::mux::{DiscoveryError, hexdump},
 };
 
@@ -26,11 +26,7 @@ pub struct GlasgowUsbDevice {
 }
 
 impl GlasgowUsbDevice {
-    pub fn new_from_selector(selector: &DebugProbeSelector) -> Result<Self, ProbeCreationError> {
-        // Probes of this driver are selected by VID:PID; other selectors are for other drivers.
-        let DebugProbeSelector::Usb(selector) = selector else {
-            Err(ProbeCreationError::NotFound)?
-        };
+    pub fn new_from_selector(selector: &UsbSelector) -> Result<Self, ProbeCreationError> {
         if selector.vendor_id != VID_QIHW && selector.product_id != PID_GLASGOW {
             Err(ProbeCreationError::NotFound)?
         }

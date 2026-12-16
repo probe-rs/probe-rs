@@ -58,7 +58,7 @@ pub use queue::{
 };
 #[allow(deprecated)]
 pub use queue::{DeferredResultIndex, DeferredResultSet, ErasedQueue, Queue};
-pub use selector::{DebugProbeSelector, TcpAddress, UsbSelector};
+pub use selector::{DebugProbeSelector, TcpAddress, UnixAddress, UsbSelector};
 
 pub(crate) use held_reset::{HeldReset, ResetAssertion};
 pub use swd::{
@@ -1034,12 +1034,13 @@ pub struct DebugProbeInfo {
 pub enum ProbeTransport {
     /// A USB probe.
     ///
-    /// Some probes that are not on USB, such as the Linux GPIO and SPI probes and some probes
-    /// reached over TCP, are listed with this variant too for now: with a placeholder VID and PID,
-    /// and their address as the serial number.
+    /// Some probes that are not on USB, such as the Linux GPIO and SPI probes, are listed with this
+    /// variant too for now: with a placeholder VID and PID, and their address as the serial number.
     Usb(UsbProbeInfo),
     /// A probe reached over TCP.
     Tcp(TcpAddress),
+    /// A probe reached over a Unix socket.
+    Unix(UnixAddress),
 }
 
 /// A USB debug probe.
@@ -1075,6 +1076,7 @@ impl std::fmt::Display for ProbeTransport {
                 write!(f, ":{}", usb.serial_number.as_deref().unwrap_or(""))
             }
             ProbeTransport::Tcp(address) => address.fmt(f),
+            ProbeTransport::Unix(address) => address.fmt(f),
         }
     }
 }

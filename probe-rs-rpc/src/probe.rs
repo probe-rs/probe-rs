@@ -31,6 +31,8 @@ pub enum ProbeTransport {
     Usb(UsbProbeEntry),
     /// A probe reached over TCP.
     Tcp(TcpAddress),
+    /// A probe reached over a Unix socket.
+    Unix(UnixAddress),
 }
 
 /// A probe reached over TCP. See `probe_rs::probe::TcpAddress`.
@@ -43,6 +45,19 @@ pub struct TcpAddress {
 impl Display for TcpAddress {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "tcp://{}@{}", self.driver, self.address)
+    }
+}
+
+/// A probe reached over a Unix socket. See `probe_rs::probe::UnixAddress`.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Schema)]
+pub struct UnixAddress {
+    pub driver: String,
+    pub path: String,
+}
+
+impl Display for UnixAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unix://{}@{}", self.driver, self.path)
     }
 }
 
@@ -74,6 +89,7 @@ impl Display for ProbeTransport {
                 write!(f, ":{}", usb.serial_number)
             }
             ProbeTransport::Tcp(address) => address.fmt(f),
+            ProbeTransport::Unix(address) => address.fmt(f),
         }
     }
 }
@@ -99,6 +115,7 @@ impl DebugProbeEntry {
                 usb_location: usb.usb_location.clone(),
             }),
             ProbeTransport::Tcp(address) => DebugProbeSelector::Tcp(address.clone()),
+            ProbeTransport::Unix(address) => DebugProbeSelector::Unix(address.clone()),
         }
     }
 }
@@ -158,6 +175,8 @@ pub enum DebugProbeSelector {
     Usb(UsbSelector),
     /// A probe reached over TCP.
     Tcp(TcpAddress),
+    /// A probe reached over a Unix socket.
+    Unix(UnixAddress),
 }
 
 /// Selects a USB probe. See `probe_rs::probe::UsbSelector`.
