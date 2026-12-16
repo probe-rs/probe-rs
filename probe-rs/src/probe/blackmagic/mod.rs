@@ -2,7 +2,6 @@
 use std::{
     char,
     io::{BufReader, BufWriter, Read, Write},
-    net::SocketAddr,
     sync::Arc,
     time::Duration,
 };
@@ -24,7 +23,7 @@ use crate::{
         BitbangSwd, DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector,
         IoSequenceItem, JtagChain, JtagChainAccess, JtagChainState, JtagOp, JtagProbe,
         ProbeCreationError, ProbeError, ProbeFactory, ProbeTransport, ResetLine, SwdProbe,
-        SwdSettings, TcpAddress, UsbProbeInfo, UsbSelector, WireProtocol,
+        SwdSettings, TcpAddress, UsbProbeInfo, WireProtocol,
         blackmagic::arm::BlackMagicProbeArmDebug,
         jtag::{Step, TapState, distribute_captures, walk_batch},
         list::ProbeListItem,
@@ -1554,16 +1553,6 @@ impl ProbeFactory for BlackMagicProbeFactory {
             ));
         }
 
-        // If the serial number is a valid "address:port" string, attempt to
-        // connect to it via TCP.
-        if let Some(serial_number) = &selector.serial_number
-            && let Ok(connection) = std::net::TcpStream::connect(serial_number)
-        {
-            warn_deprecated_tcp_selector(selector, serial_number);
-            return open_tcp(connection);
-        }
-
-        // Otherwise, treat it as a serial port and iterate through all ports.
         let Ok(ports) = usb_serial_ports() else {
             tracing::trace!("unable to get available serial ports");
             return Err(DebugProbeError::ProbeCouldNotBeCreated(
@@ -1656,40 +1645,16 @@ impl ProbeFactory for BlackMagicProbeFactory {
             return vec![];
         };
 
-        let vid_pid = (selector.vendor_id, selector.product_id);
-
-        let Some(serial) = selector.serial_number.as_deref() else {
-            if vid_pid != BLACK_MAGIC_PROBE {
-                // Filter is not for black magic probes, skip listing.
-                return vec![];
-            }
-            // Since there is no serial specified, we can list all probes.
-            return self.list_probes();
-        };
-
-        // If the selector refers to an IP:port pair, return that as the list of probes.
-        let Ok(ip_port) = serial.parse::<SocketAddr>() else {
-            if vid_pid != BLACK_MAGIC_PROBE {
-                // Filter is not for black magic probes, skip listing.
-                return vec![];
-            }
-            // The selector is not an IP:port pair, so we can list all probes, applying the requested filter.
-            return self
-                .list_probes()
-                .into_iter()
-                .filter(|probe| selector.matches_probe(&probe.info))
-                .collect();
-        };
-
-        if vid_pid != BLACK_MAGIC_PROBE && vid_pid != (0, 0) {
+        if (selector.vendor_id, selector.product_id) != BLACK_MAGIC_PROBE {
             // Filter is not for black magic probes, skip listing.
             return vec![];
         }
 
-        // Filter is a valid probe, and VID:PID is either a BMP or the "not specified" convention.
-        let address = ip_port.to_string();
-        warn_deprecated_tcp_selector(selector, &address);
-        vec![tcp_probe(address)]
+        let mut probes = self.list_probes();
+        if selector.serial_number.is_some() {
+            probes.retain(|probe| selector.matches_probe(&probe.info));
+        }
+        probes
     }
 }
 
@@ -1705,12 +1670,6 @@ fn tcp_probe(address: String) -> ProbeListItem {
     })
 }
 
-/// Warns that `selector`, a VID:PID with `address` as the serial number, is the deprecated way to
-/// select the probe at `address`.
-fn warn_deprecated_tcp_selector(selector: &UsbSelector, address: &str) {
-    tracing::warn!("The probe selector `{selector}` is deprecated, use `tcp://{DRIVER}@{address}`");
-}
-
 fn open_tcp(connection: std::net::TcpStream) -> Result<Box<dyn DebugProbe>, DebugProbeError> {
     let reader = connection;
     let writer = reader
@@ -1724,20 +1683,15 @@ fn open_tcp(connection: std::net::TcpStream) -> Result<Box<dyn DebugProbe>, Debu
 mod tcp_selector_tests {
     use super::*;
 
-    fn listed(selector: &str) -> Vec<DebugProbeSelector> {
-        BlackMagicProbeFactory
-            .list_probes_filtered(Some(&selector.parse().unwrap()))
+    #[test]
+    fn a_tcp_selector_lists_its_probe() {
+        let selector = "tcp://blackmagic@192.168.1.5:2000".parse().unwrap();
+        let listed = BlackMagicProbeFactory
+            .list_probes_filtered(Some(&selector))
             .iter()
             .map(|probe| DebugProbeSelector::from(&probe.info))
-            .collect()
-    }
-
-    #[test]
-    fn released_forms_list_the_tcp_probe() {
-        let tcp = listed("tcp://blackmagic@192.168.1.5:2000");
-        assert_eq!(tcp, ["tcp://blackmagic@192.168.1.5:2000".parse().unwrap()]);
-        assert_eq!(listed("1d50:6018:192.168.1.5:2000"), tcp);
-        assert_eq!(listed("0000:0000:192.168.1.5:2000"), tcp);
+            .collect::<Vec<_>>();
+        assert_eq!(listed, [selector]);
     }
 }
 

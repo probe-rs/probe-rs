@@ -1,15 +1,13 @@
 use std::{cell::RefCell, collections::BTreeMap, io};
 
-use crate::probe::{
-    DebugProbeError, DebugProbeSelector, ProbeCreationError, ProbeError, UsbSelector,
-};
+use crate::probe::{DebugProbeError, DebugProbeSelector, ProbeCreationError, ProbeError};
 
 use super::{net::GlasgowNetDevice, proto::Target, usb::GlasgowUsbDevice};
 
 #[derive(Debug, thiserror::Error)]
 pub enum DiscoveryError {
     #[error(
-        "Serial number format is \"<device serial>:<IN interface>:<OUT interface>\" or \"tcp:<host>:<port>\"."
+        "Serial number format is \"<device serial>:<IN interface>:<OUT interface>\". To connect to a socket, use \"tcp://glasgow@<host>:<port>\" or \"unix://glasgow@<path>\" as the probe selector."
     )]
     InvalidFormat,
 
@@ -95,28 +93,19 @@ impl GlasgowDevice {
     }
 
     pub fn new_from_selector(selector: &DebugProbeSelector) -> Result<Self, DebugProbeError> {
-        let serial = match selector {
+        let inner = match selector {
             DebugProbeSelector::Tcp(address) if address.driver == super::DRIVER => {
-                return Ok(Self::new(GlasgowDeviceInner::Net(
-                    GlasgowNetDevice::connect_tcp(&address.address)?,
-                )));
+                GlasgowDeviceInner::Net(GlasgowNetDevice::connect_tcp(&address.address)?)
             }
-            DebugProbeSelector::Usb(UsbSelector {
-                serial_number: Some(serial),
-                ..
-            }) => serial,
+            DebugProbeSelector::Unix(address) if address.driver == super::DRIVER => {
+                GlasgowDeviceInner::Net(GlasgowNetDevice::connect_unix(&address.path)?)
+            }
+            DebugProbeSelector::Usb(selector) => {
+                GlasgowDeviceInner::Usb(GlasgowUsbDevice::new_from_selector(selector)?)
+            }
             _ => return Err(ProbeCreationError::NotFound.into()),
         };
-
-        if serial.starts_with("tcp:") || serial.starts_with("unix:") {
-            Ok(Self::new(GlasgowDeviceInner::Net(
-                GlasgowNetDevice::new_from_selector(selector)?,
-            )))
-        } else {
-            Ok(Self::new(GlasgowDeviceInner::Usb(
-                GlasgowUsbDevice::new_from_selector(selector)?,
-            )))
-        }
+        Ok(Self::new(inner))
     }
 
     fn collect_out_data(&self) -> Vec<u8> {

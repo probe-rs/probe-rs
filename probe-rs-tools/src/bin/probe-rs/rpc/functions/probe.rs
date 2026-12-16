@@ -49,7 +49,8 @@ pub async fn select_probe(
     // attach() call opens the correct channel.
     let requested_interface = request.probe.as_ref().and_then(|selector| match selector {
         probe_rs_rpc::probe::DebugProbeSelector::Usb(selector) => selector.interface,
-        probe_rs_rpc::probe::DebugProbeSelector::Tcp(_) => None,
+        probe_rs_rpc::probe::DebugProbeSelector::Tcp(_)
+        | probe_rs_rpc::probe::DebugProbeSelector::Unix(_) => None,
     });
 
     let mut list = lister.list_with_access(
@@ -659,6 +660,9 @@ pub(crate) mod convert {
             probe_rs::probe::ProbeTransport::Tcp(address) => {
                 probe_rs_rpc::probe::ProbeTransport::Tcp(to_wire_tcp_address(address))
             }
+            probe_rs::probe::ProbeTransport::Unix(address) => {
+                probe_rs_rpc::probe::ProbeTransport::Unix(to_wire_unix_address(address))
+            }
         };
         DebugProbeEntry {
             probe_type,
@@ -712,6 +716,9 @@ pub(crate) mod convert {
             probe_rs::probe::DebugProbeSelector::Tcp(address) => {
                 probe_rs_rpc::probe::DebugProbeSelector::Tcp(to_wire_tcp_address(address))
             }
+            probe_rs::probe::DebugProbeSelector::Unix(address) => {
+                probe_rs_rpc::probe::DebugProbeSelector::Unix(to_wire_unix_address(address))
+            }
         }
     }
 
@@ -724,6 +731,9 @@ pub(crate) mod convert {
             }
             probe_rs_rpc::probe::DebugProbeSelector::Tcp(address) => {
                 probe_rs::probe::DebugProbeSelector::Tcp(from_wire_tcp_address(address))
+            }
+            probe_rs_rpc::probe::DebugProbeSelector::Unix(address) => {
+                probe_rs::probe::DebugProbeSelector::Unix(from_wire_unix_address(address))
             }
         }
     }
@@ -767,6 +777,24 @@ pub(crate) mod convert {
         probe_rs::probe::TcpAddress {
             driver: address.driver,
             address: address.address,
+        }
+    }
+
+    fn to_wire_unix_address(
+        address: probe_rs::probe::UnixAddress,
+    ) -> probe_rs_rpc::probe::UnixAddress {
+        probe_rs_rpc::probe::UnixAddress {
+            driver: address.driver,
+            path: address.path,
+        }
+    }
+
+    fn from_wire_unix_address(
+        address: probe_rs_rpc::probe::UnixAddress,
+    ) -> probe_rs::probe::UnixAddress {
+        probe_rs::probe::UnixAddress {
+            driver: address.driver,
+            path: address.path,
         }
     }
 

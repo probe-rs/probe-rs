@@ -59,6 +59,7 @@ fn same_device(a: &DebugProbeInfo, b: &DebugProbeInfo) -> bool {
                 }
         }
         (ProbeTransport::Tcp(a), ProbeTransport::Tcp(b)) => a == b,
+        (ProbeTransport::Unix(a), ProbeTransport::Unix(b)) => a == b,
         _ => false,
     }
 }
@@ -269,8 +270,44 @@ mod linux {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProbeListItem, default_probe_index, group_by_device};
+    use std::{io::ErrorKind, net::TcpListener};
+
+    use super::{
+        AllProbesLister, ProbeListItem, ProbeLister, default_probe_index, group_by_device,
+    };
     use crate::probe::{DebugProbeInfo, ProbeTransport, fake_probe::FakeProbeFactory};
+
+    #[test]
+    fn a_serial_number_never_names_an_address() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+
+        for prefix in [
+            "0000:0000:",
+            "0000:0001:",
+            "1d50:6018:",
+            "20b7:9db1:tcp:",
+            "0483:3748:tcp:",
+        ] {
+            let selector = format!("{prefix}{address}").parse().unwrap();
+
+            assert!(AllProbesLister::new().open(&selector).is_err());
+            let connection = listener.accept().map_err(|error| error.kind());
+            assert!(
+                matches!(connection, Err(ErrorKind::WouldBlock)),
+                "{selector} connected"
+            );
+
+            let listed = AllProbesLister::new().list(Some(&selector));
+            assert!(
+                listed
+                    .iter()
+                    .all(|probe| matches!(probe.transport, ProbeTransport::Usb(_))),
+                "{selector} listed {listed:?}"
+            );
+        }
+    }
 
     fn probe(serial: Option<&str>, interface: Option<u8>) -> DebugProbeInfo {
         let serial = serial.map(str::to_string);

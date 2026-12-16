@@ -152,26 +152,11 @@ impl ProbeFactory for CmsisDapFactory {
     }
 }
 
-/// The address of the TCP probe a selector names, if it names one: `tcp://cmsis-dap@ADDRESS`, or
-/// the deprecated placeholder `0000:0001:ADDRESS`, which logs a warning.
+/// The address of the TCP probe a selector names (`tcp://cmsis-dap@ADDRESS`), if it names one.
 fn tcp_address(selector: &DebugProbeSelector) -> Option<&str> {
     match selector {
         DebugProbeSelector::Tcp(address) if address.driver == tcp::DRIVER => {
             Some(address.address.as_str())
-        }
-        DebugProbeSelector::Usb(selector)
-            if (selector.vendor_id, selector.product_id) == (tcp::TCP_VID, tcp::TCP_PID) =>
-        {
-            selector
-                .serial_number
-                .as_deref()
-                .filter(|address| !address.is_empty())
-                .inspect(|address| {
-                    tracing::warn!(
-                        "The probe selector `{selector}` is deprecated, use `tcp://{}@{address}`",
-                        tcp::DRIVER
-                    );
-                })
         }
         _ => None,
     }
@@ -1371,10 +1356,11 @@ mod tcp_address_tests {
     }
 
     #[test]
-    fn both_forms_name_the_same_address() {
-        let address_of = address("tcp://cmsis-dap@192.168.1.50:4441");
-        assert_eq!(address_of.as_deref(), Some("192.168.1.50:4441"));
-        assert_eq!(address("0000:0001:192.168.1.50:4441"), address_of);
+    fn only_cmsis_dap_selectors_name_an_address() {
+        assert_eq!(
+            address("tcp://cmsis-dap@192.168.1.50:4441").as_deref(),
+            Some("192.168.1.50:4441")
+        );
         assert_eq!(address("tcp://xvc@192.168.1.50:2542"), None);
     }
 }

@@ -239,7 +239,7 @@ impl LimitedLister {
 
     /// Whether the access list lets clients use the probe that `selector` selects. An entry
     /// covers a probe as a selector would select it: `VID:PID` every serial number of that
-    /// probe, `tcp://DRIVER@ADDRESS` that one TCP probe.
+    /// probe, `tcp://DRIVER@ADDRESS` and `unix://DRIVER@PATH` that one probe.
     fn is_allowed(&self, selector: &DebugProbeSelector) -> bool {
         let covers = |entry: &DebugProbeSelector| entry.matches_selector(selector);
         match &self.probe_access {
