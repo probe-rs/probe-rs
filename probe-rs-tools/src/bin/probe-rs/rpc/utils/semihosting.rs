@@ -74,6 +74,36 @@ impl HandleTable {
     }
 }
 
+/// A read or write, which moves one chunk with each request to the client.
+struct Transfer {
+    handle: u32,
+    kind: FileKind,
+    /// The number of bytes that are done.
+    done: u32,
+    /// The length of the chunk that the client works on.
+    chunk: u32,
+}
+
+impl Transfer {
+    fn new(handle: u32, kind: FileKind) -> Self {
+        Self {
+            handle,
+            kind,
+            done: 0,
+            chunk: 0,
+        }
+    }
+
+    /// Records that the client moved `moved` bytes of the chunk. Returns whether another chunk
+    /// follows.
+    fn advance(&mut self, moved: u32, total: u32) -> bool {
+        self.done += moved;
+        // A stream returns what it has. Another read could block for a long time, so only a file
+        // gets the next chunk.
+        moved == self.chunk && self.done < total && self.kind == FileKind::File
+    }
+}
+
 /// A call that waits for the client.
 enum PendingCall {
     Open {
@@ -98,17 +128,11 @@ enum PendingCall {
     },
     Read {
         request: ReadRequest,
-        handle: u32,
-        kind: FileKind,
-        filled: u32,
-        asked: u32,
+        transfer: Transfer,
     },
     Write {
         request: WriteRequest,
-        handle: u32,
-        kind: FileKind,
-        written: u32,
-        sent: u32,
+        transfer: Transfer,
     },
 }
 
@@ -162,7 +186,12 @@ impl<'a> SemihostingHandler<'a> {
             SemihostingCommand::Open(request) => self.on_open(request, core)?,
             SemihostingCommand::Close(request) => self.on_close(request, core)?,
             SemihostingCommand::Write(request) => self.on_write(request, core)?,
-            SemihostingCommand::Read(request) => self.on_read(request)?,
+            SemihostingCommand::Read(request) => self
+                .client_handle("read from", request.file_handle())
+                .map(|(handle, kind)| PendingCall::Read {
+                    request,
+                    transfer: Transfer::new(handle, kind),
+                }),
             SemihostingCommand::Seek(request) => self
                 .client_handle("seek in", request.file_handle())
                 .map(|(handle, _)| PendingCall::Seek { request, handle }),
@@ -316,13 +345,8 @@ impl<'a> SemihostingHandler<'a> {
     ) -> anyhow::Result<Option<PendingCall>> {
         let stream = match self.handles.get(request.file_handle()) {
             Some(TargetHandle::Host { handle, kind }) => {
-                return Ok(Some(PendingCall::Write {
-                    request,
-                    handle,
-                    kind,
-                    written: 0,
-                    sent: 0,
-                }));
+                let transfer = Transfer::new(handle, kind);
+                return Ok(Some(PendingCall::Write { request, transfer }));
             }
             Some(TargetHandle::Stdout) => "stdout",
             Some(TargetHandle::Stderr) => "stderr",
@@ -341,18 +365,6 @@ impl<'a> SemihostingHandler<'a> {
         self.send_output(stream, bytes);
         request.finish(core, written)?;
         Ok(None)
-    }
-
-    fn on_read(&mut self, request: ReadRequest) -> anyhow::Result<Option<PendingCall>> {
-        Ok(self
-            .client_handle("read from", request.file_handle())
-            .map(|(handle, kind)| PendingCall::Read {
-                request,
-                handle,
-                kind,
-                filled: 0,
-                asked: 0,
-            }))
     }
 
     /// Returns whether the call of a core waits for the client.
@@ -374,30 +386,18 @@ impl<'a> SemihostingHandler<'a> {
                 pos: request.position(),
             },
             PendingCall::FileLength { handle, .. } => HostRequest::FileLength { handle: *handle },
-            PendingCall::Read {
-                request,
-                handle,
-                filled,
-                asked,
-                ..
-            } => {
-                *asked = (request.bytes_to_read() - *filled).min(MAX_CHUNK);
+            PendingCall::Read { request, transfer } => {
+                transfer.chunk = (request.bytes_to_read() - transfer.done).min(MAX_CHUNK);
                 HostRequest::Read {
-                    handle: *handle,
-                    len: *asked,
+                    handle: transfer.handle,
+                    len: transfer.chunk,
                 }
             }
-            PendingCall::Write {
-                request,
-                handle,
-                written,
-                sent,
-                ..
-            } => {
-                let bytes = request.read_chunk(core, *written, MAX_CHUNK)?;
-                *sent = bytes.len() as u32;
+            PendingCall::Write { request, transfer } => {
+                let bytes = request.read_chunk(core, transfer.done, MAX_CHUNK)?;
+                transfer.chunk = bytes.len() as u32;
                 HostRequest::Write {
-                    handle: *handle,
+                    handle: transfer.handle,
                     bytes,
                 }
             }
@@ -431,8 +431,6 @@ impl<'a> SemihostingHandler<'a> {
             }
         };
 
-        // A stream returns what it has. Another read could block for a long time, so only a file
-        // gets the next chunk.
         let more = match (&mut call, value) {
             (PendingCall::Open { request, .. }, HostValue::Opened { handle, kind }) => {
                 let handle = self.handles.add(TargetHandle::Host { handle, kind });
@@ -463,48 +461,24 @@ impl<'a> SemihostingHandler<'a> {
                 }
                 false
             }
-            (
-                PendingCall::Read {
-                    request,
-                    kind,
-                    filled,
-                    asked,
-                    ..
-                },
-                HostValue::Read(bytes),
-            ) => {
-                let read = bytes.len() as u32;
-                if read > *asked {
+            (PendingCall::Read { request, transfer }, HostValue::Read(bytes)) => {
+                if bytes.len() > transfer.chunk as usize {
                     bail!("The client sent more data than the target asked for");
                 }
-                request.write_chunk_to_target(core, *filled, &bytes)?;
-                *filled += read;
-                let more =
-                    read == *asked && *filled < request.bytes_to_read() && *kind == FileKind::File;
+                request.write_chunk_to_target(core, transfer.done, &bytes)?;
+                let more = transfer.advance(bytes.len() as u32, request.bytes_to_read());
                 if !more {
-                    request.finish(core, *filled)?;
+                    request.finish(core, transfer.done)?;
                 }
                 more
             }
-            (
-                PendingCall::Write {
-                    request,
-                    kind,
-                    written,
-                    sent,
-                    ..
-                },
-                HostValue::Written(count),
-            ) => {
-                if count > *sent {
+            (PendingCall::Write { request, transfer }, HostValue::Written(count)) => {
+                if count > transfer.chunk {
                     bail!("The client wrote more data than the target sent");
                 }
-                *written += count;
-                let more = count == *sent
-                    && *written < request.bytes_to_write()
-                    && *kind == FileKind::File;
+                let more = transfer.advance(count, request.bytes_to_write());
                 if !more {
-                    request.finish(core, *written)?;
+                    request.finish(core, transfer.done)?;
                 }
                 more
             }
@@ -547,12 +521,12 @@ impl<'a> SemihostingHandler<'a> {
 /// Reports a partial transfer. Otherwise the return value stays -1, from the decode of the command.
 fn finish_with_progress(call: &PendingCall, core: &mut Core<'_>) -> anyhow::Result<()> {
     match call {
-        PendingCall::Read {
-            request, filled, ..
-        } if *filled > 0 => request.finish(core, *filled)?,
-        PendingCall::Write {
-            request, written, ..
-        } if *written > 0 => request.finish(core, *written)?,
+        PendingCall::Read { request, transfer } if transfer.done > 0 => {
+            request.finish(core, transfer.done)?
+        }
+        PendingCall::Write { request, transfer } if transfer.done > 0 => {
+            request.finish(core, transfer.done)?
+        }
         _ => {}
     }
     Ok(())
