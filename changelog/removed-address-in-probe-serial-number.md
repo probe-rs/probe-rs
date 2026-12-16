@@ -1,1 +1,0 @@
-Removed the probe selectors that hold an address in the serial number. Use `tcp://blackmagic@<ip>:<port>` instead of `1d50:6018:<ip>:<port>` and `0000:0000:<ip>:<port>`, `tcp://glasgow@<host>:<port>` instead of `20b7:9db1:tcp:<host>:<port>`, and `unix://glasgow@<path>` instead of `20b7:9db1:unix:<path>`.
