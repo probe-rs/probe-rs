@@ -3,13 +3,13 @@
 use std::sync::Arc;
 
 use crate::{
-    MemoryMappedRegister,
+    CoreType, MemoryMappedRegister, Target,
     architecture::arm::{
-        ArmError, DebugPortWire,
+        ArmDebugInterface, ArmError, DebugPortWire, FullyQualifiedApAddress,
         armv6m::{Aircr, Demcr},
         dp::{Ctrl, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
-        sequences::{ArmDebugSequence, cortex_m_wait_for_reset},
+        sequences::{ArmDebugSequence, DefaultArmSequence, cortex_m_wait_for_reset},
     },
 };
 
@@ -21,6 +21,20 @@ const RESCUE_DP: DpAddress = DpAddress::Multidrop(0xf100_2927);
 // characteristics such as overrun detection. To do this, we need to manually
 // specify the core 1 DP address.
 const CORE_1_DP: DpAddress = DpAddress::Multidrop(0x1100_2927);
+
+const CORE_0_DP: DpAddress = DpAddress::Multidrop(0x0100_2927);
+
+/// Power-on state machine: which subsystems are out of reset.
+const PSM_DONE: u64 = 0x4001_000c;
+const PSM_DONE_PROC1: u32 = 1 << 16;
+
+/// Whether core 1 is held in reset. Its debug port does not answer then.
+fn core_1_in_reset(interface: &mut dyn ArmDebugInterface) -> Result<bool, ArmError> {
+    let core_0 = FullyQualifiedApAddress::v1_with_dp(CORE_0_DP, 0);
+    let mut memory = interface.memory_interface(&core_0)?;
+    let done = memory.read_word_32(PSM_DONE)?;
+    Ok(done & PSM_DONE_PROC1 == 0)
+}
 
 /// Debug implementation for RP2040
 #[derive(Debug)]
@@ -40,7 +54,7 @@ impl ArmDebugSequence for Rp2040 {
         dp: DpAddress,
     ) -> Result<(), ArmError> {
         let result = self.debug_port_setup_default(interface, dp);
-        if result.is_err() && dp != RESCUE_DP {
+        if result.is_err() && dp == CORE_0_DP {
             // A power-up request on the rescue DP holds the chip in reset. An interrupted
             // reset sequence can leave the request set, so clear it and try again.
             tracing::warn!("Debug port {dp:x?} does not respond, clearing the rescue DP");
@@ -53,10 +67,40 @@ impl ArmDebugSequence for Rp2040 {
         result
     }
 
+    fn debug_core_start(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+        core_ap: &FullyQualifiedApAddress,
+        core_type: CoreType,
+        debug_base: Option<u64>,
+        cti_base: Option<u64>,
+    ) -> Result<(), ArmError> {
+        if core_ap.dp() == CORE_1_DP && core_1_in_reset(interface)? {
+            tracing::debug!("RP2040: core 1 is held in reset");
+            return Ok(());
+        }
+
+        DefaultArmSequence(()).debug_core_start(interface, core_ap, core_type, debug_base, cti_base)
+    }
+
+    fn on_attach(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+        core_ap: &FullyQualifiedApAddress,
+        core_type: CoreType,
+        target: &mut Target,
+    ) -> Result<(), ArmError> {
+        if core_ap.dp() == CORE_1_DP && core_1_in_reset(interface)? {
+            return Err(ArmError::CoreDisabled);
+        }
+
+        DefaultArmSequence(()).on_attach(interface, core_ap, core_type, target)
+    }
+
     fn reset_system(
         &self,
         core: &mut dyn ArmMemoryInterface,
-        core_type: crate::CoreType,
+        core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
         tracing::trace!("Starting reset of RP2040");
@@ -85,12 +129,18 @@ impl ArmDebugSequence for Rp2040 {
         // Take note of the existing values for CTRL. We will need to restore these after entering
         // rescue mode.
         let existing_core_0 = arm_interface.read_raw_dp_register(ap.dp(), Ctrl::ADDRESS)?;
-        let existing_core_1 = arm_interface.read_raw_dp_register(CORE_1_DP, Ctrl::ADDRESS)?;
+        // A core 1 that is held in reset has no values to restore.
+        let existing_core_1 = if core_1_in_reset(arm_interface)? {
+            None
+        } else {
+            let ctrl = arm_interface.read_raw_dp_register(CORE_1_DP, Ctrl::ADDRESS)?;
+            Some(ctrl)
+        };
 
         // Perform the reset by poking the rescue DP
         arm_interface.write_raw_dp_register(RESCUE_DP, Ctrl::ADDRESS, 0)?;
         tracing::trace!(
-            "Existing values core0: {existing_core_0:08x}  core1: {existing_core_1:08x}"
+            "Existing values core0: {existing_core_0:08x}  core1: {existing_core_1:08x?}"
         );
         // We need to read the value back to work around an issue where the WCH-Link probe
         // stops working otherwise (#3480).
@@ -106,7 +156,9 @@ impl ArmDebugSequence for Rp2040 {
         // Restore the ctrl values
         tracing::trace!("Restoring ctrl values");
         arm_interface.write_raw_dp_register(ap.dp(), Ctrl::ADDRESS, existing_core_0)?;
-        arm_interface.write_raw_dp_register(CORE_1_DP, Ctrl::ADDRESS, existing_core_1)?;
+        if let Some(ctrl) = existing_core_1 {
+            arm_interface.write_raw_dp_register(CORE_1_DP, Ctrl::ADDRESS, ctrl)?;
+        }
 
         // If we were set to catch the reset before, set it up again
         if should_catch_reset {

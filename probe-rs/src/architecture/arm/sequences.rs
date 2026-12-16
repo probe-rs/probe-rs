@@ -549,19 +549,6 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
         // the SWD version 2 sequence.
         let mut has_dormant = matches!(dp, DpAddress::Multidrop(_));
 
-        fn alert_sequence(interface: &mut dyn DebugPortWire) -> Result<(), ArmError> {
-            tracing::trace!("Sending Selection Alert sequence");
-
-            // Ensure target is not in the middle of detecting a selection alert
-            interface.swj_sequence(&BitSequence::from_u64(8, 0xFF))?;
-
-            let mut alert = BitSequence::from_u64(64, 0x86852D956209F392);
-            alert.extend(&BitSequence::from_u64(64, 0x19BC0EA2E3DDAFE9));
-            interface.swj_sequence(&alert)?;
-
-            Ok(())
-        }
-
         // TODO: Use atomic block
 
         let mut result = Ok(());
@@ -599,15 +586,7 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
                 }
                 Some(WireProtocol::Swd) => {
                     if has_dormant {
-                        // Select Dormant State (from JTAG)
-                        tracing::debug!("SelectV1 Dormant State (from JTAG)");
-                        interface.swj_sequence(&BitSequence::from_u64(31, 0x33BBBBBA))?;
-
-                        // Leave dormant state
-                        alert_sequence(interface)?;
-
-                        // 4 cycles SWDIO/TMS LOW + 8-Bit SWD Activation Code (0x1A)
-                        interface.swj_sequence(&BitSequence::from_u64(12, 0x1A0))?;
+                        swd_wake_from_dormant(interface)?;
                     } else {
                         // Execute SWJ-DP Switch Sequence JTAG to SWD (0xE79E).
                         // Change if SWJ-DP uses deprecated switch code (0xEDB6).
@@ -1092,6 +1071,11 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
 
             // Be nice - checking at intervals is plenty
             std::thread::sleep(RESET_RECOVERY_RETRY_INTERVAL);
+
+            // A multidrop debug port that was reset is dormant, and ignores line resets.
+            if matches!(dp, DpAddress::Multidrop(_)) {
+                swd_wake_from_dormant(interface)?;
+            }
         };
         tracing::debug!(
             "DPIDR became readable after {}ms",
@@ -1293,6 +1277,32 @@ pub trait DebugEraseSequence: Send + Sync {
     fn erase_all(&self, _interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
         Err(ArmError::NotImplemented("erase_all"))
     }
+}
+
+fn alert_sequence(interface: &mut dyn DebugPortWire) -> Result<(), ArmError> {
+    tracing::trace!("Sending Selection Alert sequence");
+
+    // Ensure target is not in the middle of detecting a selection alert
+    interface.swj_sequence(&BitSequence::from_u64(8, 0xFF))?;
+
+    let mut alert = BitSequence::from_u64(64, 0x86852D956209F392);
+    alert.extend(&BitSequence::from_u64(64, 0x19BC0EA2E3DDAFE9));
+    interface.swj_sequence(&alert)?;
+
+    Ok(())
+}
+
+/// Switches a debug port in JTAG or dormant state to SWD. A line reset must follow.
+fn swd_wake_from_dormant(interface: &mut dyn DebugPortWire) -> Result<(), ArmError> {
+    // Select Dormant State (from JTAG)
+    tracing::debug!("SelectV1 Dormant State (from JTAG)");
+    interface.swj_sequence(&BitSequence::from_u64(31, 0x33BBBBBA))?;
+
+    // Leave dormant state
+    alert_sequence(interface)?;
+
+    // 4 cycles SWDIO/TMS LOW + 8-Bit SWD Activation Code (0x1A)
+    interface.swj_sequence(&BitSequence::from_u64(12, 0x1A0))
 }
 
 /// Perform an SWD line reset (SWDIO high for 50 clock cycles)
