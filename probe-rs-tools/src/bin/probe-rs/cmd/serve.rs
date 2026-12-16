@@ -45,9 +45,13 @@ pub(crate) struct ServerConfig {
     /// disassembled instruction takes much more than its size on the target. An RTT scan of all RAM
     /// has no limit. A client does not accept a reply larger than 256 MiB.
     pub max_read_size: Option<u64>,
+    /// The most disk space that the uploaded files of one connection use at a time, in bytes. The
+    /// old and the new version of a changed file are both on the server for a short time.
+    pub max_upload_size: Option<u64>,
 }
 
 const DEFAULT_MAX_READ_SIZE: u64 = 128 * 1024 * 1024;
+const DEFAULT_MAX_UPLOAD_SIZE: u64 = 1024 * 1024 * 1024;
 
 impl ServerConfig {
     #[cfg(unix)]
@@ -62,6 +66,7 @@ impl ServerConfig {
         let lister = Arc::new(LimitedLister::new(access));
         RpcContext::with_lister(lister, probe_broker, HostFiles::Deny)
             .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
+            .with_max_upload_size(self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE))
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -606,6 +611,40 @@ mod tests {
         assert!(core.dump_core(vec![reversed]).await.is_err());
 
         drop((core, session));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn uploads_over_the_configured_size_are_refused() {
+        const LIMIT: usize = 1024 * 1024;
+
+        let config = ServerConfig {
+            max_upload_size: Some(LIMIT as u64),
+            ..ServerConfig::default()
+        };
+        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
+        let server = tokio::spawn(server.run());
+        let client = RpcClient::new_from_wire(tx, rx);
+
+        let dir = tempfile::tempdir().unwrap();
+        let upload = async |name: &str, size: usize| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, vec![0; size]).unwrap();
+            client.resolve_upload(&path).await
+        };
+
+        let error = upload("a", LIMIT + 1).await.unwrap_err();
+        assert!(
+            format!("{error:?}").contains("max_upload_size"),
+            "{error:?}"
+        );
+
+        // This fits only if the client removed the part of the refused file.
+        upload("a", LIMIT).await.unwrap();
+        assert!(upload("b", 1).await.is_err());
+
+        drop(client);
         server.await.unwrap();
     }
 
