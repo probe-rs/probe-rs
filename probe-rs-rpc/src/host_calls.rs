@@ -15,6 +15,16 @@ pub const MAX_PATH: u32 = 4 * 1024;
 /// The maximum number of open files and sockets in one monitor or test call.
 pub const MAX_OPEN_FILES: usize = 64;
 
+/// The handle of the console output. The server answers the calls on it.
+pub const STDOUT_HANDLE: u32 = 1;
+
+/// The handle of the console error output. The server answers the calls on it.
+pub const STDERR_HANDLE: u32 = 2;
+
+/// The first handle for a file or socket. The client chooses these handles, and the firmware uses
+/// them unchanged. The largest one is `i32::MAX`, because a negative value looks like an error.
+pub const FIRST_HOST_HANDLE: u32 = 3;
+
 /// A semihosting open mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub enum OpenMode {
@@ -66,10 +76,10 @@ pub struct HostReply {
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub enum HostValue {
-    Opened { handle: u32, kind: FileKind },
+    Opened { handle: u32 },
     Done,
-    Read(Vec<u8>),
-    Written(u32),
+    Read { kind: FileKind, bytes: Vec<u8> },
+    Written { kind: FileKind, count: u32 },
     Length(u64),
 }
 
