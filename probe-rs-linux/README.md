@@ -30,17 +30,16 @@ fn main() {
 
 ## linuxgpiod (bit-banged SWD over GPIO)
 
-Select a probe with the synthetic selector
-`0:0:<gpiochip>,swclk=<offset>,swdio=<offset>[,srst=<offset>]`, where
+Select a probe with
+`dev://gpiod@<gpiochip>,swclk=<offset>,swdio=<offset>[,srst=<offset>]`, where
 `<gpiochip>` is `gpiochipN`, `/dev/gpiochipN`, or just `N`:
 
 ```bash
-probe-rs run --probe 0:0:gpiochip1,swclk=26,swdio=25,srst=38 \
+probe-rs run --probe dev://gpiod@gpiochip1,swclk=26,swdio=25,srst=38 \
     --chip STM32F439ZITx hello_world.elf
 ```
 
-The VID:PID portion of the selector is ignored; the serial portion carries
-the chip-and-pin map. `srst` is optional.
+`srst` is optional.
 
 ## linuxspidevswd (SWD over spidev)
 
@@ -63,16 +62,14 @@ then use this device with probe-rs to connect to your target via SWD.
 
 ### Probe selection
 
-Select the device directly with a synthetic selector that carries the
-spidev path in the serial portion:
+Select the device directly with its path:
 
 ```bash
-probe-rs info --probe 0:0:/dev/spidev0.0
+probe-rs info --probe dev://spidev@/dev/spidev0.0
 ```
 
-The VID:PID portion is ignored. For safety, `probe-rs list` only exposes
-explicit `/dev/spidev_swd*` udev links, so probe-rs does not implicitly try
-every SPI device on the system.
+For safety, `probe-rs list` only exposes explicit `/dev/spidev_swd*` udev
+links, so probe-rs does not implicitly try every SPI device on the system.
 
 ### Cross-compiling for the Raspberry Pi
 
@@ -91,7 +88,7 @@ scp target/arm-unknown-linux-gnueabihf/release/probe-rs pi-zero-w:~/
 Direct use on the Pi:
 
 ```bash
-./probe-rs info --protocol swd --probe "0:0:/dev/spidev0.0" --speed 1000
+./probe-rs info --protocol swd --probe "dev://spidev@/dev/spidev0.0" --speed 1000
 ```
 
 To run as a remote server, create a server config TOML file on the Pi as
@@ -106,7 +103,7 @@ With the Pi running as a server, drive it from your PC:
 ```bash
 # check connection:
 probe-rs --host ws://pi-zero-w.local:3000 --token "token" info \
-    --protocol swd --speed 1000 --probe "0:0:/dev/spidev0.0"
+    --protocol swd --speed 1000 --probe "dev://spidev@/dev/spidev0.0"
 
 # run a binary:
 probe-rs --host ws://pi-zero-w.local:3000 --token "token" run hello_world.elf \

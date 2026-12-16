@@ -3,9 +3,6 @@ use probe_rs::probe::ProbeError;
 /// Errors from the linuxgpiod probe driver.
 #[derive(Debug, thiserror::Error, docsplay::Display)]
 pub enum LinuxGpiodError {
-    /// Probe selector is missing a serial (pin map).
-    MissingSelector,
-
     /// Invalid pin selector: {0}
     InvalidSelector(String),
 

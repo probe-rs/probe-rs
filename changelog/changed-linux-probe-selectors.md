@@ -1,0 +1,1 @@
+The Linux GPIO and spidev probes now have the selectors `dev://gpiod@<gpiochip>,swclk=<offset>,swdio=<offset>` and `dev://spidev@/dev/spidevX.Y` instead of `0:0:<gpiochip>,…` and `0:0:/dev/spidevX.Y`, on the command line and in the config file.

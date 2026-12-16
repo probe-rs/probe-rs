@@ -239,7 +239,7 @@ impl LimitedLister {
 
     /// Whether the access list lets clients use the probe that `selector` selects. An entry
     /// covers a probe as a selector would select it: `VID:PID` every serial number of that
-    /// probe, `tcp://DRIVER@ADDRESS` and `unix://DRIVER@PATH` that one probe.
+    /// probe, and each other selector the one probe that it names.
     fn is_allowed(&self, selector: &DebugProbeSelector) -> bool {
         let covers = |entry: &DebugProbeSelector| entry.matches_selector(selector);
         match &self.probe_access {
@@ -774,11 +774,14 @@ mod tests {
         let allow = LimitedLister::new(ProbeAccess::Allow(vec![
             selector("0483:3748"),
             selector("tcp://cmsis-dap@host:4441"),
+            selector("dev://spidev@/dev/spidev0.0"),
         ]));
         assert!(allow.is_allowed(&selector("0483:3748:ABC")));
         assert!(!allow.is_allowed(&selector("0483:374b:ABC")));
         assert!(allow.is_allowed(&selector("tcp://cmsis-dap@host:4441")));
         assert!(!allow.is_allowed(&selector("tcp://xvc@host:4441")));
+        assert!(allow.is_allowed(&selector("dev://spidev@/dev/spidev0.0")));
+        assert!(!allow.is_allowed(&selector("dev://spidev@/dev/spidev0.1")));
 
         let deny = LimitedLister::new(ProbeAccess::Deny(vec![selector("0483:3748:ABC")]));
         assert!(!deny.is_allowed(&selector("0483:3748:ABC")));

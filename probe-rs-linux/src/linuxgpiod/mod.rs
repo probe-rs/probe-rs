@@ -8,9 +8,9 @@ use std::fmt;
 
 use probe_rs::Error;
 use probe_rs::probe::{
-    BitbangSwd, DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector, IoSequenceItem,
-    ProbeCreationError, ProbeFactory, ResetLine, SwdProbe, SwdSettings, WireProtocol,
-    list::ProbeListItem, swd::Pins,
+    BitbangSwd, DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector, DeviceAddress,
+    IoSequenceItem, ProbeCreationError, ProbeFactory, ProbeTransport, ResetLine, SwdProbe,
+    SwdSettings, WireProtocol, list::ProbeListItem, swd::Pins,
 };
 
 use self::error::LinuxGpiodError;
@@ -20,7 +20,7 @@ use self::swd::SwdBus;
 /// Linux GPIO bit-bang SWD probe.
 ///
 /// Selectors take the form
-/// `0:0:<gpiochip>,swclk=<offset>,swdio=<offset>[,srst=<offset>]` where
+/// `dev://gpiod@<gpiochip>,swclk=<offset>,swdio=<offset>[,srst=<offset>]` where
 /// `<gpiochip>` is `gpiochipN`, `/dev/gpiochipN`, or just `N`.
 pub struct LinuxGpiod {
     bus: SwdBus,
@@ -193,26 +193,13 @@ impl fmt::Display for LinuxGpiodFactory {
 
 impl ProbeFactory for LinuxGpiodFactory {
     fn open(&self, selector: &DebugProbeSelector) -> Result<Box<dyn DebugProbe>, DebugProbeError> {
-        // This probe is selected with the placeholder VID:PID 0:0.
-        let DebugProbeSelector::Usb(selector) = selector else {
+        let Some(address) = gpiod_address(selector) else {
             return Err(DebugProbeError::ProbeCouldNotBeCreated(
                 ProbeCreationError::NotFound,
             ));
         };
-        // We're never a USB device; let other factories handle non-zero VID/PID.
-        if selector.vendor_id != 0 || selector.product_id != 0 {
-            return Err(DebugProbeError::ProbeCouldNotBeCreated(
-                ProbeCreationError::NotFound,
-            ));
-        }
 
-        let serial = selector.serial_number.as_deref().ok_or_else(|| {
-            DebugProbeError::ProbeCouldNotBeCreated(ProbeCreationError::ProbeSpecific(
-                LinuxGpiodError::MissingSelector.into(),
-            ))
-        })?;
-
-        let pins: PinMap = serial.parse().map_err(|e: LinuxGpiodError| {
+        let pins: PinMap = address.address.parse().map_err(|e: LinuxGpiodError| {
             DebugProbeError::ProbeCouldNotBeCreated(ProbeCreationError::ProbeSpecific(e.into()))
         })?;
 
@@ -231,37 +218,41 @@ impl ProbeFactory for LinuxGpiodFactory {
     fn list_probes_filtered(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
         // Synthesise an entry for any well-formed gpiod selector — the CLI
         // resolves `--probe` via this method before calling open().
-        let Some(DebugProbeSelector::Usb(selector)) = selector else {
+        let Some(address) = selector.and_then(gpiod_address) else {
             return Vec::new();
         };
-        if selector.vendor_id != 0 || selector.product_id != 0 {
+        if address.address.parse::<PinMap>().is_err() {
             return Vec::new();
         }
-        let Some(serial) = selector.serial_number.as_deref() else {
-            return Vec::new();
-        };
-        if serial.parse::<PinMap>().is_err() {
-            return Vec::new();
-        }
-        vec![ProbeListItem::accessible(DebugProbeInfo::new(
-            format!("Linux GPIO bit-bang SWD ({serial})"),
-            0,
-            0,
-            Some(serial.to_string()),
+        vec![ProbeListItem::accessible(DebugProbeInfo::with_transport(
+            format!("Linux GPIO bit-bang SWD ({})", address.address),
+            ProbeTransport::Device(address.clone()),
             &LinuxGpiodFactory,
-            None,
-            false,
         ))]
+    }
+}
+
+/// The driver name in a `dev://` selector.
+const DRIVER: &str = "gpiod";
+
+/// The chip and pins a selector names (`dev://gpiod@PINS`), if it is for this driver.
+fn gpiod_address(selector: &DebugProbeSelector) -> Option<&DeviceAddress> {
+    match selector {
+        DebugProbeSelector::Device(address) if address.driver == DRIVER => Some(address),
+        _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use probe_rs::probe::ProbeTransport;
 
-    fn sel(s: &str) -> DebugProbeSelector {
-        s.parse().unwrap()
+    fn listed(selector: &str) -> Vec<DebugProbeSelector> {
+        LinuxGpiodFactory
+            .list_probes_filtered(Some(&selector.parse().unwrap()))
+            .iter()
+            .map(|probe| DebugProbeSelector::from(&probe.info))
+            .collect()
     }
 
     #[test]
@@ -270,40 +261,19 @@ mod tests {
     }
 
     #[test]
-    fn list_filtered_rejects_nonzero_vid() {
-        let s = sel("1234:0:gpiochip0,swclk=1,swdio=2");
-        assert!(LinuxGpiodFactory.list_probes_filtered(Some(&s)).is_empty());
+    fn list_filtered_rejects_other_selectors() {
+        assert_eq!(listed("0:0:gpiochip0,swclk=1,swdio=2"), []);
+        assert_eq!(listed("dev://spidev@gpiochip0,swclk=1,swdio=2"), []);
     }
 
     #[test]
-    fn list_filtered_rejects_nonzero_pid() {
-        let s = sel("0:abcd:gpiochip0,swclk=1,swdio=2");
-        assert!(LinuxGpiodFactory.list_probes_filtered(Some(&s)).is_empty());
-    }
-
-    #[test]
-    fn list_filtered_rejects_no_serial() {
-        let s = sel("0:0");
-        assert!(LinuxGpiodFactory.list_probes_filtered(Some(&s)).is_empty());
-    }
-
-    #[test]
-    fn list_filtered_rejects_unparsable_serial() {
-        let s = sel("0:0:not-a-valid-pin-map");
-        assert!(LinuxGpiodFactory.list_probes_filtered(Some(&s)).is_empty());
+    fn list_filtered_rejects_unparsable_pins() {
+        assert_eq!(listed("dev://gpiod@not-a-valid-pin-map"), []);
     }
 
     #[test]
     fn list_filtered_synthesises_entry_for_valid_selector() {
-        let serial = "gpiochip1,swclk=26,swdio=25,srst=38";
-        let s = sel(&format!("0:0:{serial}"));
-        let entries = LinuxGpiodFactory.list_probes_filtered(Some(&s));
-        assert_eq!(entries.len(), 1);
-        let ProbeTransport::Usb(info) = &entries[0].info.transport else {
-            panic!("not a USB probe");
-        };
-        assert_eq!(info.vendor_id, 0);
-        assert_eq!(info.product_id, 0);
-        assert_eq!(info.serial_number.as_deref(), Some(serial));
+        let selector = "dev://gpiod@gpiochip1,swclk=26,swdio=25,srst=38";
+        assert_eq!(listed(selector), [selector.parse().unwrap()]);
     }
 }

@@ -1,1 +1,1 @@
-`DebugProbeInfo`'s USB fields moved to the new `UsbProbeInfo`, held by `DebugProbeInfo::transport` as `ProbeTransport::Usb`.
+`DebugProbeInfo`'s USB fields moved to the new `UsbProbeInfo`, held by `DebugProbeInfo::transport` as `ProbeTransport::Usb`. Create the info of a probe that is not on USB with `DebugProbeInfo::with_transport`.

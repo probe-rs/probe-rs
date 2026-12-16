@@ -26,13 +26,14 @@ pub struct DebugProbeEntry {
 /// How a debug probe is reached. See `probe_rs::probe::ProbeTransport`.
 #[derive(Debug, Serialize, Deserialize, Clone, Schema, PartialEq)]
 pub enum ProbeTransport {
-    /// A USB probe, or for now a probe that is not on USB but is listed with a placeholder VID and
-    /// PID. See `probe_rs::probe::ProbeTransport::Usb`.
+    /// A USB probe.
     Usb(UsbProbeEntry),
     /// A probe reached over TCP.
     Tcp(TcpAddress),
     /// A probe reached over a Unix socket.
     Unix(UnixAddress),
+    /// A device of the host that is not a USB probe.
+    Device(DeviceAddress),
 }
 
 /// A probe reached over TCP. See `probe_rs::probe::TcpAddress`.
@@ -58,6 +59,19 @@ pub struct UnixAddress {
 impl Display for UnixAddress {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "unix://{}@{}", self.driver, self.path)
+    }
+}
+
+/// A device of the host that is not a USB probe. See `probe_rs::probe::DeviceAddress`.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Schema)]
+pub struct DeviceAddress {
+    pub driver: String,
+    pub address: String,
+}
+
+impl Display for DeviceAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "dev://{}@{}", self.driver, self.address)
     }
 }
 
@@ -90,6 +104,7 @@ impl Display for ProbeTransport {
             }
             ProbeTransport::Tcp(address) => address.fmt(f),
             ProbeTransport::Unix(address) => address.fmt(f),
+            ProbeTransport::Device(address) => address.fmt(f),
         }
     }
 }
@@ -116,6 +131,7 @@ impl DebugProbeEntry {
             }),
             ProbeTransport::Tcp(address) => DebugProbeSelector::Tcp(address.clone()),
             ProbeTransport::Unix(address) => DebugProbeSelector::Unix(address.clone()),
+            ProbeTransport::Device(address) => DebugProbeSelector::Device(address.clone()),
         }
     }
 }
@@ -170,13 +186,14 @@ pub enum WireProtocol {
 /// Describes the way a probe should be selected. See `probe_rs::probe::DebugProbeSelector`.
 #[derive(Clone, Debug, Serialize, Deserialize, Schema)]
 pub enum DebugProbeSelector {
-    /// A USB probe, or for now a probe that is not on USB but is selected with a placeholder VID
-    /// and PID. See `probe_rs::probe::DebugProbeSelector::Usb`.
+    /// A USB probe.
     Usb(UsbSelector),
     /// A probe reached over TCP.
     Tcp(TcpAddress),
     /// A probe reached over a Unix socket.
     Unix(UnixAddress),
+    /// A device of the host that is not a USB probe.
+    Device(DeviceAddress),
 }
 
 /// Selects a USB probe. See `probe_rs::probe::UsbSelector`.

@@ -82,15 +82,15 @@ backends:
 - `linuxspidevswd` — emulates SWD over a `spidev` bus by tying MOSI and
   MISO together through a series resistor.
 
-Select the probe with a synthetic selector. The VID:PID portion is ignored;
-the serial portion carries the chip-and-pin map (gpiod) or the spidev path:
+Select the probe with `dev://gpiod@` and the chip-and-pin map, or with
+`dev://spidev@` and the spidev path:
 
 ```bash
 # bit-banged GPIO
-probe-rs run --probe 0:0:gpiochip1,swclk=26,swdio=25,srst=38 ...
+probe-rs run --probe dev://gpiod@gpiochip1,swclk=26,swdio=25,srst=38 ...
 
 # spidev
-probe-rs info --probe 0:0:/dev/spidev0.0
+probe-rs info --probe dev://spidev@/dev/spidev0.0
 ```
 
 For safety, `probe-rs list` only exposes explicit `/dev/spidev_swd*` udev

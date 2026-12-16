@@ -1,10 +1,7 @@
 [default.probe]
-# USB vendor ID
-# usb_vid = "1337"
-# USB product ID
-# usb_pid = "1337"
-# Serial number
-# serial = "12345678"
+# The probe to use, as `--probe` takes it: "VID:PID", "VID:PID:SERIAL", or a selector with a
+# scheme, such as "tcp://cmsis-dap@192.168.1.50".
+# selector = "1337:1337:12345678"
 # The protocol to be used for communicating with the target.
 # If unset, the probe decides.
 # protocol = "Swd"

@@ -3,7 +3,7 @@ use figment2::{
     Figment,
     providers::{Format, Json, Toml, Yaml},
 };
-use probe_rs::probe::WireProtocol;
+use probe_rs::probe::{DebugProbeSelector, WireProtocol};
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
@@ -35,10 +35,8 @@ pub struct Config {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Probe {
-    pub usb_vid: Option<String>,
-    pub usb_pid: Option<String>,
-    pub interface: Option<u8>,
-    pub serial: Option<String>,
+    /// The probe to use, unless the command line selects one.
+    pub selector: Option<DebugProbeSelector>,
     /// Wire protocol to talk to the target with.
     ///
     /// Falls back to the probe default.
@@ -329,6 +327,17 @@ mod test {
         let config = configs.select_defined("default").unwrap();
 
         assert_eq!(config.probe.protocol, Some(WireProtocol::Jtag));
+    }
+    #[test]
+    fn probe_selector_takes_every_scheme() {
+        for selector in ["1337:1338-1:12345678", "tcp://cmsis-dap@192.168.1.50"] {
+            let mut configs = Configs::new(std::env::current_dir().unwrap());
+            let toml = format!("[default.probe]\nselector = \"{selector}\"");
+            configs.figment = configs.figment.merge(Toml::string(&toml).nested());
+            let config = configs.select_defined("default").unwrap();
+
+            assert_eq!(config.probe.selector, Some(selector.parse().unwrap()));
+        }
     }
     #[test]
     fn non_existent_profile_is_error() {
