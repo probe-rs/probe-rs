@@ -232,7 +232,7 @@ impl HartIsa {
     }
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 struct CoreRegisterAbstractCmdSupport(pub u8);
 
 impl CoreRegisterAbstractCmdSupport {
@@ -519,6 +519,9 @@ pub struct RiscvCommunicationInterfaceState {
     /// a test completes.
     exception_test: Option<ExceptionTest>,
 
+    /// The register accesses of each hart that succeeded and cannot take an exception later.
+    exception_free_accesses: HashSet<(u32, RegisterAccess)>,
+
     /// Whether a cache maintenance operation is in progress. The memory access
     /// that carries the operation must not start another one.
     syncing_caches: bool,
@@ -575,6 +578,48 @@ enum ExceptionTest {
     },
 }
 
+/// An access to a register with an abstract command.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+struct RegisterAccess {
+    regno: RegisterId,
+    width: RiscvBusAccess,
+    direction: CoreRegisterAbstractCmdSupport,
+}
+
+impl RegisterAccess {
+    /// Whether every hart with a debug module has the register.
+    ///
+    /// Every hart has x0 to x15, and the debug specification requires `dcsr` and `dpc`.
+    fn is_always_present(self) -> bool {
+        (registers::ZERO.id..=registers::A5.id).contains(&self.regno)
+            || self.regno.0 == RiscvCommunicationInterface::DCSR_REGNO
+            || self.regno == registers::PC.id
+    }
+
+    /// Whether the access cannot take an exception after it succeeded once.
+    ///
+    /// An access to other registers can depend on the state of the hart. For example,
+    /// `mstatus.FS` gates the FPU registers, and `miselect` selects what `mireg` accesses.
+    fn stays_accessible(self) -> bool {
+        match self.regno.0 {
+            // `mcause` and `tselect`. A write can take an exception for an unsupported value.
+            0x342 | 0x7a0 => self.direction == CoreRegisterAbstractCmdSupport::READ,
+            // The machine trap setup and trap handling CSRs, the other trigger CSRs, and the GPRs.
+            0x300..=0x34f | 0x7a1..=0x7af | 0x1000..=0x101f => true,
+            _ => false,
+        }
+    }
+
+    /// The registers that an exception in this access can overwrite.
+    fn overwritten_registers(self) -> &'static [CoreRegister] {
+        if self.direction == CoreRegisterAbstractCmdSupport::WRITE {
+            &[registers::A0, registers::S0]
+        } else {
+            &[registers::A0]
+        }
+    }
+}
+
 impl RiscvCommunicationInterfaceState {
     /// Create a new interface state.
     pub fn new() -> Self {
@@ -617,6 +662,7 @@ impl RiscvCommunicationInterfaceState {
             is_halted: false,
             retrying_abstract_command: false,
             exception_test: None,
+            exception_free_accesses: HashSet::new(),
             syncing_caches: false,
 
             current_dmcontrol: Dmcontrol(0),
@@ -628,6 +674,17 @@ impl RiscvCommunicationInterfaceState {
             xlen_64: false,
             force_machine_mode_progbuf: false,
         }
+    }
+
+    /// Whether `access` on the selected hart can take an exception that overwrites registers.
+    fn may_overwrite_registers(&self, access: RegisterAccess) -> bool {
+        let succeeded_before = self
+            .exception_free_accesses
+            .contains(&(self.last_selected_hart, access));
+
+        !access.is_always_present()
+            && !succeeded_before
+            && self.exception_test != Some(ExceptionTest::KeepsA0)
     }
 
     /// Forget the contents of the program buffer, so that the next program is written again.
@@ -1543,9 +1600,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         regno: impl Into<RegisterId>,
     ) -> Result<u64, RiscvError> {
         let regno = regno.into();
-        self.keep_on_exception(regno, &[registers::A0], |core| {
-            core.do_abstract_cmd_register_read_64(regno)
-        })
+        let access = RegisterAccess {
+            regno,
+            width: RiscvBusAccess::A64,
+            direction: CoreRegisterAbstractCmdSupport::READ,
+        };
+        self.keep_on_exception(access, |core| core.do_abstract_cmd_register_read_64(regno))
     }
 
     fn do_abstract_cmd_register_read_64(
@@ -1598,7 +1658,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         value: u64,
     ) -> Result<(), RiscvError> {
         let regno = regno.into();
-        self.keep_on_exception(regno, &[registers::A0, registers::S0], |core| {
+        let access = RegisterAccess {
+            regno,
+            width: RiscvBusAccess::A64,
+            direction: CoreRegisterAbstractCmdSupport::WRITE,
+        };
+        self.keep_on_exception(access, |core| {
             core.do_abstract_cmd_register_write_64(regno, value)
         })
     }
@@ -1704,8 +1769,8 @@ impl<'state> RiscvCommunicationInterface<'state> {
         result
     }
 
-    /// Run `op`, an abstract command that accesses `regno`, and keep the registers in `keep` if
-    /// it takes an exception.
+    /// Run `op`, the abstract command for `access`, and keep A0 and S0 if it takes an
+    /// exception.
     ///
     /// The exception handler in the debug ROM of PULP riscv-dbg before commit 4897a1b overwrites
     /// the hart's saved A0 with the debug module's base address. An abstract write that takes an
@@ -1713,26 +1778,23 @@ impl<'state> RiscvCommunicationInterface<'state> {
     /// debug module for this until one test completes. On a debug module that passes the test,
     /// `op` runs alone.
     ///
-    /// Every hart has x0 to x15, so an access to one of them takes no exception and runs alone.
+    /// `op` also runs alone when the access cannot take an exception, because each saved register
+    /// costs an abstract command.
     ///
     /// The exception stays the result even if a restore fails. Callers such as the trigger
     /// enumeration act on it. A failed restore goes to the log.
     fn keep_on_exception<R>(
         &mut self,
-        regno: RegisterId,
-        keep: &[CoreRegister],
+        access: RegisterAccess,
         op: impl FnOnce(&mut Self) -> Result<R, RiscvError>,
     ) -> Result<R, RiscvError> {
-        let always_present = registers::ZERO.id..=registers::A5.id;
-        if always_present.contains(&regno)
-            || self.state.exception_test == Some(ExceptionTest::KeepsA0)
-        {
+        if !self.state.may_overwrite_registers(access) {
             return op(self);
         }
 
         // The hart must not run between the test, the save, `op` and the restore.
         if !self.state.is_halted {
-            return self.halted_access(|core| core.keep_on_exception(regno, keep, op));
+            return self.halted_access(|core| core.keep_on_exception(access, op));
         }
 
         let test = match self.state.exception_test {
@@ -1743,11 +1805,16 @@ impl<'state> RiscvCommunicationInterface<'state> {
             return op(self);
         };
 
+        let keep = access.overwritten_registers();
         let saved = keep
             .iter()
             .map(|register| self.read_gpr(register, gpr_64))
             .collect::<Result<Vec<_>, _>>()?;
         let result = op(self);
+        if result.is_ok() && access.stays_accessible() {
+            let hart = self.state.last_selected_hart;
+            self.state.exception_free_accesses.insert((hart, access));
+        }
         if let Err(RiscvError::AbstractCommand(AbstractCommandErrorKind::Exception)) = result {
             for (register, value) in keep.iter().zip(saved) {
                 if let Err(error) = self.write_gpr(register, value, gpr_64) {
@@ -3158,9 +3225,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         regno: impl Into<RegisterId>,
     ) -> Result<u32, RiscvError> {
         let regno = regno.into();
-        self.keep_on_exception(regno, &[registers::A0], |core| {
-            core.do_abstract_cmd_register_read(regno)
-        })
+        let access = RegisterAccess {
+            regno,
+            width: RiscvBusAccess::A32,
+            direction: CoreRegisterAbstractCmdSupport::READ,
+        };
+        self.keep_on_exception(access, |core| core.do_abstract_cmd_register_read(regno))
     }
 
     fn do_abstract_cmd_register_read(
@@ -3213,7 +3283,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         value: V,
     ) -> Result<(), RiscvError> {
         let regno = regno.into();
-        self.keep_on_exception(regno, &[registers::A0, registers::S0], |core| {
+        let access = RegisterAccess {
+            regno,
+            width: V::WIDTH,
+            direction: CoreRegisterAbstractCmdSupport::WRITE,
+        };
+        self.keep_on_exception(access, |core| {
             core.do_abstract_cmd_register_write(regno, value)
         })
     }
@@ -4442,10 +4517,13 @@ memory_mapped_bitfield_register! { pub struct Confstrptr3(pub u32); 0x1c, "confs
 mod tests {
     use super::{
         HartIsa, MemoryAccessConfig, MemoryAccessMethod, RiscvBusAccess,
-        RiscvCommunicationInterface, RiscvCommunicationInterfaceState,
+        RiscvCommunicationInterface, RiscvCommunicationInterfaceState, RiscvError,
     };
-    use crate::architecture::riscv::dtm::fake_dtm::FakeDebugModule;
+    use crate::architecture::riscv::dtm::fake_dtm::{FakeDebugModule, FakeHart};
     use probe_rs_target::{RiscvMemoryAccessMethod, RiscvMemoryAccessOverride};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
 
     fn count_harts(debug_module: FakeDebugModule) -> u32 {
         let mut state = RiscvCommunicationInterfaceState::new();
@@ -4467,6 +4545,106 @@ mod tests {
     #[test]
     fn wide_hartsel_without_anynonexistent_has_one_hart() {
         assert_eq!(count_harts(FakeDebugModule::new(20, 1, false)), 1);
+    }
+
+    const FFLAGS: u16 = 0x001;
+    const MSTATUS: u16 = 0x300;
+    const MCAUSE: u16 = 0x342;
+    const TSELECT: u16 = 0x7a0;
+    const TDATA1: u16 = 0x7a1;
+    const TINFO: u16 = 0x7a4;
+    const DCSR: u16 = 0x7b0;
+    const DPC: u16 = 0x7b1;
+    const S0: u16 = 0x1008;
+    const A0: u16 = 0x100a;
+
+    /// Runs `test` on a halted hart that has `registers`, behind a debug ROM that overwrites A0
+    /// and S0 in an exception.
+    fn with_overwriting_debug_rom(
+        registers: &[u16],
+        test: impl FnOnce(&mut RiscvCommunicationInterface, &RefCell<FakeHart>),
+    ) {
+        let present = [DCSR, DPC, S0, A0].iter().chain(registers);
+        let hart = Rc::new(RefCell::new(FakeHart {
+            registers: present.map(|&regno| (regno, u32::from(regno))).collect(),
+            commands: Vec::new(),
+        }));
+        let debug_module = FakeDebugModule::new(1, 2, true).with_hart(hart.clone());
+        let mut state = RiscvCommunicationInterfaceState::new();
+        let mut interface = RiscvCommunicationInterface::new(Box::new(debug_module), &mut state);
+        interface.enter_debug_mode().unwrap();
+        interface.halt(Duration::from_millis(100)).unwrap();
+        // Complete the test of the debug ROM.
+        interface.read_csr(TINFO).unwrap_err();
+
+        test(&mut interface, &hart);
+
+        let hart = hart.borrow();
+        assert_eq!(hart.registers[&A0], u32::from(A0));
+        assert_eq!(hart.registers[&S0], u32::from(S0));
+    }
+
+    /// Returns the registers that the abstract commands of `access` accessed.
+    fn commands_of(
+        hart: &RefCell<FakeHart>,
+        access: impl FnOnce() -> Result<(), RiscvError>,
+    ) -> Vec<u16> {
+        hart.borrow_mut().commands.clear();
+        access().unwrap();
+        hart.borrow().commands.clone()
+    }
+
+    #[test]
+    fn dcsr_and_dpc_accesses_save_no_registers() {
+        with_overwriting_debug_rom(&[], |interface, hart| {
+            let commands = commands_of(hart, || {
+                let dcsr = interface.read_csr(DCSR)?;
+                interface.write_csr(DCSR, dcsr)?;
+                let dpc = interface.read_csr(DPC)?;
+                interface.write_csr(DPC, dpc)
+            });
+            assert_eq!(commands, [DCSR, DCSR, DPC, DPC]);
+        });
+    }
+
+    #[test]
+    fn repeated_access_saves_no_registers() {
+        with_overwriting_debug_rom(&[MSTATUS, TDATA1], |interface, hart| {
+            for regno in [MSTATUS, TDATA1] {
+                let mut read = || commands_of(hart, || interface.read_csr(regno).map(drop));
+                assert_eq!(read(), [A0, regno]);
+                assert_eq!(read(), [regno]);
+
+                let mut write = || commands_of(hart, || interface.write_csr(regno, 0));
+                assert_eq!(write(), [A0, S0, regno]);
+                assert_eq!(write(), [regno]);
+            }
+        });
+    }
+
+    #[test]
+    fn successful_access_counts_only_for_its_hart() {
+        with_overwriting_debug_rom(&[MSTATUS], |interface, hart| {
+            interface.read_csr(MSTATUS).unwrap();
+            interface.select_hart(1).unwrap();
+            interface.halt(Duration::from_millis(100)).unwrap();
+
+            let commands = commands_of(hart, || interface.read_csr(MSTATUS).map(drop));
+            assert_eq!(commands, [A0, MSTATUS]);
+        });
+    }
+
+    /// The FPU registers disappear when the firmware turns the FPU off. A write to `mcause` or
+    /// `tselect` can fail for one value only.
+    #[test]
+    fn exception_after_a_successful_access_keeps_a0_and_s0() {
+        with_overwriting_debug_rom(&[FFLAGS, MCAUSE, TSELECT], |interface, hart| {
+            for regno in [FFLAGS, MCAUSE, TSELECT] {
+                interface.write_csr(regno, 1).unwrap();
+                hart.borrow_mut().registers.remove(&regno);
+                interface.write_csr(regno, 2).unwrap_err();
+            }
+        });
     }
 
     #[test]
