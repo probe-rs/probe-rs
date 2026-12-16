@@ -6,6 +6,7 @@ use std::{
     sync::{
         Arc, Weak,
         atomic::{AtomicU64, Ordering},
+        mpsc::{Receiver, SyncSender, sync_channel},
     },
 };
 
@@ -122,15 +123,18 @@ impl ObjectStorage {
     }
 }
 
+/// Where a reply to a host call goes. `None` while no call accepts replies.
+type HostReplySlot = Arc<parking_lot::Mutex<Option<SyncSender<HostReply>>>>;
+
 /// Receives the replies to host calls. Dropping it stops the delivery.
 pub struct HostReplies {
-    slot: Arc<parking_lot::Mutex<Option<std::sync::mpsc::SyncSender<HostReply>>>>,
+    slot: HostReplySlot,
     next_id: Arc<AtomicU64>,
-    receiver: std::sync::mpsc::Receiver<HostReply>,
+    receiver: Receiver<HostReply>,
 }
 
 impl HostReplies {
-    pub fn receiver(&self) -> &std::sync::mpsc::Receiver<HostReply> {
+    pub fn receiver(&self) -> &Receiver<HostReply> {
         &self.receiver
     }
 
@@ -159,8 +163,7 @@ pub struct ConnectionState {
     /// The serial ports to the target, keyed by session. They are here as well as in the
     /// session, so that their users do not wait for the session lock. The session owns them.
     target_serials: Arc<parking_lot::Mutex<HashMap<Key<Session>, WeakTargetSerial>>>,
-    /// Where a reply to a semihosting host call goes.
-    host_replies: Arc<parking_lot::Mutex<Option<std::sync::mpsc::SyncSender<HostReply>>>>,
+    host_replies: HostReplySlot,
     next_host_call_id: Arc<AtomicU64>,
     /// The paths of the temporary files that this connection created.
     uploads: Arc<parking_lot::Mutex<HashSet<String>>>,
@@ -254,7 +257,7 @@ impl ConnectionState {
             anyhow::bail!("Another monitor or test call of this connection uses semihosting files");
         }
         // Each core has at most one call. Room for more stops a stale reply from taking its place.
-        let (sender, receiver) = std::sync::mpsc::sync_channel(64);
+        let (sender, receiver) = sync_channel(64);
         *slot = Some(sender);
         Ok(HostReplies {
             slot: self.host_replies.clone(),

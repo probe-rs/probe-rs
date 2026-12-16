@@ -5,7 +5,7 @@ use crate::rpc::debug_state::ServerDebugState;
 use crate::rpc::functions::file::{append_temp_file, create_temp_file};
 use crate::rpc::probe_broker::ProbeBroker;
 use crate::rpc::{
-    ConnectionState, Key, ObjectMarker, Session, SessionState, SharedTargetSerial,
+    ConnectionState, HostReplies, Key, ObjectMarker, Session, SessionState, SharedTargetSerial,
     functions::{
         breakpoints::{resolve_source_breakpoints, resolve_source_locations},
         chip::{chip_info, list_families, load_chip_family},
@@ -40,6 +40,7 @@ use crate::rpc::{
 };
 use crate::util::probe_config::ConfiguredLister;
 use probe_rs_rpc::file::FileAccess;
+use probe_rs_rpc::host_calls::HostReply;
 use probe_rs_rpc::transport::{
     MAX_REQUEST_LEN,
     memory::{WireRx, WireTx},
@@ -188,10 +189,7 @@ impl RpcSpawnContext {
     }
 
     /// Returns the replies to host calls, if the call uses them.
-    pub(crate) fn host_replies(
-        &self,
-        host_calls: bool,
-    ) -> anyhow::Result<Option<crate::rpc::HostReplies>> {
+    pub(crate) fn host_replies(&self, host_calls: bool) -> anyhow::Result<Option<HostReplies>> {
         host_calls.then(|| self.state.host_replies()).transpose()
     }
 
@@ -482,7 +480,7 @@ impl RpcContext {
 async fn host_reply_handler(
     ctx: &mut RpcContext,
     _header: VarHeader,
-    reply: probe_rs_rpc::host_calls::HostReply,
+    reply: HostReply,
     _sender: &PostcardSender<WireTxImpl>,
 ) {
     ctx.state.deliver_host_reply(reply);
@@ -767,7 +765,7 @@ pub(crate) mod convert {
 mod tests {
     use super::*;
     use postcard_rpc::header::VarKeyKind;
-    use probe_rs_rpc::{RttTopic, monitor::RttEvent};
+    use probe_rs_rpc::{RttTopic, host_calls::HostValue, monitor::RttEvent};
 
     #[test]
     fn access_lists_cover_probes_as_selectors_do() {
@@ -960,7 +958,6 @@ mod tests {
 
     #[test]
     fn one_call_at_a_time_gets_the_host_replies() {
-        use probe_rs_rpc::host_calls::{HostReply, HostValue};
         let state = ConnectionState::new();
 
         let first = state.host_replies().unwrap();

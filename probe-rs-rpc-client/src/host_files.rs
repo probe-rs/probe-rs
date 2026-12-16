@@ -9,7 +9,8 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     net::TcpStream,
     path::{Component, Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, mpsc},
+    thread,
     time::Duration,
 };
 
@@ -19,7 +20,10 @@ use probe_rs_rpc::host_calls::{
     FileKind, HostCall, HostError, HostReply, HostRequest, HostValue, MAX_CHUNK, MAX_OPEN_FILES,
     MAX_PATH, OpenMode,
 };
-use tokio::sync::{Mutex, oneshot};
+use tokio::{
+    sync::{Mutex, oneshot},
+    time::timeout,
+};
 
 use crate::RpcClient;
 use crate::semihosting_mappings::{HostTarget, MappingError, Mappings};
@@ -57,9 +61,7 @@ impl HostFiles {
         // A late write of the previous call must not mix with the calls of this one. The receiver
         // stays in place during the wait, so that the next call waits too if this one ends early.
         if let Some(previous) = previous_call.as_mut()
-            && tokio::time::timeout(PREVIOUS_CALL_TIMEOUT, previous)
-                .await
-                .is_err()
+            && timeout(PREVIOUS_CALL_TIMEOUT, previous).await.is_err()
         {
             tracing::warn!("A semihosting file operation of the previous call is stuck.");
         }
@@ -84,11 +86,11 @@ type FileRequest = (HostRequest, oneshot::Sender<Result<HostValue, HostError>>);
 
 fn start_file_thread(
     mappings: Arc<Mappings>,
-) -> (std::sync::mpsc::Sender<FileRequest>, oneshot::Receiver<()>) {
-    let (requests, receiver) = std::sync::mpsc::channel::<FileRequest>();
+) -> (mpsc::Sender<FileRequest>, oneshot::Receiver<()>) {
+    let (requests, receiver) = mpsc::channel::<FileRequest>();
     let (done_sender, done) = oneshot::channel();
 
-    let thread = std::thread::Builder::new()
+    let thread = thread::Builder::new()
         .name("semihosting-files".to_owned())
         .spawn(move || {
             let mut table = HandleTable::new(mappings);
@@ -106,7 +108,7 @@ fn start_file_thread(
 }
 
 async fn run_on_thread(
-    requests: &std::sync::mpsc::Sender<FileRequest>,
+    requests: &mpsc::Sender<FileRequest>,
     request: HostRequest,
 ) -> Result<HostValue, HostError> {
     let (reply, result) = oneshot::channel();

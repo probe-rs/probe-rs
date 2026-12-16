@@ -3,7 +3,7 @@
 //! The server does all target access. It answers what it can itself, and sends the calls that need a
 //! host resource to the client. This module does not open files or sockets.
 
-use std::{collections::HashMap, num::NonZeroU32, time::Duration};
+use std::{collections::HashMap, num::NonZeroU32, thread, time::Duration};
 
 use anyhow::bail;
 use probe_rs::{
@@ -512,7 +512,7 @@ impl<'a> SemihostingHandler<'a> {
     /// reply, for example to a call that ended early.
     pub fn wait(&mut self, timeout: Duration) -> Option<(usize, HostReply)> {
         let Some(replies) = &self.replies else {
-            std::thread::sleep(timeout);
+            thread::sleep(timeout);
             return None;
         };
         let reply = replies.receiver().recv_timeout(timeout).ok()?;
