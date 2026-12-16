@@ -232,7 +232,7 @@ impl HartIsa {
     }
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 struct CoreRegisterAbstractCmdSupport(pub u8);
 
 impl CoreRegisterAbstractCmdSupport {
@@ -519,6 +519,9 @@ pub struct RiscvCommunicationInterfaceState {
     /// a test completes.
     exception_test: Option<ExceptionTest>,
 
+    /// The register accesses of each hart that succeeded and cannot take an exception later.
+    exception_free_accesses: HashSet<(u32, RegisterAccess)>,
+
     /// Whether a cache maintenance operation is in progress. The memory access
     /// that carries the operation must not start another one.
     syncing_caches: bool,
@@ -575,6 +578,48 @@ enum ExceptionTest {
     },
 }
 
+/// An access to a register with an abstract command.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+struct RegisterAccess {
+    regno: RegisterId,
+    width: RiscvBusAccess,
+    direction: CoreRegisterAbstractCmdSupport,
+}
+
+impl RegisterAccess {
+    /// Whether every hart with a debug module has the register.
+    ///
+    /// Every hart has x0 to x15, and the debug specification requires `dcsr` and `dpc`.
+    fn is_always_present(self) -> bool {
+        (registers::ZERO.id..=registers::A5.id).contains(&self.regno)
+            || self.regno.0 == RiscvCommunicationInterface::DCSR_REGNO
+            || self.regno == registers::PC.id
+    }
+
+    /// Whether the access cannot take an exception after it succeeded once.
+    ///
+    /// An access to other registers can depend on the state of the hart. For example,
+    /// `mstatus.FS` gates the FPU registers, and `miselect` selects what `mireg` accesses.
+    fn stays_accessible(self) -> bool {
+        match self.regno.0 {
+            // `mcause` and `tselect`. A write can take an exception for an unsupported value.
+            0x342 | 0x7a0 => self.direction == CoreRegisterAbstractCmdSupport::READ,
+            // The machine trap setup and trap handling CSRs, the other trigger CSRs, and the GPRs.
+            0x300..=0x34f | 0x7a1..=0x7af | 0x1000..=0x101f => true,
+            _ => false,
+        }
+    }
+
+    /// The registers that an exception in this access can overwrite.
+    fn overwritten_registers(self) -> &'static [CoreRegister] {
+        if self.direction == CoreRegisterAbstractCmdSupport::WRITE {
+            &[registers::A0, registers::S0]
+        } else {
+            &[registers::A0]
+        }
+    }
+}
+
 impl RiscvCommunicationInterfaceState {
     /// Create a new interface state.
     pub fn new() -> Self {
@@ -617,6 +662,7 @@ impl RiscvCommunicationInterfaceState {
             is_halted: false,
             retrying_abstract_command: false,
             exception_test: None,
+            exception_free_accesses: HashSet::new(),
             syncing_caches: false,
 
             current_dmcontrol: Dmcontrol(0),
@@ -628,6 +674,17 @@ impl RiscvCommunicationInterfaceState {
             xlen_64: false,
             force_machine_mode_progbuf: false,
         }
+    }
+
+    /// Whether `access` on the selected hart can take an exception that overwrites registers.
+    fn may_overwrite_registers(&self, access: RegisterAccess) -> bool {
+        let succeeded_before = self
+            .exception_free_accesses
+            .contains(&(self.last_selected_hart, access));
+
+        !access.is_always_present()
+            && !succeeded_before
+            && self.exception_test != Some(ExceptionTest::KeepsA0)
     }
 
     /// Forget the contents of the program buffer, so that the next program is written again.
@@ -1543,9 +1600,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         regno: impl Into<RegisterId>,
     ) -> Result<u64, RiscvError> {
         let regno = regno.into();
-        self.keep_on_exception(regno, &[registers::A0], |core| {
-            core.do_abstract_cmd_register_read_64(regno)
-        })
+        let access = RegisterAccess {
+            regno,
+            width: RiscvBusAccess::A64,
+            direction: CoreRegisterAbstractCmdSupport::READ,
+        };
+        self.keep_on_exception(access, |core| core.do_abstract_cmd_register_read_64(regno))
     }
 
     fn do_abstract_cmd_register_read_64(
@@ -1598,7 +1658,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         value: u64,
     ) -> Result<(), RiscvError> {
         let regno = regno.into();
-        self.keep_on_exception(regno, &[registers::A0, registers::S0], |core| {
+        let access = RegisterAccess {
+            regno,
+            width: RiscvBusAccess::A64,
+            direction: CoreRegisterAbstractCmdSupport::WRITE,
+        };
+        self.keep_on_exception(access, |core| {
             core.do_abstract_cmd_register_write_64(regno, value)
         })
     }
@@ -1704,8 +1769,8 @@ impl<'state> RiscvCommunicationInterface<'state> {
         result
     }
 
-    /// Run `op`, an abstract command that accesses `regno`, and keep the registers in `keep` if
-    /// it takes an exception.
+    /// Run `op`, the abstract command for `access`, and keep A0 and S0 if it takes an
+    /// exception.
     ///
     /// The exception handler in the debug ROM of PULP riscv-dbg before commit 4897a1b overwrites
     /// the hart's saved A0 with the debug module's base address. An abstract write that takes an
@@ -1713,26 +1778,23 @@ impl<'state> RiscvCommunicationInterface<'state> {
     /// debug module for this until one test completes. On a debug module that passes the test,
     /// `op` runs alone.
     ///
-    /// Every hart has x0 to x15, so an access to one of them takes no exception and runs alone.
+    /// `op` also runs alone when the access cannot take an exception, because each saved register
+    /// costs an abstract command.
     ///
     /// The exception stays the result even if a restore fails. Callers such as the trigger
     /// enumeration act on it. A failed restore goes to the log.
     fn keep_on_exception<R>(
         &mut self,
-        regno: RegisterId,
-        keep: &[CoreRegister],
+        access: RegisterAccess,
         op: impl FnOnce(&mut Self) -> Result<R, RiscvError>,
     ) -> Result<R, RiscvError> {
-        let always_present = registers::ZERO.id..=registers::A5.id;
-        if always_present.contains(&regno)
-            || self.state.exception_test == Some(ExceptionTest::KeepsA0)
-        {
+        if !self.state.may_overwrite_registers(access) {
             return op(self);
         }
 
         // The hart must not run between the test, the save, `op` and the restore.
         if !self.state.is_halted {
-            return self.halted_access(|core| core.keep_on_exception(regno, keep, op));
+            return self.halted_access(|core| core.keep_on_exception(access, op));
         }
 
         let test = match self.state.exception_test {
@@ -1743,11 +1805,16 @@ impl<'state> RiscvCommunicationInterface<'state> {
             return op(self);
         };
 
+        let keep = access.overwritten_registers();
         let saved = keep
             .iter()
             .map(|register| self.read_gpr(register, gpr_64))
             .collect::<Result<Vec<_>, _>>()?;
         let result = op(self);
+        if result.is_ok() && access.stays_accessible() {
+            let hart = self.state.last_selected_hart;
+            self.state.exception_free_accesses.insert((hart, access));
+        }
         if let Err(RiscvError::AbstractCommand(AbstractCommandErrorKind::Exception)) = result {
             for (register, value) in keep.iter().zip(saved) {
                 if let Err(error) = self.write_gpr(register, value, gpr_64) {
@@ -3158,9 +3225,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         regno: impl Into<RegisterId>,
     ) -> Result<u32, RiscvError> {
         let regno = regno.into();
-        self.keep_on_exception(regno, &[registers::A0], |core| {
-            core.do_abstract_cmd_register_read(regno)
-        })
+        let access = RegisterAccess {
+            regno,
+            width: RiscvBusAccess::A32,
+            direction: CoreRegisterAbstractCmdSupport::READ,
+        };
+        self.keep_on_exception(access, |core| core.do_abstract_cmd_register_read(regno))
     }
 
     fn do_abstract_cmd_register_read(
@@ -3213,7 +3283,12 @@ impl<'state> RiscvCommunicationInterface<'state> {
         value: V,
     ) -> Result<(), RiscvError> {
         let regno = regno.into();
-        self.keep_on_exception(regno, &[registers::A0, registers::S0], |core| {
+        let access = RegisterAccess {
+            regno,
+            width: V::WIDTH,
+            direction: CoreRegisterAbstractCmdSupport::WRITE,
+        };
+        self.keep_on_exception(access, |core| {
             core.do_abstract_cmd_register_write(regno, value)
         })
     }
