@@ -10,14 +10,21 @@ use regex::Regex;
 use crate::semihosting_options::{Mapping, SemihostingOptions};
 
 /// A semihosting mapping that the client refuses.
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct MappingError(String);
-
-macro_rules! bail {
-    ($($message:tt)*) => {
-        return Err(MappingError(format!($($message)*)))
-    };
+#[derive(Debug, docsplay::Display, thiserror::Error)]
+#[non_exhaustive]
+pub enum MappingError {
+    /// The semihosting directory {0} does not exist.
+    MissingDirectory(String),
+    /// The semihosting mapping of {from} must name a directory: {to} must end with a slash.
+    NotADirectory { from: String, to: String },
+    /// The semihosting mapping of {from} must start with a directory, and not with {to}.
+    NoLeadingDirectory { from: String, to: String },
+    /// The semihosting mapping of {0} uses the whole file name: use a capture group.
+    WholeFileName(String),
+    /// The semihosting mapping of {from} to {to} must be an exact mapping.
+    StreamNeedsExactMapping { from: String, to: String },
+    /// Invalid semihosting mapping {0}
+    InvalidRegex(String, #[source] regex::Error),
 }
 
 /// The resource that a file name of the target maps to.
@@ -80,7 +87,7 @@ impl Mappings {
                     .canonicalize()
                     .is_ok_and(|root| root.is_dir());
                 if !is_dir {
-                    bail!("The semihosting directory {root} does not exist.");
+                    return Err(MappingError::MissingDirectory(root.clone()));
                 }
             }
         }
@@ -150,10 +157,10 @@ impl CompiledMapping {
             Mapping::Prefix(prefix, to) => {
                 let root = directory_target(to, prefix)?;
                 if !root.ends_with(['/', '\\']) {
-                    bail!(
-                        "The semihosting mapping of {prefix} must name a directory: \
-                        {to} must end with a slash."
-                    );
+                    return Err(MappingError::NotADirectory {
+                        from: prefix.clone(),
+                        to: to.clone(),
+                    });
                 }
                 Self::Prefix {
                     prefix: prefix.clone(),
@@ -161,9 +168,8 @@ impl CompiledMapping {
                 }
             }
             Mapping::Regex(regex, to) => {
-                let compiled = Regex::new(regex).map_err(|error| {
-                    MappingError(format!("Invalid semihosting mapping {regex}: {error}"))
-                })?;
+                let compiled = Regex::new(regex)
+                    .map_err(|error| MappingError::InvalidRegex(regex.clone(), error))?;
 
                 let references = capture_references(to);
                 let Some(&(first_reference, _)) = references.first() else {
@@ -173,20 +179,17 @@ impl CompiledMapping {
                     });
                 };
                 if references.iter().any(|(_, name)| name.parse() == Ok(0)) {
-                    bail!(
-                        "The semihosting mapping of {regex} uses the whole file name: \
-                        use a capture group."
-                    );
+                    return Err(MappingError::WholeFileName(regex.clone()));
                 }
 
                 let target = directory_target(to, regex)?;
                 // `directory_target` removes text only from the start.
                 let first_reference = first_reference - (to.len() - target.len());
                 let Some(separator) = target[..first_reference].rfind(['/', '\\']) else {
-                    bail!(
-                        "The semihosting mapping of {regex} must start with a directory, \
-                        and not with {to}."
-                    );
+                    return Err(MappingError::NoLeadingDirectory {
+                        from: regex.clone(),
+                        to: to.clone(),
+                    });
                 };
                 let (root, rest) = target.split_at(separator + 1);
 
@@ -204,7 +207,10 @@ impl CompiledMapping {
 /// choose where a stream connects to, so a stream needs an exact mapping.
 fn directory_target<'a>(to: &'a str, from: &str) -> Result<&'a str, MappingError> {
     if to.starts_with("tcp:") || to.starts_with("unix:") {
-        bail!("The semihosting mapping of {from} to {to} must be an exact mapping.");
+        return Err(MappingError::StreamNeedsExactMapping {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        });
     }
     Ok(to.strip_prefix("file:").unwrap_or(to))
 }
