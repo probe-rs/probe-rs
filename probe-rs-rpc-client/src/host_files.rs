@@ -29,9 +29,6 @@ use crate::RpcClient;
 use crate::semihosting_mappings::{HostTarget, MappingError, Mappings};
 use crate::semihosting_options::SemihostingOptions;
 
-/// How long a call waits for the file operation of the previous call to finish.
-const PREVIOUS_CALL_TIMEOUT: Duration = Duration::from_secs(5);
-
 /// Gives the firmware of a target access to the files and sockets that the user mapped.
 #[derive(Clone)]
 pub struct HostFiles {
@@ -61,7 +58,7 @@ impl HostFiles {
         // A late write of the previous call must not mix with the calls of this one. The receiver
         // stays in place during the wait, so that the next call waits too if this one ends early.
         if let Some(previous) = previous_call.as_mut()
-            && timeout(PREVIOUS_CALL_TIMEOUT, previous).await.is_err()
+            && timeout(Duration::from_secs(5), previous).await.is_err()
         {
             tracing::warn!("A semihosting file operation of the previous call is stuck.");
         }
