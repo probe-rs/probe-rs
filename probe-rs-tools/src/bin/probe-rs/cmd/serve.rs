@@ -14,21 +14,19 @@ use axum::{
     routing::{any, get},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use futures_util::{
-    SinkExt, StreamExt,
-    stream::{SplitSink, SplitStream},
-};
+use futures_util::{SinkExt, Stream, StreamExt, stream::SplitSink};
+use parking_lot::Mutex;
 use postcard_rpc::server::WireRxErrorKind;
 use probe_rs::probe::list::Lister;
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
-use tokio::task::LocalSet;
+use tokio::{runtime::Handle, time::Instant};
 use tokio_util::bytes::Bytes;
 
 #[cfg(unix)]
 use std::path::PathBuf;
-use std::{fmt::Write, sync::Arc, time::Duration};
+use std::{fmt::Write, sync::Arc, thread, time::Duration};
 
 use crate::{
     rpc::functions::{HostFiles, LimitedLister, ProbeAccess, RpcApp, RpcContext},
@@ -92,22 +90,9 @@ fn no_probes() -> ProbeAccess {
 
 struct ServerState {
     config: ServerConfig,
-    requests: tokio::sync::mpsc::Sender<(WebSocket, String)>,
     probe_broker: Arc<ProbeBroker>,
-}
-
-impl ServerState {
-    fn new(
-        config: ServerConfig,
-        requests: tokio::sync::mpsc::Sender<(WebSocket, String)>,
-        probe_broker: Arc<ProbeBroker>,
-    ) -> Self {
-        Self {
-            config,
-            requests,
-            probe_broker,
-        }
-    }
+    client_timeout: Duration,
+    reply_piece_len: usize,
 }
 
 async fn server_info() -> Html<String> {
@@ -232,9 +217,8 @@ impl Cmd {
         loop {
             let (stream, _) = listener.accept().await?;
 
-            // Spawn a new task for each connection
             let context = config.rpc_context(ProbeAccess::All, probe_broker.clone());
-            tokio::spawn(handle_unix_rpc(stream, context));
+            spawn_connection(async move || handle_unix_rpc(stream, context).await);
         }
     }
 }
@@ -250,25 +234,11 @@ async fn serve_websockets(
     // An empty piece does not shorten the reply, so the sender would never finish it.
     assert!(reply_piece_len > 0);
 
-    let (request_tx, mut request_rx) = tokio::sync::mpsc::channel(64);
-
-    let set = LocalSet::new();
-    let state = Arc::new(ServerState::new(config, request_tx, probe_broker));
-
-    set.spawn_local({
-        let state = state.clone();
-        async move {
-            while let Some((socket, challenge)) = request_rx.recv().await {
-                // Spawn a new task for each connection
-                tokio::task::spawn_local(handle_socket(
-                    socket,
-                    challenge,
-                    state.clone(),
-                    client_timeout,
-                    reply_piece_len,
-                ));
-            }
-        }
+    let state = Arc::new(ServerState {
+        config,
+        probe_broker,
+        client_timeout,
+        reply_piece_len,
     });
 
     let app = Router::new()
@@ -276,15 +246,27 @@ async fn serve_websockets(
         .route("/worker", any(ws_handler))
         .with_state(state);
 
-    let (result, _) = tokio::join! {
-        axum::serve(listener, app),
-        set,
-    };
-
-    result.unwrap();
+    axum::serve(listener, app).await.unwrap();
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, state: State<Arc<ServerState>>) -> impl IntoResponse {
+/// Runs a connection on its own thread.
+///
+/// Request handlers access the probe and read files without giving up their thread. On a shared
+/// thread, they would stop the other connections.
+fn spawn_connection(connection: impl AsyncFnOnce() + Send + 'static) {
+    let runtime = Handle::current();
+    let thread = thread::Builder::new()
+        .name("connection".to_owned())
+        .spawn(move || runtime.block_on(connection()));
+    if let Err(error) = thread {
+        tracing::error!("Failed to start a thread for the connection: {error}");
+    }
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<ServerState>>,
+) -> impl IntoResponse {
     // Generate a random challenge that the client needs to hash together with their token.
     // We don't need a cryptographically secure random number here, just something to make
     // replays harder.
@@ -297,8 +279,7 @@ async fn ws_handler(ws: WebSocketUpgrade, state: State<Arc<ServerState>>) -> imp
     let mut response = ws.on_upgrade({
         let challenge = challenge.clone();
         async move |socket| {
-            // Send the request out of here so the task can be spawned on the local set.
-            state.requests.send((socket, challenge)).await.unwrap();
+            handle_socket(socket, challenge, state).await;
         }
     });
 
@@ -320,96 +301,96 @@ const CLIENT_TIMEOUT: Duration = Duration::from_secs(30);
 /// between them.
 const REPLY_PIECE_LEN: usize = 1 << 20;
 
-/// Actual websocket state machine (one will be spawned per connection on the local set)
-async fn handle_socket(
-    socket: WebSocket,
-    challenge: String,
-    state: Arc<ServerState>,
-    client_timeout: Duration,
-    reply_piece_len: usize,
-) {
+/// The time of the first ping after the last frame from the client. Any frame is an answer.
+type UnansweredPing = Arc<Mutex<Option<Instant>>>;
+
+/// Logs the client in, and starts its connection.
+async fn handle_socket(socket: WebSocket, challenge: String, state: Arc<ServerState>) {
     let (mut writer, reader) = socket.split();
 
-    // Send a close frame, so that the client can tell a clean exit from a lost connection.
-    if serve_socket(
-        &mut writer,
-        reader,
-        challenge,
-        state,
-        client_timeout,
-        reply_piece_len,
-    )
-    .await
-    {
-        _ = tokio::time::timeout(client_timeout, writer.close()).await;
-    }
-}
-
-/// Returns `false` if the client stopped reading.
-async fn serve_socket(
-    writer: &mut SplitSink<WebSocket, ws::Message>,
-    reader: SplitStream<WebSocket>,
-    challenge: String,
-    state: Arc<ServerState>,
-    client_timeout: Duration,
-    reply_piece_len: usize,
-) -> bool {
-    // The time of the first ping after the last frame from the client. Any frame is an answer.
-    let unanswered_ping = std::cell::Cell::new(None);
+    let unanswered_ping = UnansweredPing::default();
     let mut reader = WebsocketRx::with_max_len(
-        reader.map(|message| {
-            unanswered_ping.set(None);
-            message.map(|message| match message {
-                ws::Message::Binary(binary) => binary,
-                _ => Bytes::new(),
-            })
+        reader.map({
+            let unanswered_ping = unanswered_ping.clone();
+            move |message| {
+                *unanswered_ping.lock() = None;
+                message.map(|message| match message {
+                    ws::Message::Binary(binary) => binary,
+                    _ => Bytes::new(),
+                })
+            }
         }),
         MAX_LOGIN_LEN,
     );
 
-    let challenge_response = match tokio::time::timeout(client_timeout, reader.next()).await {
-        Ok(Some(Ok(challenge_response))) => challenge_response,
-        Ok(_) => {
-            tracing::warn!("Client disconnected before sending challenge response");
-            return true;
-        }
-        Err(_) => {
-            tracing::warn!("Client did not send challenge response in time");
-            return true;
-        }
-    };
-
-    // TODO: we might want to include the username to avoid hashing a bunch of times
-    let mut authed_user = None;
-    for user in state.config.users.iter() {
-        let mut hasher = Sha512::new();
-        hasher.update(challenge.as_bytes());
-        hasher.update(user.token.as_bytes());
-        let result = hasher.finalize().to_vec();
-
-        if challenge_response == result {
-            authed_user = Some(user);
-            break;
-        }
-    }
-
-    let Some(user) = authed_user else {
-        tracing::warn!("Client failed to authenticate");
-        return true;
+    let Some(user) = log_in(&mut reader, &challenge, &state).await else {
+        close(writer, state.client_timeout).await;
+        return;
     };
 
     tracing::info!("User {} connected", user.name);
     reader.set_max_len(MAX_REQUEST_LEN);
 
-    let context = state
-        .config
-        .rpc_context(user.access.clone(), state.probe_broker.clone());
+    let access = user.access.clone();
+    spawn_connection(async move || {
+        if serve_client(&mut writer, reader, unanswered_ping, access, &state).await {
+            close(writer, state.client_timeout).await;
+        }
+    });
+}
+
+/// Sends a close frame, so that the client can tell a clean exit from a lost connection.
+async fn close(mut writer: SplitSink<WebSocket, ws::Message>, client_timeout: Duration) {
+    _ = tokio::time::timeout(client_timeout, writer.close()).await;
+}
+
+/// Waits for the reply to `challenge`. Returns `None` if it matches no user.
+async fn log_in<'a>(
+    reader: &mut (impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin),
+    challenge: &str,
+    state: &'a ServerState,
+) -> Option<&'a ServerUser> {
+    let challenge_response = match tokio::time::timeout(state.client_timeout, reader.next()).await {
+        Ok(Some(Ok(challenge_response))) => challenge_response,
+        Ok(_) => {
+            tracing::warn!("Client disconnected before sending challenge response");
+            return None;
+        }
+        Err(_) => {
+            tracing::warn!("Client did not send challenge response in time");
+            return None;
+        }
+    };
+
+    // TODO: we might want to include the username to avoid hashing a bunch of times
+    let user = state.config.users.iter().find(|user| {
+        let mut hasher = Sha512::new();
+        hasher.update(challenge.as_bytes());
+        hasher.update(user.token.as_bytes());
+        challenge_response == hasher.finalize().to_vec()
+    });
+    if user.is_none() {
+        tracing::warn!("Client failed to authenticate");
+    }
+    user
+}
+
+/// Returns `false` if the client stopped reading.
+async fn serve_client(
+    writer: &mut SplitSink<WebSocket, ws::Message>,
+    mut reader: impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin,
+    unanswered_ping: UnansweredPing,
+    access: ProbeAccess,
+    state: &ServerState,
+) -> bool {
+    let client_timeout = state.client_timeout;
+    let context = state.config.rpc_context(access, state.probe_broker.clone());
     let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
 
     // Connect the server's channels to the websocket connection
     let sender = async {
         let period = client_timeout / 3;
-        let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        let mut ping = tokio::time::interval_at(Instant::now() + period, period);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         // The part of the current reply that the client did not get yet.
         let mut reply = Bytes::new();
@@ -420,7 +401,7 @@ async fn serve_socket(
 
                 _ = ping.tick() => ws::Message::Ping(Bytes::new()),
                 _ = async {}, if !reply.is_empty() => {
-                    let len = reply.len().min(reply_piece_len);
+                    let len = reply.len().min(state.reply_piece_len);
                     ws::Message::Binary(reply.split_to(len))
                 }
                 msg = rx.recv() => {
@@ -432,8 +413,8 @@ async fn serve_socket(
             let is_ping = matches!(message, ws::Message::Ping(_));
             match tokio::time::timeout(client_timeout, writer.send(message)).await {
                 Ok(Ok(())) => {
-                    if is_ping && unanswered_ping.get().is_none() {
-                        unanswered_ping.set(Some(tokio::time::Instant::now()));
+                    if is_ping {
+                        unanswered_ping.lock().get_or_insert_with(Instant::now);
                     }
                 }
                 Ok(Err(_)) => break,
@@ -458,7 +439,7 @@ async fn serve_socket(
 
                 msg = reader.next() => msg,
                 _ = check.tick() => {
-                    let sent = unanswered_ping.get();
+                    let sent = *unanswered_ping.lock();
                     if sent.is_some_and(|sent| sent.elapsed() >= client_timeout) {
                         tracing::warn!("Client stopped responding");
                         break;
@@ -799,9 +780,32 @@ mod tests {
         assert!(ended.is_err(), "the server dropped an idle client");
     }
 
-    /// Runs a server, and blocks its thread for `stall` right after its second ping. A client on
-    /// another thread answers this ping after `pong_delay`, and the other pings at once. Returns
-    /// when the pings after the first arrived, and if the server ended the connection.
+    #[tokio::test]
+    async fn connections_run_at_the_same_time() {
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let barrier = barrier.clone();
+            let done = done_tx.clone();
+            spawn_connection(async move || {
+                // Blocks the thread until the other connection gets here.
+                barrier.wait();
+                _ = done.send(());
+            });
+        }
+
+        // This blocks the thread of the runtime, so the connections cannot use it.
+        for _ in 0..2 {
+            done_rx
+                .recv_timeout(TIMEOUT)
+                .expect("a blocked connection stopped the other one");
+        }
+    }
+
+    /// Runs a server, and blocks the thread of its timers and sockets for `stall` right after its
+    /// second ping. A client on another thread answers this ping after `pong_delay`, and the other
+    /// pings at once. Returns when the pings after the first arrived, and if the server ended the
+    /// connection.
     async fn stall_the_server(stall: Duration, pong_delay: Duration) -> (Vec<Instant>, bool) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -847,8 +851,7 @@ mod tests {
         }
     }
 
-    /// A long blocking call stops the server thread. The server must not drop a client that
-    /// answered a ping in this time.
+    /// The server must not drop a client that answered a ping while the server was stalled.
     #[tokio::test]
     async fn the_server_keeps_a_client_after_a_stall() {
         let (_, ended) = stall_the_server(TIMEOUT * 2, TIMEOUT / 5).await;
