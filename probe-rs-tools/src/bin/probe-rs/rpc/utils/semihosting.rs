@@ -431,11 +431,24 @@ impl<'a> SemihostingHandler<'a> {
             }
         };
 
-        let more = match (&mut call, value) {
+        let more = self.on_value(&mut call, value, core)?;
+        if more {
+            self.send_call(call, core)?;
+        }
+        Ok(())
+    }
+
+    /// Writes a value from the client to the target. Returns whether the call needs another chunk.
+    fn on_value(
+        &mut self,
+        call: &mut PendingCall,
+        value: HostValue,
+        core: &mut Core<'_>,
+    ) -> anyhow::Result<bool> {
+        match (call, value) {
             (PendingCall::Open { request, .. }, HostValue::Opened { handle, kind }) => {
                 let handle = self.handles.add(TargetHandle::Host { handle, kind });
                 request.respond_with_handle(core, handle)?;
-                false
             }
             (
                 PendingCall::Close {
@@ -447,48 +460,37 @@ impl<'a> SemihostingHandler<'a> {
             ) => {
                 self.handles.remove_host(*target, *handle);
                 request.success(core)?;
-                false
             }
-            (PendingCall::Seek { request, .. }, HostValue::Done) => {
-                request.success(core)?;
-                false
-            }
+            (PendingCall::Seek { request, .. }, HostValue::Done) => request.success(core)?,
             (PendingCall::FileLength { request, .. }, HostValue::Length(length)) => {
                 // A larger value does not fit the return value, which then looks like an error.
                 match i32::try_from(length) {
                     Ok(length) => request.write_length(core, length)?,
                     Err(_) => self.last_error = Some(HostError::InvalidInput),
                 }
-                false
             }
             (PendingCall::Read { request, transfer }, HostValue::Read(bytes)) => {
                 if bytes.len() > transfer.chunk as usize {
                     bail!("The client sent more data than the target asked for");
                 }
                 request.write_chunk_to_target(core, transfer.done, &bytes)?;
-                let more = transfer.advance(bytes.len() as u32, request.bytes_to_read());
-                if !more {
-                    request.finish(core, transfer.done)?;
+                if transfer.advance(bytes.len() as u32, request.bytes_to_read()) {
+                    return Ok(true);
                 }
-                more
+                request.finish(core, transfer.done)?;
             }
             (PendingCall::Write { request, transfer }, HostValue::Written(count)) => {
                 if count > transfer.chunk {
                     bail!("The client wrote more data than the target sent");
                 }
-                let more = transfer.advance(count, request.bytes_to_write());
-                if !more {
-                    request.finish(core, transfer.done)?;
+                if transfer.advance(count, request.bytes_to_write()) {
+                    return Ok(true);
                 }
-                more
+                request.finish(core, transfer.done)?;
             }
             _ => bail!("The client sent a wrong reply"),
-        };
-
-        if more {
-            self.send_call(call, core)?;
         }
-        Ok(())
+        Ok(false)
     }
 
     /// The call of a core ends without a reply. The core runs after this.
