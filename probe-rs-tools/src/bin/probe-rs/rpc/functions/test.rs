@@ -270,7 +270,7 @@ impl ListEventHandler {
                 tracing::debug!("target asked for cmdline. send 'list'");
                 self.cmdline_requested = true;
                 request.write_command_line_to_target(core, "list")?;
-                Ok(None)
+                Ok(None) // Continue running
             }
             SemihostingCommand::Unknown(details)
                 if details.operation == Self::SEMIHOSTING_USER_LIST && self.cmdline_requested =>
@@ -349,7 +349,7 @@ impl RunEventHandler {
                 tracing::debug!("target asked for cmdline. send '{cmdline}'");
                 self.cmdline_requested = true;
                 request.write_command_line_to_target(core, &cmdline)?;
-                Ok(None)
+                Ok(None) // Continue running
             }
             SemihostingCommand::ExitSuccess if self.cmdline_requested => {
                 Ok(Some(TestOutcome::Pass))

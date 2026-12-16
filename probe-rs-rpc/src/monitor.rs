@@ -35,8 +35,7 @@ pub struct MonitorRequest {
     pub sessid: Key<Session>,
     pub mode: MonitorMode,
     pub options: MonitorOptions,
-    /// The client answers host calls. Otherwise the server fails them without a round trip. This
-    /// does not protect the client.
+    /// The client answers host calls. Otherwise the server fails them without a round trip.
     pub host_calls: bool,
 }
 

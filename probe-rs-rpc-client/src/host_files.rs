@@ -51,8 +51,7 @@ impl HostFiles {
         self.mappings.check_roots()
     }
 
-    /// Answers host calls until the connection closes. A new thread does the file operations, so that a stuck
-    /// operation cannot stop the client or its exit.
+    /// Answers host calls until the connection closes.
     pub(crate) async fn serve(&self, client: &RpcClient, calls: &mut Subscription<HostCall>) {
         let mut previous_call = self.previous_call.lock().await;
         // A late write of the previous call must not mix with the calls of this one. The receiver
@@ -87,6 +86,7 @@ fn start_file_thread(
     let (requests, receiver) = mpsc::channel::<FileRequest>();
     let (done_sender, done) = oneshot::channel();
 
+    // A thread of its own, so that a stuck operation cannot stop the client or its exit.
     let thread = thread::Builder::new()
         .name("semihosting-files".to_owned())
         .spawn(move || {

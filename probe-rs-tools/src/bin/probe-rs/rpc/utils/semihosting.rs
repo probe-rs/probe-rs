@@ -1,7 +1,7 @@
 //! The target side of semihosting.
 //!
 //! The server does all target access. It answers what it can itself, and sends the calls that need a
-//! host resource to the client. This module does not open files or sockets.
+//! host resource to the client.
 
 use std::{collections::HashMap, num::NonZeroU32, thread, time::Duration};
 
