@@ -30,7 +30,7 @@ chip_detection:
     0xee95: PSC3P7FES2PLGQ1
     0xee96: PSC3M7FES2PLGQ1
 generated_from_pack: true
-pack_file_release: 1.1.0
+pack_file_release: 1.2.0
 variants:
 - name: PSC3M7FES2PLGQ1
   cores:
@@ -42,6 +42,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0006000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -51,7 +56,7 @@ variants:
     cores:
     - cortex-m33-ppca0
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -148,6 +153,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3M7FES2PLHQ1
   cores:
   - name: cortex-m33
@@ -158,6 +165,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0006000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -167,7 +179,7 @@ variants:
     cores:
     - cortex-m33-ppca0
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -264,6 +276,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3M7GES3PAFQ1
   cores:
   - name: cortex-m33
@@ -274,6 +288,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0006000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -283,7 +302,7 @@ variants:
     cores:
     - cortex-m33-ppca0
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -380,6 +399,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3M8FES2PLGQ1
   cores:
   - name: cortex-m33
@@ -394,6 +415,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -404,7 +430,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -538,6 +564,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3M8FES2PLHQ1
   cores:
   - name: cortex-m33
@@ -552,6 +580,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -562,7 +595,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -696,6 +729,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3M8GFS3PABQ1
   cores:
   - name: cortex-m33
@@ -710,6 +745,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -720,7 +760,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -854,6 +894,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3M8GFS3PACQ1
   cores:
   - name: cortex-m33
@@ -868,6 +910,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -878,7 +925,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -1012,6 +1059,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3M8GFS3PAFQ1
   cores:
   - name: cortex-m33
@@ -1026,6 +1075,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -1036,7 +1090,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -1170,6 +1224,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3M8GFS3PAHQ1
   cores:
   - name: cortex-m33
@@ -1184,6 +1240,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -1194,7 +1255,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -1328,6 +1389,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3M8GFS3PLGQ1
   cores:
   - name: cortex-m33
@@ -1342,6 +1405,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -1352,7 +1420,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -1486,6 +1554,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3M8GFS3PLHQ1
   cores:
   - name: cortex-m33
@@ -1500,6 +1570,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -1510,7 +1585,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -1644,6 +1719,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3P7FES2PABQ1
   cores:
   - name: cortex-m33
@@ -1654,6 +1731,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0006000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -1663,7 +1745,7 @@ variants:
     cores:
     - cortex-m33-ppca0
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -1760,6 +1842,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3P7FES2PLGQ1
   cores:
   - name: cortex-m33
@@ -1770,6 +1854,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0006000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -1779,7 +1868,7 @@ variants:
     cores:
     - cortex-m33-ppca0
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -1876,6 +1965,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3P7FES2PLHQ1
   cores:
   - name: cortex-m33
@@ -1886,6 +1977,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0006000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -1895,7 +1991,7 @@ variants:
     cores:
     - cortex-m33-ppca0
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -1992,6 +2088,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3P7GES3PAFQ1
   cores:
   - name: cortex-m33
@@ -2002,6 +2100,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0006000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -2011,7 +2114,7 @@ variants:
     cores:
     - cortex-m33-ppca0
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -2108,6 +2211,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3P8FES2PLGQ1
   cores:
   - name: cortex-m33
@@ -2122,6 +2227,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -2132,7 +2242,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -2266,6 +2376,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3P8FES2PLHQ1
   cores:
   - name: cortex-m33
@@ -2280,6 +2392,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -2290,7 +2407,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -2424,6 +2541,8 @@ variants:
   - psc3xxf_s
   - psc3xxf_dbm1
   - psc3xxf_dbm1_s
+  - psc3xxf_cbus
+  - psc3xxf_cbus_s
 - name: PSC3P8GFS3PABQ1
   cores:
   - name: cortex-m33
@@ -2438,6 +2557,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -2448,7 +2572,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -2582,6 +2706,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3P8GFS3PACQ1
   cores:
   - name: cortex-m33
@@ -2596,6 +2722,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -2606,7 +2737,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -2740,6 +2871,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3P8GFS3PAFQ1
   cores:
   - name: cortex-m33
@@ -2754,6 +2887,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -2764,7 +2902,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -2898,6 +3036,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3P8GFS3PAHQ1
   cores:
   - name: cortex-m33
@@ -2912,6 +3052,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -2922,7 +3067,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -3056,6 +3201,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3P8GFS3PLGQ1
   cores:
   - name: cortex-m33
@@ -3070,6 +3217,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -3080,7 +3232,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -3214,6 +3366,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 - name: PSC3P8GFS3PLHQ1
   cores:
   - name: cortex-m33
@@ -3228,6 +3382,11 @@ variants:
     type: armv8m
     core_access_options: !Arm
       ap: !v2 0xf0008000
+  jtag:
+    force_scan_chain: true
+    scan_chain:
+    - name: chain
+      ir_len: 8
   memory_map:
   - !Ram
     name: PPCA_CODE_SRAM
@@ -3238,7 +3397,7 @@ variants:
     - cortex-m33-ppca0
     - cortex-m33-ppca1
   - !Nvm
-    name: IROM_S_CBUS
+    name: IROM_C_CBUS
     is_alias: true
     range:
       start: 0x12000000
@@ -3372,6 +3531,8 @@ variants:
   - psc3xxg_s
   - psc3xxg_dbm1
   - psc3xxg_dbm1_s
+  - psc3xxg_cbus
+  - psc3xxg_cbus_s
 flash_algorithms:
 - name: psc3xxf
   description: PSC3xxF
@@ -3555,6 +3716,102 @@ flash_algorithms:
     address_range:
       start: 0x32800000
       end: 0x32840000
+    page_size: 0x200
+    erased_byte_value: 0x0
+    program_page_timeout: 1000
+    erase_sector_timeout: 15000
+    sectors:
+    - size: 0x200
+      address: 0x0
+  stack_size: 4096
+- name: psc3xxf_cbus
+  description: PSC3xxF_CBUS
+  default: true
+  instructions: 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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  pc_init: 0x1
+  pc_uninit: 0x7f1
+  pc_program_page: 0x721
+  pc_erase_sector: 0x623
+  pc_erase_all: 0x61f
+  pc_verify: 0x7f5
+  pc_blank_check: 0x257
+  data_section_offset: 0xa08
+  flash_properties:
+    address_range:
+      start: 0x02000000
+      end: 0x02040000
+    page_size: 0x200
+    erased_byte_value: 0x0
+    program_page_timeout: 1000
+    erase_sector_timeout: 5000
+    sectors:
+    - size: 0x200
+      address: 0x0
+  stack_size: 4096
+- name: psc3xxf_cbus_s
+  description: PSC3xxF_CBUS_s
+  default: true
+  instructions: APBSvFPqAgwA8GmALenwS0/wAAYAKx+/s/qD9QP6BfQk+gX2XkASvxZDsvqC9QL6BfTF8SAFHr8i+gX8ROoMBCA1VuoETE/qFEQYv2QcT/AACE/wAAmQQnHrAww50wApGb+x+oH3AfoH9rD6gPcA+gf2x/EgBx6/IPoH/EbqDAYgN7b79Pyn6wUHED8H8B8Ly/EgBiz6BvYM+gv7RL+zRgAmIC+kv15GT/AAC1vqBgwIv0/wAQsZ6wsJSOsGCKv7AnwG+wLMC/sDzMAbcesMAcHnC0YCRkFGSEa96PCLE7UIQxi/T/D/MAFGr/MAgL3oHEBwR7LxIAMK1cLxIAMB+gLxIPoD80HqAwEA+gLwcEcA+gPxT/AAAHBHAypA8jCAEPADDADwFYAR+AE7vPECD2JEmL8R+AHLAPgBOzi/EfgBO6LxBAKYvwD4Acs4vwD4ATsR8AMDAPBMgAg6wPAIgFH4BDsIOlH4BMug6AgQ9ecSHVy/UfgEO0D4BDuv8wCA0gckvxH4ATsR+AHLSL8R+AErJL8A+AE7APgBy0i/APgBK3BHT/AAAgC1E0aURpZGIDkiv6DoDFCg6AxQsfEgAb/0968JByi/oOgMUEi/DMBd+ATriQAov0D4BCsIv3BHSL8g+AIrEfCATxi/APgBK3BHELUgOsDwC4Cx6BhQoOgYULHoGFCg6BhQIDq/9PWvX+oCfCS/segYUKDoGFBEvxjJGMC96BBAX+qCfCS/UfgEO0D4BDsIv3BH0gcovzH4AjtIvxH4ASsovyD4AjtIvwD4AStwRwDwz7oAAIC1B0kAIkDwAFBJ+AEgBUpJRBJokEe96IBAAPAFuAC/IAAAAOD/gBAPSQFEAykI2A/yBADf6AHwAhIUDw1IEjBwRwpJiEIEvwtIcEcISYhCBL8AIHBHB0j9MHBHBUhwRwRIBDBwRwC/tf8PRQkA8LoCsFANAgBSAAMAUACAtQVKACMA8Bf6BEsA8Bn6veiAQP/3yr8gAAAA5P+AEHC1DU4ERlb4IFBW+CAAAPAPAADwFfgGLAbYBuuEAQlsyQVcvwVIcL3F8wMhATEA61EAsPvx8HC9QBIgUgASegAQtQRGAPA0+IyxAiwU2G/wHwEMSgHrRBERRNH40BSx8f8/CdwgRr3oEEAA8FW5BUkJaLHx/z8A3RC9vegQQADwFbkAvzAVIFIISk/0iFMC64AByVgB8AcBBCkCv1L4IBAIIGDzXxGIsnBHAL8AASBSgLX/9+n/AUYAIAYpB9jf6AHwBBQcKysrGAAcSIC9sfWIfyLQQPIREpFCF9BA8hMSkUIZ0RBIQGgZ4BNIWfgAAIC9DUgNScBrBeAOSQpIAGhZ+AEQgAcB6uBwgL0ISE/0AEEAaAHqQDCAvQNIQGpP9ABBAeoQQIC9JBUgUgBs3AIQACJSEAAAAAwAAAAAEnoAsLUFRgxGCGhcIf/3r/5oASVJClggaAHrRRHC8wFzAnADccLzwGPDcMLzBEPC8wQig3BCcEpo0w9DcyLwf0MS8OBCg2AYvwEiAnOKaNMPw3XC8wBzg3XC8wBjQ3XC8wJD0rICYQN1ymjC8wBjwvOBRMLzAUWA+CgwwvMBU9KywOkGJcDpCEMKaUppiWnB8wZiwfMGQ8HzBiQB8H8BwOkLFMDpDTIAILC9ABogUi3p8EGYsAGtBEZcIShG//dX/mlGIEYAlf/3nP9gARRJCVgAILHx/z8f3J34CBACKRvQnfgFUMWxnfgGYK6xnfgEEAOaEusBZ0DxAAhgHP/3Of+n+wBBpvsFIwj7ABEgRv/3Xv0ADkDqASAYsL3o8IEAGiBSEUkKaMLzAGNv859CAmDDcUpowvMHQ2/zXzKCgAOBimjC8wFzg3PC8wwjg4EC8A8D0rISCYNywnLJaMHzCELB8wIhAoKBcXBHMBUgUi3p8EGGsAGsFCEgRv/3+P0gRv/3z/8USAFoACCx8f8/H9yd+BIQAikb0L34CBDBsZ34CyAIRgAh//eK/V/qUQYERt34BIANRk/qMAcAIP/32f7g+wh2IkYrRjFGOEb/9//8BrC96PCBMBUgUgE4ASiYv//3Zb8AIHBHAPAhuQDw+bgAAHC1BEZP8P8wxOkAAAhGAPBd+Q9JE6IJaBH0gFENoQi/CkYC8QQBT/AEAgi/AiJysVH4BDyDQgPYDWjuGLBCAtMIMQE68+cZGilExOkAAXC9AAAVUgAAACIAAAQAAAAAMgAABAAAAAAiAAACAAAAADIAAAIAAACAIgAAAgAAAIAyAAACAC3p8EWhsJJGiEYHRgGuFE268QAPINBURrrxgA9ARjJGKL+AJCFGAPCR+aixACCgQg7QMVyH6gFnCCE5sXoAAC9Iv4XqRwIXRgE59ucBMO7nqusECqBE2+c4RiGwvejwhbcdwQRA8ABQSfgCMHBHSkQbaBhHAPD4uC3p8EWhsBxGkkaIRgZGAa+68QAPH9BVRrrxgA9ARjpGKL+AJSlGAPBV+aCxACCoQg3QOVxOQAghObGE6lYC8wcIv3IIATkWRvbnATDv56rrBQqoRNznMEYhsL3o8IUAALC1GUwAIHxEoEcQTUn4BQABIKBHWfgFAA1JD0pJ+AEADEkBRADy5zCx+/LxC0oJ+AIQT/R6cbD78fAJSUn4AQAAIKBHB0lJ+AEAsL0cAAAAVAAAAD9CDwBAQg8AXAAAAFgAAABQAAAAa/v//wAgcEcA8O64sLUURg1GAPB5+D2xEPgBGwE9oUIcvwEgsL325wAgsL2wtRFKAUZZ+AJAYBxP8AEAGdBKRFJoATIV0AhGAPBe+AAbQPL/EYhDBEQE9QB1rEIkvwAgsL0gRv/3BP0E9QB0ACj00AEgsL1gAAAAsLUPTVn4BUBgHE/wAQAW0AnrBQFJaAExEdAJ6wUBWfgFAEloCESEQiS/ACCwvSBG//fi/AT1AHQAKO7QASCwvWAAAAC8tQFGaEb/97v+3ekAEg1ISfgAEEhEATGx+oHxQmBQHEkJsPqA8EAJUeoABAjRBk0Z+AUAILn/91H/ASAJ+AUAIEa8vWAAAAAEAAAAAPF+QUkMQCmcv0DwAFBwRwDxbkGx9QIPOL9A8ABQcEct6fhF3/iIgA1GAUZZ+AgAATBP8AEANdAURgnrCAJSaAEyL9AIRv/32/8GRhlIACeCRgAgMLsts1n4CAAwGrfrUC8J0VBG2vgAAAAKLigD2DBG//d5/Li5MEYhRv/3svwAKAFGGL8BIbfrVS8J0AAoGL8BIAT1AHQG9QB2pfUAddjnCEa96PiFASC96PiFAL9gAAAACBRAEzqxsLUMRhEPFUYOKQPZASCwvQEgcEf/95f/AUYoRiJG//el+wAgsL1wtRZGDUYERv/3iv8AIY1CBtByXENcmkIB0QEx9+cNRigZcL2Atf/31/+w+oDwQAmAvQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABs3AIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbNwCAGzcAoC7AAAwAAAAAAAAIgAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  pc_init: 0x1
+  pc_uninit: 0x7f1
+  pc_program_page: 0x721
+  pc_erase_sector: 0x623
+  pc_erase_all: 0x61f
+  pc_verify: 0x7f5
+  pc_blank_check: 0x257
+  data_section_offset: 0xa08
+  flash_properties:
+    address_range:
+      start: 0x12000000
+      end: 0x12040000
+    page_size: 0x200
+    erased_byte_value: 0x0
+    program_page_timeout: 1000
+    erase_sector_timeout: 5000
+    sectors:
+    - size: 0x200
+      address: 0x0
+  stack_size: 4096
+- name: psc3xxg_cbus
+  description: PSC3xxG_CBUS
+  default: true
+  instructions: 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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  pc_init: 0x1
+  pc_uninit: 0x7e9
+  pc_program_page: 0x719
+  pc_erase_sector: 0x61b
+  pc_erase_all: 0x617
+  pc_verify: 0x7ed
+  pc_blank_check: 0x257
+  data_section_offset: 0x9c0
+  flash_properties:
+    address_range:
+      start: 0x02000000
+      end: 0x02080000
+    page_size: 0x200
+    erased_byte_value: 0x0
+    program_page_timeout: 1000
+    erase_sector_timeout: 15000
+    sectors:
+    - size: 0x200
+      address: 0x0
+  stack_size: 4096
+- name: psc3xxg_cbus_s
+  description: PSC3xxG_CBUS_s
+  default: true
+  instructions: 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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  pc_init: 0x1
+  pc_uninit: 0x7e9
+  pc_program_page: 0x719
+  pc_erase_sector: 0x61b
+  pc_erase_all: 0x617
+  pc_verify: 0x7ed
+  pc_blank_check: 0x257
+  data_section_offset: 0x9c0
+  flash_properties:
+    address_range:
+      start: 0x12000000
+      end: 0x12080000
     page_size: 0x200
     erased_byte_value: 0x0
     program_page_timeout: 1000

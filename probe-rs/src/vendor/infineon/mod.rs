@@ -35,7 +35,7 @@ impl Vendor for Infineon {
             DebugSequence::Arm(XMC4000::create())
         } else if chip.name.starts_with("XMC1") {
             DebugSequence::Arm(XMC1000::create())
-        } else if chip.name.starts_with("PSE84") {
+        } else if chip.name.starts_with("PSE8") {
             DebugSequence::Arm(psoc_edge::PsocEdge::create(chip))
         } else if chip.name.starts_with("TLE98") || chip.name.starts_with("TLE99") {
             // MOTIX™ TLE98xx/TLE99xx motor-control MCUs gate SWD behind their
