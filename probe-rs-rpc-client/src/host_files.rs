@@ -230,7 +230,7 @@ impl HandleTable {
 
     fn open(&mut self, path: &str, mode: OpenMode) -> Result<HostValue, HostError> {
         if path.len() > MAX_PATH as usize {
-            return Err(HostError::InvalidInput);
+            return Err(HostError::NameTooLong);
         }
         if self.handles.len() >= MAX_OPEN_FILES {
             return Err(HostError::TooManyFiles);
@@ -449,7 +449,7 @@ mod test {
                 &format!("in/{}", "a".repeat(MAX_PATH as usize)),
                 OpenMode::Read
             ),
-            Err(HostError::InvalidInput)
+            Err(HostError::NameTooLong)
         );
     }
 

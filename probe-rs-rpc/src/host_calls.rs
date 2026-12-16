@@ -84,6 +84,7 @@ pub enum HostError {
     AlreadyExists,
     IsADirectory,
     InvalidInput,
+    NameTooLong,
     Interrupted,
     Other,
 }
@@ -102,6 +103,7 @@ impl HostError {
             Self::IsADirectory => 21,
             Self::InvalidInput => 22,
             Self::TooManyFiles => 24,
+            Self::NameTooLong => 36,
         }
     }
 }

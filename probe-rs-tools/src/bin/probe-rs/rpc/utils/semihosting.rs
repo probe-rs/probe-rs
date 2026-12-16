@@ -15,19 +15,13 @@ use probe_rs::{
 };
 use probe_rs_rpc::{
     host_calls::{
-        FileKind, HostCall, HostReply, HostRequest, HostValue, MAX_CHUNK, MAX_OPEN_FILES, OpenMode,
+        FileKind, HostCall, HostError, HostReply, HostRequest, HostValue, MAX_CHUNK,
+        MAX_OPEN_FILES, OpenMode,
     },
     monitor::SemihostingEvent,
 };
 
 use crate::rpc::{HostReplies, functions::monitor::MonitorSender};
-
-const EBADF: i32 = 9;
-const EINVAL: i32 = 22;
-const EACCES: i32 = 13;
-const EINTR: i32 = 4;
-const EMFILE: i32 = 24;
-const ENAMETOOLONG: i32 = 36;
 
 #[derive(Clone, Copy)]
 enum TargetHandle {
@@ -124,7 +118,8 @@ pub struct SemihostingHandler<'a> {
     /// `None` if the client has no file mappings.
     replies: Option<HostReplies>,
     handles: HandleTable,
-    errno: i32,
+    /// What `SYS_ERRNO` reports.
+    last_error: Option<HostError>,
     /// The call of each core that waits for the client, with its id.
     pending: HashMap<usize, (u64, PendingCall)>,
 }
@@ -135,7 +130,7 @@ impl<'a> SemihostingHandler<'a> {
             sender,
             replies,
             handles: HandleTable::default(),
-            errno: 0,
+            last_error: None,
             pending: HashMap::new(),
         }
     }
@@ -182,11 +177,11 @@ impl<'a> SemihostingHandler<'a> {
                 tracing::warn!(
                     "The target wanted to remove or rename a file, which is not supported."
                 );
-                self.errno = EACCES;
+                self.last_error = Some(HostError::PermissionDenied);
                 None
             }
             SemihostingCommand::Errno(request) => {
-                request.write_errno(core, self.errno)?;
+                request.write_errno(core, self.last_error.map_or(0, HostError::errno))?;
                 None
             }
             other => unreachable!("`can_handle` does not accept {other}"),
@@ -207,7 +202,7 @@ impl<'a> SemihostingHandler<'a> {
             });
     }
 
-    /// Returns the client handle of a target handle. Logs why there is none, and sets the errno.
+    /// Returns the client handle of a target handle. Logs why there is none, and records the error.
     fn client_handle(&mut self, action: &str, handle: u32) -> Option<(u32, FileKind)> {
         match self.handles.get(handle) {
             Some(TargetHandle::Host { handle, kind }) => return Some((handle, kind)),
@@ -223,7 +218,7 @@ impl<'a> SemihostingHandler<'a> {
                 );
             }
         }
-        self.errno = EBADF;
+        self.last_error = Some(HostError::BadHandle);
         None
     }
 
@@ -234,16 +229,16 @@ impl<'a> SemihostingHandler<'a> {
     ) -> anyhow::Result<Option<PendingCall>> {
         if request.path_is_too_long() {
             tracing::warn!("Target wanted to open a file with a too long path. Continuing...");
-            self.errno = ENAMETOOLONG;
+            self.last_error = Some(HostError::NameTooLong);
             return Ok(None);
         }
         let Some(path) = request.path_utf8(core)? else {
-            self.errno = EINVAL;
+            self.last_error = Some(HostError::InvalidInput);
             return Ok(None);
         };
 
         if self.handles.is_full() {
-            self.errno = EMFILE;
+            self.last_error = Some(HostError::TooManyFiles);
             return Ok(None);
         }
 
@@ -256,7 +251,7 @@ impl<'a> SemihostingHandler<'a> {
                         "Target wanted to read from :tt, \
                         but probe-rs does not support this operation yet. Continuing..."
                     );
-                    self.errno = EINVAL;
+                    self.last_error = Some(HostError::InvalidInput);
                     return Ok(None);
                 }
             };
@@ -267,7 +262,7 @@ impl<'a> SemihostingHandler<'a> {
 
         if self.replies.is_none() {
             tracing::warn!("The target wanted to open {path:?}, but no file is mapped.");
-            self.errno = EACCES;
+            self.last_error = Some(HostError::NotMapped);
             return Ok(None);
         }
 
@@ -276,7 +271,7 @@ impl<'a> SemihostingHandler<'a> {
                 "Target wanted to open a file with invalid mode {}.",
                 request.mode()
             );
-            self.errno = EINVAL;
+            self.last_error = Some(HostError::InvalidInput);
             return Ok(None);
         };
 
@@ -308,7 +303,7 @@ impl<'a> SemihostingHandler<'a> {
                 tracing::warn!(
                     "Target wanted to close invalid file handle {target_handle}. Continuing..."
                 );
-                self.errno = EBADF;
+                self.last_error = Some(HostError::BadHandle);
                 None
             }
         })
@@ -336,7 +331,7 @@ impl<'a> SemihostingHandler<'a> {
                     "Target wanted to write to invalid file handle {}. Continuing...",
                     request.file_handle()
                 );
-                self.errno = EBADF;
+                self.last_error = Some(HostError::BadHandle);
                 return Ok(None);
             }
         };
@@ -428,7 +423,7 @@ impl<'a> SemihostingHandler<'a> {
         let value = match reply.result {
             Ok(value) => value,
             Err(error) => {
-                self.errno = error.errno();
+                self.last_error = Some(error);
                 if let PendingCall::Close { target, handle, .. } = call {
                     self.handles.remove_host(target, handle);
                 }
@@ -464,7 +459,7 @@ impl<'a> SemihostingHandler<'a> {
                 // A larger value does not fit the return value, which then looks like an error.
                 match i32::try_from(length) {
                     Ok(length) => request.write_length(core, length)?,
-                    Err(_) => self.errno = EINVAL,
+                    Err(_) => self.last_error = Some(HostError::InvalidInput),
                 }
                 false
             }
@@ -524,7 +519,7 @@ impl<'a> SemihostingHandler<'a> {
 
     /// The call of a core ends without a reply. The core runs after this.
     pub fn abort_pending(&mut self, core: &mut Core<'_>) -> anyhow::Result<()> {
-        self.errno = EINTR;
+        self.last_error = Some(HostError::Interrupted);
         match self.pending.remove(&core.id()) {
             Some((_, call)) => finish_with_progress(&call, core),
             None => Ok(()),
