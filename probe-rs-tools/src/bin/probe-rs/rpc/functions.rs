@@ -39,12 +39,12 @@ use crate::rpc::{
     },
 };
 use crate::util::probe_config::ConfiguredLister;
-use probe_rs_rpc::file::FileAccess;
 use probe_rs_rpc::host_calls::HostReply;
 use probe_rs_rpc::transport::{
     MAX_REQUEST_LEN,
     memory::{WireRx, WireTx},
 };
+use probe_rs_rpc::{file::FileAccess, memory::ReadLimit};
 
 use anyhow::anyhow;
 use futures_util::FutureExt;
@@ -360,6 +360,7 @@ pub struct RpcContext {
     lister: Arc<dyn ProbeLister + Send + Sync>,
     probe_broker: Arc<ProbeBroker>,
     host_files: HostFiles,
+    max_read_size: u64,
 }
 
 fn check_file_access(state: &ConnectionState, host_files: HostFiles, path: &str) -> RpcResult<()> {
@@ -375,6 +376,19 @@ fn check_file_access(state: &ConnectionState, host_files: HostFiles, path: &str)
 impl FileAccess for RpcContext {
     fn check(&self, path: &str) -> RpcResult<()> {
         check_file_access(&self.state, self.host_files, path)
+    }
+}
+
+impl ReadLimit for RpcContext {
+    fn check_read_size(&self, size: u64) -> RpcResult<()> {
+        if size <= self.max_read_size {
+            Ok(())
+        } else {
+            Err(RpcError::from(format!(
+                "The request needs {size} bytes, but the `max_read_size` of the server is {} bytes",
+                self.max_read_size
+            )))
+        }
     }
 }
 
@@ -436,7 +450,18 @@ impl RpcContext {
             lister: Arc::new(ConfiguredLister::new(ArcLister(lister), configs)),
             probe_broker,
             host_files,
+            max_read_size: u64::MAX,
         }
+    }
+
+    /// Limits the memory that one request can read to `max_read_size` bytes.
+    pub fn with_max_read_size(mut self, max_read_size: u64) -> Self {
+        self.max_read_size = max_read_size;
+        self
+    }
+
+    pub(crate) fn max_read_size(&self) -> u64 {
+        self.max_read_size
     }
 
     pub fn set_sender(&mut self, sender: PostcardSender<WireTxImpl>) {
@@ -745,6 +770,14 @@ impl RpcApp {
         probe_broker: Arc<ProbeBroker>,
         host_files: HostFiles,
     ) -> (RpcServer, TxChannel, RxChannel) {
+        let context = RpcContext::with_lister(lister, probe_broker, host_files);
+        Self::create_server_with_context(depth, context)
+    }
+
+    pub fn create_server_with_context(
+        depth: usize,
+        context: RpcContext,
+    ) -> (RpcServer, TxChannel, RxChannel) {
         let client_to_server = channel::<Result<Vec<u8>, WireRxErrorKind>>(depth);
         let server_to_client = channel::<Vec<u8>>(depth);
 
@@ -754,10 +787,7 @@ impl RpcApp {
         let spawner = TokioSpawner::default();
         let handler_panicked = spawner.handler_panicked.clone();
 
-        let mut dispatcher = RpcApp::new(
-            RpcContext::with_lister(lister, probe_broker, host_files),
-            spawner,
-        );
+        let mut dispatcher = RpcApp::new(context, spawner);
         let vkk = dispatcher.min_key_len();
         dispatcher
             .context

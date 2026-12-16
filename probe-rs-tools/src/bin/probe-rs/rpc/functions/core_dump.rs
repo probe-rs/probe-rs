@@ -31,7 +31,8 @@ const VARIABLE_RANGE_JOIN_DISTANCE: u64 = 0x400;
 /// variables point at in the RAM and non-volatile memory of the core.
 ///
 /// A range that the target cannot read, that is larger than [`MAX_DUMP_RANGE`], or that does not fit
-/// in [`MAX_DUMP_SIZE`] is left out and returned with the reason. A failed probe fails the dump.
+/// in [`MAX_DUMP_SIZE`] or the read limit of the server is left out and returned with the reason. A
+/// failed probe fails the dump.
 pub async fn core_dump_default(
     ctx: &mut RpcContext,
     _header: VarHeader,
@@ -73,10 +74,12 @@ pub async fn core_dump_default(
         .unwrap_or_default();
 
     let mut dump = lift(CoreDump::dump_core(&mut core, Vec::new()))?;
+    let limit = MAX_DUMP_SIZE.min(ctx.max_read_size());
     let mut reader = DumpReader {
         data: Vec::new(),
         skipped,
-        remaining: MAX_DUMP_SIZE,
+        limit,
+        remaining: limit,
     };
     for range in ranges {
         lift(reader.read(&mut core, range))?;
@@ -107,6 +110,8 @@ fn variable_ranges(debug_info: &DebugInfo, core: &mut Core<'_>) -> Vec<Range<u64
 struct DumpReader {
     data: Vec<(Range<u64>, Vec<u8>)>,
     skipped: Vec<WireSkippedRange>,
+    /// The most bytes that the dump may read.
+    limit: u64,
     /// The bytes that the dump may still read.
     remaining: u64,
 }
@@ -116,10 +121,9 @@ impl DumpReader {
     fn read(&mut self, core: &mut Core<'_>, range: Range<u64>) -> Result<(), probe_rs::Error> {
         let size = range.end - range.start;
         if size > self.remaining {
-            let limit_mib = MAX_DUMP_SIZE / (1024 * 1024);
             self.skipped.push(WireSkippedRange {
                 range,
-                reason: format!("the dump would be larger than {limit_mib} MiB"),
+                reason: format!("the dump would be larger than {} bytes", self.limit),
             });
             return Ok(());
         }

@@ -18,7 +18,7 @@ pub(crate) fn disassemble_target_memory(
     instruction_offset: i64,
     byte_offset: i64,
     memory_reference: u64,
-    instruction_count: i64,
+    instruction_count: usize,
 ) -> Result<Vec<DisassembledInstruction>, DebuggerError> {
     let instruction_set = core.instruction_set()?;
     let core_type = core.core_type();
@@ -58,9 +58,12 @@ pub(crate) fn disassemble_target_memory(
     //    forward that we're guaranteed to at least read the requested
     //    offset and count of instructions even if all instructions happen
     //    to be max length instructions.
-    let start_memory_offset = start_instruction_offset * max_instruction_size;
-    let end_instruction_offset = i64::max(0, instruction_offset + instruction_count).unsigned_abs();
-    let end_memory_offset = (end_instruction_offset + 1) * max_instruction_size;
+    let start_memory_offset = start_instruction_offset.saturating_mul(max_instruction_size);
+    let end_instruction_offset = instruction_offset
+        .saturating_add_unsigned(instruction_count as u64)
+        .max(0)
+        .unsigned_abs();
+    let end_memory_offset = (end_instruction_offset + 1).saturating_mul(max_instruction_size);
     let mut start_from_address = adjusted_memory_reference.saturating_sub(start_memory_offset);
     let mut read_until_address = adjusted_memory_reference.saturating_add(end_memory_offset);
 
@@ -302,7 +305,7 @@ pub(crate) fn disassemble_target_memory(
             "<`Disassemble` request: invalid memory reference.>",
         )));
     };
-    disassembled_instructions.truncate(instruction_count as usize);
+    disassembled_instructions.truncate(instruction_count);
 
     Ok(disassembled_instructions)
 }

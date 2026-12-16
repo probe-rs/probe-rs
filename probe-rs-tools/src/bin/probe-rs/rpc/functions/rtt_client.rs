@@ -28,15 +28,13 @@ pub async fn create_rtt_client(
     _header: VarHeader,
     request: CreateRttClientRequest,
 ) -> CreateRttClientResponse {
-    let session = ctx.session(request.sessid).await;
-
     let rtt_scan_regions = match request.scan_regions {
         ScanRegion::Ram => rtt::ScanRegion::Ram,
-        ScanRegion::Ranges(ranges) => {
-            rtt::ScanRegion::Ranges(ranges.into_iter().map(|(start, end)| start..end).collect())
-        }
+        ScanRegion::Ranges(ranges) => rtt::ScanRegion::Ranges(ranges.checked(ctx)?),
         ScanRegion::Exact(addr) => rtt::ScanRegion::Exact(addr),
     };
+
+    let session = ctx.session(request.sessid).await;
 
     let client = crate::util::rtt::client::RttClient::new(
         RttConfig {

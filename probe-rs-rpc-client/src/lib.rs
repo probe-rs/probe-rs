@@ -59,7 +59,9 @@ use probe_rs_rpc::format::FormatOptions;
 use probe_rs_rpc::info::{
     InfoEvent, TargetInfoRequest, TargetMetadataRequest, WireSessionTargetMetadata,
 };
-use probe_rs_rpc::memory::{ReadBytesRequest, ReadMemoryRequest, WriteMemoryRequest};
+use probe_rs_rpc::memory::{
+    ReadBytesRequest, ReadCount, ReadMemoryRequest, ReadRanges, WriteMemoryRequest,
+};
 use probe_rs_rpc::monitor::{
     MonitorExitReason, MonitorMode, MonitorOptions, MonitorRequest, RttEvent, SemihostingEvent,
     SerialEvent, SerialWriteRequest,
@@ -1444,7 +1446,7 @@ impl SessionInterface {
         memory_reference: u64,
         byte_offset: i64,
         instruction_offset: i64,
-        instruction_count: i64,
+        instruction_count: usize,
     ) -> Result<Vec<WireDisassembledInstruction>, ClientError> {
         self.client
             .send_resp::<DisassembleEndpoint, _>(&DisassembleRequest {
@@ -1453,7 +1455,7 @@ impl SessionInterface {
                 memory_reference,
                 byte_offset,
                 instruction_offset,
-                instruction_count,
+                instruction_count: ReadCount::new(instruction_count),
             })
             .await
     }
@@ -1503,7 +1505,7 @@ impl CoreInterface {
                 sessid: self.sessid,
                 core: self.core,
                 address,
-                count: count as u32,
+                count: ReadCount::new(count),
             })
             .await
     }
@@ -1516,7 +1518,7 @@ impl CoreInterface {
                 sessid: self.sessid,
                 core: self.core,
                 address,
-                count: count as u64,
+                count: ReadCount::new(count),
             })
             .await
     }
@@ -1530,7 +1532,7 @@ impl CoreInterface {
                 sessid: self.sessid,
                 core: self.core,
                 address,
-                count: count as u32,
+                count: ReadCount::new(count),
             })
             .await
     }
@@ -1544,7 +1546,7 @@ impl CoreInterface {
                 sessid: self.sessid,
                 core: self.core,
                 address,
-                count: count as u32,
+                count: ReadCount::new(count),
             })
             .await
     }
@@ -1558,7 +1560,7 @@ impl CoreInterface {
                 sessid: self.sessid,
                 core: self.core,
                 address,
-                count: count as u32,
+                count: ReadCount::new(count),
             })
             .await
     }
@@ -1789,7 +1791,7 @@ impl CoreInterface {
             .send_resp::<CoreDumpEndpoint, _>(&CoreDumpRequest {
                 sessid: self.sessid,
                 core: self.core,
-                ranges,
+                ranges: ReadRanges::new(ranges),
             })
             .await
     }

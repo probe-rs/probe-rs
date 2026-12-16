@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use crate::rpc::utils::run_loop::VectorCatchConfig;
 use probe_rs_rpc::monitor::MonitorMode;
-use probe_rs_rpc::rtt_client::ScanRegion;
 use probe_rs_rpc::test::{Test, TestDefinition};
+use probe_rs_rpc::{memory::ReadRanges, rtt_client::ScanRegion};
 use probe_rs_rpc_client::RpcClient;
 
 use crate::util::cli::format::FormatOptions;
@@ -518,7 +518,7 @@ fn detect_run_mode(cmd: &Cmd) -> anyhow::Result<RunMode> {
 fn parse_scan_region(mut src: &str) -> anyhow::Result<ScanRegion> {
     src = src.trim();
     if src.is_empty() {
-        return Ok(ScanRegion::Ranges(vec![]));
+        return Ok(ScanRegion::Ranges(ReadRanges::new(vec![])));
     }
 
     if src.eq_ignore_ascii_case("ram") {
@@ -532,7 +532,10 @@ fn parse_scan_region(mut src: &str) -> anyhow::Result<ScanRegion> {
 
     match *parts.as_slice() {
         [addr] => Ok(ScanRegion::Exact(addr)),
-        [start, end] => Ok(ScanRegion::Ranges(vec![(start, end)])),
+        [start, end] => {
+            let range = start..end;
+            Ok(ScanRegion::Ranges(ReadRanges::new(vec![range])))
+        }
         _ => anyhow::bail!("Invalid range: multiple '..'s"),
     }
 }
