@@ -1,0 +1,1 @@
+Fixed ARMv7-A/R cores halting on the same breakpoint again when resumed or stepped from it, without executing an instruction. `run()` now steps past a breakpoint at the PC first, and `step()` turns a breakpoint at the PC off while it steps.
