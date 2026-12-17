@@ -3,10 +3,10 @@ manufacturer:
   id: 0x12
   cc: 0xc
 chip_detection:
-- !Espressif
-  idcode: 0x12c25
-  magic_address: 0x4fc01000 # A random ROM code address
-  variants: {} # IDCODE is unique to ESP32-P4, although covers both v1.x and v3.x
+- !IdRegister
+  architecture: !Jtag
+    idcode: 0x12c25
+  target: esp32p4 # IDCODE is unique to ESP32-P4, although covers both v1.x and v3.x
 variants:
 - name: esp32p4
   cores:

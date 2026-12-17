@@ -19,9 +19,6 @@ pub enum ChipDetectionMethod {
     /// Microchip DSU DID chip detection information, for DIDs with the PNMID/PNDID layout.
     MicrochipDsuDid(MicrochipDsuDidDetection),
 
-    /// Espressif chip detection information.
-    Espressif(EspressifDetection),
-
     /// Infineon XMC4000 SCU chip detection information.
     InfineonXmcScu(InfineonXmcScuDetection),
 
@@ -51,15 +48,6 @@ impl ChipDetectionMethod {
     /// Returns the Microchip DSU DID detection information if available.
     pub fn as_microchip_dsu_did(&self) -> Option<&MicrochipDsuDidDetection> {
         if let Self::MicrochipDsuDid(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    /// Returns the Espressif detection information if available.
-    pub fn as_espressif(&self) -> Option<&EspressifDetection> {
-        if let Self::Espressif(v) = self {
             Some(v)
         } else {
             None
@@ -364,26 +352,6 @@ pub enum RegisterSpace {
     /// A register of the debug port, read whatever its version is. Its address is
     /// `bank << 4 | address`, e.g. `0x24` for TARGETID.
     Dp,
-}
-
-/// Espressif chip detection information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EspressifDetection {
-    /// Debug module IDCODE
-    #[serde(serialize_with = "hex_u_int")]
-    pub idcode: u32,
-
-    /// Address of the magic chip value
-    #[serde(serialize_with = "hex_u_int")]
-    pub magic_address: u32,
-
-    /// Magic chip value => Target name.
-    ///
-    /// Can be empty if the IDCODE is chip-unique and the family has a single variant.
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub variants: IndexMap<u32, String>,
 }
 
 /// Infineon XMC4000 SCU chip detection information.
