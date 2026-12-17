@@ -125,11 +125,14 @@ pub struct MicrochipDsuDidDetection {
 /// Chip detection by identification registers in memory, in an access port or in the debug port.
 ///
 /// The method is tried on the chips that its architecture describes. Each register of the
-/// fingerprint is read in the order listed and must hold its value, and then the selector is read
-/// and selects the target. A fingerprint register listed first can keep the next registers from
-/// being read, e.g. on chips where reading them would fault.
+/// fingerprint is read in the order listed and must hold its value, and then the target is selected
+/// by a selector register, or directly. A fingerprint register listed first can keep the next
+/// registers from being read, e.g. on chips where reading them would fault.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(try_from = "UncheckedIdRegisterDetection")]
+#[serde(
+    try_from = "UncheckedIdRegisterDetection",
+    into = "UncheckedIdRegisterDetection"
+)]
 pub struct IdRegisterDetection {
     /// The chips that the method is tried on, and how their registers are read.
     pub architecture: IdArchitecture,
@@ -137,31 +140,68 @@ pub struct IdRegisterDetection {
     /// The registers that must hold a value.
     pub fingerprint: Vec<IdFingerprint>,
 
-    /// The register that selects the target.
-    pub selector: IdSelector,
+    /// How the target is selected.
+    pub selection: IdSelection,
 }
 
-#[derive(Deserialize)]
+/// How an [`IdRegisterDetection`] selects the target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdSelection {
+    /// The register that selects the target.
+    Selector(IdSelector),
+
+    /// The target, when the architecture and the fingerprint already identify it.
+    Target(String),
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UncheckedIdRegisterDetection {
     architecture: IdArchitecture,
     #[serde(default)]
     fingerprint: Vec<IdFingerprint>,
-    selector: IdSelector,
+    #[serde(default)]
+    selector: Option<IdSelector>,
+    #[serde(default)]
+    target: Option<String>,
+}
+
+impl From<IdRegisterDetection> for UncheckedIdRegisterDetection {
+    fn from(detection: IdRegisterDetection) -> Self {
+        let (selector, target) = match detection.selection {
+            IdSelection::Selector(selector) => (Some(selector), None),
+            IdSelection::Target(target) => (None, Some(target)),
+        };
+        UncheckedIdRegisterDetection {
+            architecture: detection.architecture,
+            fingerprint: detection.fingerprint,
+            selector,
+            target,
+        }
+    }
 }
 
 impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
     type Error = String;
 
     fn try_from(unchecked: UncheckedIdRegisterDetection) -> Result<Self, Self::Error> {
+        let selection = match (unchecked.selector, unchecked.target) {
+            (Some(selector), None) => IdSelection::Selector(selector),
+            (None, Some(target)) => IdSelection::Target(target),
+            (Some(_), Some(_)) => {
+                return Err("expected either `selector` or `target`, found both".to_owned());
+            }
+            (None, None) => return Err("expected either `selector` or `target`".to_owned()),
+        };
         let detection = IdRegisterDetection {
             architecture: unchecked.architecture,
             fingerprint: unchecked.fingerprint,
-            selector: unchecked.selector,
+            selection,
         };
 
+        let architecture = &detection.architecture;
         for register in &detection.fingerprint {
-            check_location(register.space, register.address)?;
+            check_location(architecture, register.space, register.address)?;
             if register.value & !register.mask != 0 {
                 return Err(format!(
                     "the fingerprint register at {:#x} has a value {:#x} with bits outside of its mask {:#x}",
@@ -170,20 +210,21 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
             }
         }
 
-        let selector = &detection.selector;
-        check_location(selector.space, selector.address)?;
-        if selector.variants.is_empty() {
-            return Err(format!(
-                "the selector register at {:#x} has no variants",
-                selector.address
-            ));
-        }
-        for key in selector.variants.keys() {
-            if key & !selector.mask != 0 {
+        if let IdSelection::Selector(selector) = &detection.selection {
+            check_location(architecture, selector.space, selector.address)?;
+            if selector.variants.is_empty() {
                 return Err(format!(
-                    "the selector register at {:#x} has a variant {key:#x} with bits outside of its mask {:#x}",
-                    selector.address, selector.mask
+                    "the selector register at {:#x} has no variants",
+                    selector.address
                 ));
+            }
+            for key in selector.variants.keys() {
+                if key & !selector.mask != 0 {
+                    return Err(format!(
+                        "the selector register at {:#x} has a variant {key:#x} with bits outside of its mask {:#x}",
+                        selector.address, selector.mask
+                    ));
+                }
             }
         }
 
@@ -191,7 +232,16 @@ impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
     }
 }
 
-fn check_location(space: RegisterSpace, address: u64) -> Result<(), String> {
+fn check_location(
+    architecture: &IdArchitecture,
+    space: RegisterSpace,
+    address: u64,
+) -> Result<(), String> {
+    if space != RegisterSpace::Memory && !matches!(architecture, IdArchitecture::Arm(_)) {
+        return Err(format!(
+            "the {space:?} register at {address:#x} needs the `Arm` architecture"
+        ));
+    }
     if space == RegisterSpace::Dp && address > 0xff {
         return Err(format!(
             "the DP register address {address:#x} must be at most 0xff"
@@ -205,6 +255,9 @@ fn check_location(space: RegisterSpace, address: u64) -> Result<(), String> {
 pub enum IdArchitecture {
     /// ARM chips, identified by their ROM table.
     Arm(ArmIdArchitecture),
+
+    /// RISC-V and Xtensa chips, identified by the IDCODE of their JTAG TAP.
+    Jtag(JtagIdArchitecture),
 }
 
 /// The ARM chips that an [`IdRegisterDetection`] is tried on, and how their registers are read.
@@ -224,6 +277,15 @@ pub struct ArmIdArchitecture {
     /// table identified the chip.
     #[serde(default)]
     pub ap: Option<ApAddress>,
+}
+
+/// The JTAG chips that an [`IdRegisterDetection`] is tried on. Their registers are in memory.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JtagIdArchitecture {
+    /// The IDCODE that the TAP must report.
+    #[serde(serialize_with = "hex_u_int")]
+    pub idcode: u32,
 }
 
 /// A fingerprint register, which must hold a value.
@@ -291,7 +353,7 @@ fn all_bits() -> u32 {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RegisterSpace {
-    /// In memory, read through the access port of the method.
+    /// In memory. On ARM, read through the access port of the method.
     #[default]
     Memory,
 
@@ -481,7 +543,9 @@ mod tests {
         let method: ChipDetectionMethod =
             yaml_serde::from_str(&format!("!IdRegister\n{DID}")).unwrap();
         let method = method.as_id_register().unwrap();
-        let IdArchitecture::Arm(arm) = &method.architecture;
+        let IdArchitecture::Arm(arm) = &method.architecture else {
+            panic!("expected the Arm architecture: {method:?}");
+        };
         assert_eq!(arm.rom_table_part, Some(0xcd0));
 
         let [part, did] = &method.fingerprint[..] else {
@@ -494,9 +558,27 @@ mod tests {
         assert!(did.matches(0x61c4_5501));
         assert!(!did.matches(0x6185_0001));
 
-        let selector = &method.selector;
+        let IdSelection::Selector(selector) = &method.selection else {
+            panic!("expected a selector: {method:?}");
+        };
         assert_eq!(selector.variant(0x61c4_5501), Some("ChipB"));
         assert_eq!(selector.variant(0x6184_0002), None);
+    }
+
+    #[test]
+    fn id_register_jtag_target() {
+        let method =
+            id_register("{ architecture: !Jtag { idcode: 0x5c25 }, target: ChipA }").unwrap();
+        let IdArchitecture::Jtag(jtag) = &method.architecture else {
+            panic!("expected the Jtag architecture: {method:?}");
+        };
+        assert_eq!(jtag.idcode, 0x5c25);
+        assert!(method.fingerprint.is_empty());
+        assert_eq!(method.selection, IdSelection::Target("ChipA".to_owned()));
+
+        let yaml = yaml_serde::to_string(&method).unwrap();
+        let round_tripped = id_register(&yaml.replace('\'', "")).unwrap();
+        assert_eq!(round_tripped.selection, method.selection);
     }
 
     #[test]
@@ -505,17 +587,26 @@ mod tests {
         let yaml = yaml_serde::to_string(&method).unwrap();
         let round_tripped = id_register(&yaml.replace('\'', "")).unwrap();
         assert_eq!(round_tripped.fingerprint, method.fingerprint);
-        assert_eq!(round_tripped.selector, method.selector);
+        assert_eq!(round_tripped.selection, method.selection);
     }
 
     #[test]
     fn id_register_rejects_invalid_methods() {
         for (method, error) in [
-            ("{ architecture: !Arm {} }", "missing field `selector`"),
+            ("{ architecture: !Arm {} }", "either `selector` or `target`"),
             (
-                "{ selector: { address: 0x0, variants: { 0x1: A } } }",
-                "missing field `architecture`",
+                "{ architecture: !Arm {}, selector: { address: 0x0, variants: { 0x1: A } }, target: A }",
+                "found both",
             ),
+            (
+                "{ architecture: !Jtag { idcode: 0x5c25 }, selector: { space: ap, address: 0x0, variants: { 0x1: A } } }",
+                "needs the `Arm` architecture",
+            ),
+            (
+                "{ architecture: !Jtag { idcode: 0x5c25 }, fingerprint: [{ space: dp, address: 0x24, value: 0x1 }], target: A }",
+                "needs the `Arm` architecture",
+            ),
+            ("{ target: A }", "missing field `architecture`"),
             (
                 "{ architecture: !Arm {}, fingerprint: [{ address: 0x0 }], selector: { address: 0x0, variants: { 0x1: A } } }",
                 "missing field `value`",
@@ -562,6 +653,6 @@ mod tests {
         let bytes = postcard::to_stdvec(&method).unwrap();
         let round_tripped: IdRegisterDetection = postcard::from_bytes(&bytes).unwrap();
         assert_eq!(round_tripped.fingerprint, method.fingerprint);
-        assert_eq!(round_tripped.selector, method.selector);
+        assert_eq!(round_tripped.selection, method.selection);
     }
 }

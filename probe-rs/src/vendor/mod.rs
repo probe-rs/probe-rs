@@ -9,7 +9,7 @@ use parking_lot::{RecursiveRwLock, RecursiveRwLockReadGuard};
 use probe_rs_target::Chip;
 
 use crate::{
-    Error, Target,
+    Error, MemoryInterface, Target,
     architecture::{
         arm::{
             ArmChipInfo, ArmDebugInterface,
@@ -270,7 +270,7 @@ fn identify_arm_chip_from_rom_table(
     interface: &mut dyn ArmDebugInterface,
     chip_info: ArmChipInfo,
 ) -> Result<Target, Error> {
-    if let Some(target_name) = id_register::identify(registry, interface, &chip_info) {
+    if let Some(target_name) = id_register::identify_arm(registry, interface, &chip_info) {
         return Ok(registry.get_target_by_name(&target_name)?);
     }
 
@@ -310,14 +310,24 @@ fn try_detect_riscv_chip(registry: &Registry, probe: &mut Probe) -> Result<Optio
             match interface.read_idcode() {
                 Ok(Some(idcode)) => {
                     tracing::debug!("ID code read over JTAG: {idcode:#x}");
-                    let vendors = vendors();
-                    for vendor in vendors.iter() {
-                        // TODO: only consider families with matching JEP106.
-                        if let Some(target_name) =
-                            vendor.try_detect_riscv_chip(registry, &mut interface, idcode)?
-                        {
-                            found_target = Some(registry.get_target_by_name(target_name)?);
-                            break;
+                    let target_name = id_register::identify_jtag(registry, idcode, |address| {
+                        interface
+                            .halted_access(|interface| Ok(interface.read_word_32(address).ok()))
+                            .ok()
+                            .flatten()
+                    });
+                    if let Some(target_name) = target_name {
+                        found_target = Some(registry.get_target_by_name(target_name)?);
+                    } else {
+                        let vendors = vendors();
+                        for vendor in vendors.iter() {
+                            // TODO: only consider families with matching JEP106.
+                            if let Some(target_name) =
+                                vendor.try_detect_riscv_chip(registry, &mut interface, idcode)?
+                            {
+                                found_target = Some(registry.get_target_by_name(target_name)?);
+                                break;
+                            }
                         }
                     }
                 }
@@ -359,14 +369,21 @@ fn try_detect_xtensa_chip(registry: &Registry, probe: &mut Probe) -> Result<Opti
             match interface.read_idcode() {
                 Ok(Some(idcode)) => {
                     tracing::debug!("ID code read over JTAG: {idcode:#x}");
-                    let vendors = vendors();
-                    for vendor in vendors.iter() {
-                        // TODO: only consider families with matching JEP106.
-                        if let Some(target_name) =
-                            vendor.try_detect_xtensa_chip(registry, &mut interface, idcode)?
-                        {
-                            found_target = Some(registry.get_target_by_name(target_name)?);
-                            break;
+                    let target_name = id_register::identify_jtag(registry, idcode, |address| {
+                        interface.read_word_32(address).ok()
+                    });
+                    if let Some(target_name) = target_name {
+                        found_target = Some(registry.get_target_by_name(target_name)?);
+                    } else {
+                        let vendors = vendors();
+                        for vendor in vendors.iter() {
+                            // TODO: only consider families with matching JEP106.
+                            if let Some(target_name) =
+                                vendor.try_detect_xtensa_chip(registry, &mut interface, idcode)?
+                            {
+                                found_target = Some(registry.get_target_by_name(target_name)?);
+                                break;
+                            }
                         }
                     }
                 }
@@ -386,6 +403,10 @@ fn try_detect_xtensa_chip(registry: &Registry, probe: &mut Probe) -> Result<Opti
 }
 
 fn try_detect_from_probe(registry: &Registry, probe: &mut Probe) -> Result<Option<Target>, Error> {
+    if let Some(target_name) = id_register::identify_jtag_chain(registry, probe)? {
+        return Ok(Some(registry.get_target_by_name(target_name)?));
+    }
+
     for vendor in vendors().iter() {
         if let Some(target_name) = vendor.try_detect_chip_from_probe(registry, probe)? {
             return Ok(Some(registry.get_target_by_name(target_name)?));
