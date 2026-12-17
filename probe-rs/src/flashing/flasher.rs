@@ -247,7 +247,7 @@ impl Flasher {
         core.reset_and_halt(Duration::from_millis(500))
             .map_err(FlashError::ResetAndHalt)?;
 
-        // TODO: Possible special preparation of the target such as enabling faster clocks for the flash e.g.
+        core.prepare_for_flashing().map_err(FlashError::Core)?;
 
         Self::write_code(algo, &mut core)
     }

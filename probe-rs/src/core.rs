@@ -304,6 +304,16 @@ impl<'probe> Core<'probe> {
         self.inner.reset_and_halt(timeout)
     }
 
+    /// This method is used for optionally setting up faster clocks
+    /// after reset and halt, and before flashing the target.
+    pub(crate) fn prepare_for_flashing(&mut self) -> Result<(), crate::Error> {
+        match &self.target.debug_sequence {
+            DebugSequence::Arm(seq) => seq.prepare_for_flashing(self),
+            DebugSequence::Riscv(seq) => seq.prepare_for_flashing(self),
+            DebugSequence::Xtensa(seq) => seq.prepare_for_flashing(self),
+        }
+    }
+
     /// Steps one instruction and then enters halted state again.
     #[tracing::instrument(skip(self))]
     pub fn step(&mut self) -> Result<CoreInformation, Error> {
