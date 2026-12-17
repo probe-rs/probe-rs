@@ -128,6 +128,9 @@ impl<'probe> Armv8m<'probe> {
     fn read_status(&mut self, expect_halt: bool) -> Result<CoreStatus, Error> {
         let (dhcsr, dfsr) = read_debug_status(&mut *self.memory, expect_halt)?;
 
+        self.state
+            .restore_after_debug_reset(&mut *self.memory, dhcsr.c_debugen())?;
+
         if dhcsr.s_lockup() {
             tracing::debug!(
                 "The core is in locked up status as a result of an unrecoverable exception"
@@ -224,6 +227,7 @@ impl CoreInterface for Armv8m<'_> {
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
+        self.state.check_debug_reset(&mut *self.memory)?;
         self.state.clear_pending_step();
         self.state.pc_written = false;
 
@@ -279,6 +283,8 @@ impl CoreInterface for Armv8m<'_> {
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
         self.state.hw_breakpoints_enabled = false;
+        // The reset can clear DEMCR.
+        self.state.try_restore_vector_catches(&mut *self.memory);
         Ok(())
     }
 
@@ -322,6 +328,7 @@ impl CoreInterface for Armv8m<'_> {
         }
 
         self.reset_catch_clear()?;
+        self.state.restore_vector_catches(&mut *self.memory)?;
 
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
@@ -577,67 +584,13 @@ impl CoreInterface for Armv8m<'_> {
 
     #[tracing::instrument(skip(self))]
     fn enable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
-        let mut dhcsr = Dhcsr(self.memory.read_word_32(Dhcsr::get_mmio_address())?);
-        dhcsr.set_c_debugen(true);
-        dhcsr.enable_write();
-        self.memory
-            .write_word_32(Dhcsr::get_mmio_address(), dhcsr.into())?;
-
-        let mut demcr = Demcr(self.memory.read_word_32(Demcr::get_mmio_address())?);
-        let idpfr1 = IdPfr1(self.memory.read_word_32(IdPfr1::get_mmio_address())?);
-        match condition {
-            VectorCatchCondition::HardFault => demcr.set_vc_harderr(true),
-            VectorCatchCondition::CoreReset => demcr.set_vc_corereset(true),
-            VectorCatchCondition::SecureFault => {
-                if !idpfr1.security_present() {
-                    return Err(Error::Arm(ArmError::ExtensionRequired(&["Security"])));
-                }
-                demcr.set_vc_sferr(true);
-            }
-            VectorCatchCondition::All => {
-                demcr.set_vc_harderr(true);
-                demcr.set_vc_corereset(true);
-                if idpfr1.security_present() {
-                    demcr.set_vc_sferr(true);
-                }
-            }
-            VectorCatchCondition::Svc | VectorCatchCondition::Hlt => {
-                return Err(Error::NotImplemented("vector catch condition Svc/Hlt"));
-            }
-        };
-
-        self.memory
-            .write_word_32(Demcr::get_mmio_address(), demcr.into())?;
-        Ok(())
+        self.state
+            .enable_vector_catch(&mut *self.memory, condition, self.security)
     }
 
     fn disable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
-        let mut demcr = Demcr(self.memory.read_word_32(Demcr::get_mmio_address())?);
-        let idpfr1 = IdPfr1(self.memory.read_word_32(IdPfr1::get_mmio_address())?);
-        match condition {
-            VectorCatchCondition::HardFault => demcr.set_vc_harderr(false),
-            VectorCatchCondition::CoreReset => demcr.set_vc_corereset(false),
-            VectorCatchCondition::SecureFault => {
-                if !idpfr1.security_present() {
-                    return Err(Error::Arm(ArmError::ExtensionRequired(&["Security"])));
-                }
-                demcr.set_vc_sferr(false);
-            }
-            VectorCatchCondition::All => {
-                demcr.set_vc_harderr(false);
-                demcr.set_vc_corereset(false);
-                if idpfr1.security_present() {
-                    demcr.set_vc_sferr(false);
-                }
-            }
-            VectorCatchCondition::Svc | VectorCatchCondition::Hlt => {
-                return Err(Error::NotImplemented("vector catch condition Svc/Hlt"));
-            }
-        };
-
-        self.memory
-            .write_word_32(Demcr::get_mmio_address(), demcr.into())?;
-        Ok(())
+        self.state
+            .disable_vector_catch(&mut *self.memory, condition, self.security)
     }
 }
 

@@ -2,10 +2,7 @@
 
 use super::{
     CortexMState, Dfsr,
-    cortex_m::{
-        Mvfr0, clear_dfsr_if_set, clear_step_before_reset, enable_halting_debug, exit_halt,
-        read_debug_status, set_vector_catch,
-    },
+    cortex_m::{Mvfr0, clear_dfsr_if_set, clear_step_before_reset, exit_halt, read_debug_status},
     registers::cortex_m::{
         CORTEX_M_CORE_REGISTERS, CORTEX_M_WITH_FP_CORE_REGISTERS, FP, PC, RA, SP,
     },
@@ -722,6 +719,9 @@ impl<'probe> Armv7m<'probe> {
     fn read_status(&mut self, expect_halt: bool) -> Result<CoreStatus, Error> {
         let (dhcsr, dfsr) = read_debug_status(&mut *self.memory, expect_halt)?;
 
+        self.state
+            .restore_after_debug_reset(&mut *self.memory, dhcsr.c_debugen())?;
+
         if dhcsr.s_lockup() {
             tracing::debug!(
                 "The core is in locked up status as a result of an unrecoverable exception"
@@ -816,6 +816,7 @@ impl CoreInterface for Armv7m<'_> {
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         // TODO: Generic halt support
+        self.state.check_debug_reset(&mut *self.memory)?;
         self.state.clear_pending_step();
         self.state.pc_written = false;
 
@@ -869,6 +870,8 @@ impl CoreInterface for Armv7m<'_> {
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
         self.state.hw_breakpoints_enabled = false;
+        // The reset can clear DEMCR.
+        self.state.try_restore_vector_catches(&mut *self.memory);
         Ok(())
     }
 
@@ -912,6 +915,7 @@ impl CoreInterface for Armv7m<'_> {
         }
 
         self.reset_catch_clear()?;
+        self.state.restore_vector_catches(&mut *self.memory)?;
 
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
@@ -1199,12 +1203,13 @@ impl CoreInterface for Armv7m<'_> {
 
     #[tracing::instrument(skip(self))]
     fn enable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
-        enable_halting_debug(&mut *self.memory)?;
-        set_vector_catch(&mut *self.memory, condition, true)
+        self.state
+            .enable_vector_catch(&mut *self.memory, condition, false)
     }
 
     fn disable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
-        set_vector_catch(&mut *self.memory, condition, false)
+        self.state
+            .disable_vector_catch(&mut *self.memory, condition, false)
     }
 }
 

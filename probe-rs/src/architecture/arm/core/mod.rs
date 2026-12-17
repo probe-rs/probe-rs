@@ -156,6 +156,10 @@ pub struct CortexMState {
     /// Whether the PC was written since we last halted. Used to avoid stepping over a
     /// breakpoint the core is no longer sitting on.
     pc_written: bool,
+
+    /// The DEMCR bits of the vector catches that are on, to set them again after a reset that
+    /// clears them.
+    vector_catches: u32,
 }
 
 impl CortexMState {
@@ -168,7 +172,23 @@ impl CortexMState {
             semihosting_command: None,
             pending_step: false,
             pc_written: false,
+            vector_catches: 0,
         }
+    }
+
+    /// Returns whether halting debug was on when the state was last updated. A halt and a vector
+    /// catch both need it.
+    fn expects_halting_debug(&self) -> bool {
+        self.current_state.is_halted() || self.vector_catches != 0
+    }
+
+    /// Forgets what a reset of the debug logic clears, except the vector catches.
+    fn forget_debug_state(&mut self) {
+        self.hw_breakpoints_enabled = false;
+        self.current_state = CoreStatus::Unknown;
+        self.semihosting_command = None;
+        self.pending_step = false;
+        self.pc_written = false;
     }
 
     pub(crate) fn begin_step(&mut self) {

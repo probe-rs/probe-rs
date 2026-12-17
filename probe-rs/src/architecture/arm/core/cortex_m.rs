@@ -1,6 +1,6 @@
 //! Common functions and data types for Cortex-M core variants
 
-use super::Dfsr;
+use super::{CortexMState, Dfsr};
 use crate::memory::{Operation, OperationKind};
 use crate::{
     CoreInterface, Error, MemoryMappedRegister,
@@ -52,10 +52,12 @@ impl Dhcsr {
 memory_mapped_bitfield_register! {
     /// Debug Exception and Monitor Control Register, DEMCR
     ///
-    /// Only the vector catch bits common to ARMv6-M and ARMv7-M are modelled here.
+    /// Only the vector catch bits that probe-rs uses are modelled here.
     pub struct Demcr(pub u32);
     0xE000_EDFC, "DEMCR",
     impl From;
+    /// ARMv8-M with the security extension only.
+    pub vc_sferr, set_vc_sferr: 11;
     pub vc_harderr, set_vc_harderr: 10;
     pub vc_corereset, set_vc_corereset: 0;
 }
@@ -326,40 +328,129 @@ pub(crate) fn clear_step_before_reset(
     memory.flush()
 }
 
-/// Set DHCSR.C_DEBUGEN, keeping the debug key so the write is not ignored.
+/// Set DHCSR.C_DEBUGEN. While it is clear, the other control bits can read as anything, so they are
+/// not written back.
 pub(crate) fn enable_halting_debug(memory: &mut dyn ArmMemoryInterface) -> Result<(), ArmError> {
-    let mut dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address())?);
+    if Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address())?).c_debugen() {
+        return Ok(());
+    }
+    let mut dhcsr = Dhcsr(0);
     dhcsr.set_c_debugen(true);
     dhcsr.enable_write();
     memory.write_word_32(Dhcsr::get_mmio_address(), dhcsr.into())
 }
 
-/// Enable or disable a vector catch condition.
-///
-/// ARMv6-M and ARMv7-M only. ARMv8-M also has VC_SFERR and keeps its own copy.
-pub(crate) fn set_vector_catch(
-    memory: &mut dyn ArmMemoryInterface,
-    condition: VectorCatchCondition,
-    enable: bool,
-) -> Result<(), Error> {
-    let mut demcr = Demcr(memory.read_word_32(Demcr::get_mmio_address())?);
+/// The DEMCR bits of a vector catch condition. `security` is true if the core has the ARMv8-M
+/// security extension.
+fn vector_catch_bits(condition: VectorCatchCondition, security: bool) -> Result<u32, Error> {
+    let mut demcr = Demcr(0);
     match condition {
-        VectorCatchCondition::HardFault => demcr.set_vc_harderr(enable),
-        VectorCatchCondition::CoreReset => demcr.set_vc_corereset(enable),
+        VectorCatchCondition::HardFault => demcr.set_vc_harderr(true),
+        VectorCatchCondition::CoreReset => demcr.set_vc_corereset(true),
         VectorCatchCondition::All => {
-            demcr.set_vc_harderr(enable);
-            demcr.set_vc_corereset(enable);
+            demcr.set_vc_harderr(true);
+            demcr.set_vc_corereset(true);
+            demcr.set_vc_sferr(security);
         }
+        VectorCatchCondition::SecureFault if security => demcr.set_vc_sferr(true),
         VectorCatchCondition::SecureFault => {
-            return Err(Error::Arm(ArmError::ArchitectureRequired(&["ARMv8"])));
+            return Err(Error::Arm(ArmError::ExtensionRequired(&["Security"])));
         }
         VectorCatchCondition::Svc | VectorCatchCondition::Hlt => {
             return Err(Error::NotImplemented("vector catch condition Svc/Hlt"));
         }
-    };
+    }
+    Ok(demcr.into())
+}
 
-    memory.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
-    Ok(())
+impl CortexMState {
+    /// Enables a vector catch, and halting debug, which it needs.
+    pub(crate) fn enable_vector_catch(
+        &mut self,
+        memory: &mut dyn ArmMemoryInterface,
+        condition: VectorCatchCondition,
+        security: bool,
+    ) -> Result<(), Error> {
+        let bits = vector_catch_bits(condition, security)?;
+        self.check_debug_reset(memory)?;
+        enable_halting_debug(memory)?;
+        let demcr = memory.read_word_32(Demcr::get_mmio_address())?;
+        memory.write_word_32(Demcr::get_mmio_address(), demcr | bits)?;
+        self.vector_catches |= bits;
+        Ok(())
+    }
+
+    pub(crate) fn disable_vector_catch(
+        &mut self,
+        memory: &mut dyn ArmMemoryInterface,
+        condition: VectorCatchCondition,
+        security: bool,
+    ) -> Result<(), Error> {
+        let bits = vector_catch_bits(condition, security)?;
+        let demcr = memory.read_word_32(Demcr::get_mmio_address())?;
+        memory.write_word_32(Demcr::get_mmio_address(), demcr & !bits)?;
+        self.vector_catches &= !bits;
+        Ok(())
+    }
+
+    /// Turns halting debug and the vector catches on again, if C_DEBUGEN shows that the debug
+    /// logic was reset.
+    ///
+    /// A system reset keeps them, but firmware can reset a core together with its debug logic, for
+    /// example core 1 of the RP2040.
+    pub(crate) fn restore_after_debug_reset(
+        &mut self,
+        memory: &mut dyn ArmMemoryInterface,
+        c_debugen: bool,
+    ) -> Result<(), Error> {
+        if c_debugen || !self.expects_halting_debug() {
+            return Ok(());
+        }
+
+        tracing::debug!("The debug logic of the core was reset, restoring the vector catches");
+        self.restore_vector_catches(memory)?;
+        // C_DEBUGEN comes last: while it is clear, the next status read tries again.
+        enable_halting_debug(memory)?;
+        self.forget_debug_state();
+        Ok(())
+    }
+
+    /// Sets the vector catches again if a reset cleared them. Firmware that runs can change other
+    /// DEMCR bits at any time, so nothing is written if the catches are still on.
+    pub(crate) fn restore_vector_catches(
+        &self,
+        memory: &mut dyn ArmMemoryInterface,
+    ) -> Result<(), Error> {
+        if self.vector_catches == 0 {
+            return Ok(());
+        }
+        let demcr = memory.read_word_32(Demcr::get_mmio_address())?;
+        if demcr & self.vector_catches != self.vector_catches {
+            memory.write_word_32(Demcr::get_mmio_address(), demcr | self.vector_catches)?;
+        }
+        Ok(())
+    }
+
+    /// Like [`Self::restore_vector_catches`], for a core that runs after a reset. Some cores can not
+    /// be accessed until other firmware starts them, so an error does not fail the reset.
+    pub(crate) fn try_restore_vector_catches(&self, memory: &mut dyn ArmMemoryInterface) {
+        if let Err(error) = self.restore_vector_catches(memory) {
+            tracing::warn!("Failed to restore the vector catches after the reset: {error:?}");
+        }
+    }
+
+    /// Restores the vector catches before a write that sets C_DEBUGEN, which would hide a reset of
+    /// the debug logic.
+    pub(crate) fn check_debug_reset(
+        &mut self,
+        memory: &mut dyn ArmMemoryInterface,
+    ) -> Result<(), Error> {
+        if self.vector_catches == 0 {
+            return Ok(());
+        }
+        let dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address())?);
+        self.restore_after_debug_reset(memory, dhcsr.c_debugen())
+    }
 }
 
 /// Check if the current breakpoint is a semihosting call.
@@ -447,10 +538,11 @@ fn wait_for_core_register_transfer(
 
 #[cfg(test)]
 mod tests {
-    use super::{clear_step_before_reset, exit_halt, is_bkpt_instruction};
+    use super::{clear_step_before_reset, exit_halt, is_bkpt_instruction, vector_catch_bits};
     use crate::CoreType;
+    use crate::VectorCatchCondition;
     use crate::architecture::arm::ArmError;
-    use crate::architecture::arm::core::mock::MockProbe;
+    use crate::architecture::arm::core::{CortexMState, mock::MockProbe};
     use crate::architecture::arm::memory::ArmMemoryInterface;
     use crate::architecture::arm::sequences::DefaultArmSequence;
 
@@ -485,6 +577,28 @@ mod tests {
             }
         }
         call(&mut probe).unwrap();
+    }
+
+    #[test]
+    fn a_restore_writes_only_lost_catches() {
+        const TRCENA: u32 = 1 << 24;
+        let mut state = CortexMState::new();
+        state.vector_catches = vector_catch_bits(VectorCatchCondition::All, true).unwrap();
+        assert_eq!(state.vector_catches, 1 << 11 | 1 << 10 | 1 << 0);
+
+        let cases = [
+            vec![Op::Read(DEMCR, TRCENA | state.vector_catches)],
+            vec![
+                Op::Read(DEMCR, TRCENA),
+                Op::Write(DEMCR, TRCENA | state.vector_catches),
+            ],
+        ];
+        for ops in cases {
+            recorded(&ops, |memory| {
+                state.restore_vector_catches(memory).unwrap();
+                Ok(())
+            });
+        }
     }
 
     #[test]
