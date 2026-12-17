@@ -9,17 +9,21 @@ use probe_rs_target::{Chip, CoreType};
 
 use crate::{
     architecture::arm::{
-        ApV2Address, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        ApV2Address, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         armv8m::Dhcsr,
-        core::cortex_m,
-        dp::{Abort, DpAddress, DpRegister},
+        dp::{Ctrl, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
-        sequences::{
-            ArmDebugSequence, DefaultArmSequence, cortex_m_reset_system, cortex_m_wait_for_reset,
-        },
+        sequences::{ArmDebugSequence, DefaultArmSequence},
+        traits::DebugPortWire,
     },
     config::MemoryApExt,
     core::memory_mapped_registers::MemoryMappedRegister,
+    probe::WireProtocol,
+};
+
+use super::common::{
+    self, AP_CSW, AP_DRW, AP_TAR, cortex_m_reset_system_with_recovery,
+    cortex_m_wait_for_reset_with_recovery,
 };
 
 bitfield! {
@@ -28,35 +32,21 @@ bitfield! {
     struct MxCm55Ctl(pub u32);
     impl Debug;
 
-    /// Clock-gates the CM55, preventing it from starting until the CM33
-    /// has set up the system and initialized the CM55's vector table.
+    /// Holds CM55 until CM33 has initialized its system and vector table.
     pub cm55_wait, set_cm55_wait: 4;
 }
 impl MxCm55Ctl {
-    /// Secure alias address (`APPSS->APPCPUSS->MXCM55->CM55_CTL`)
-    /// The CM33 AP accesses this register with a secure transaction by default,
-    /// so the non-secure alias (`0x44160000`) could return a stale/incorrect value.
-    const ADDRESS: u64 = 0x54160000;
+    /// Address of the CM55 control register, the PPC picks the alias.
+    const ADDRESS: u32 = 0x4416_0000;
 }
 
-bitfield! {
-    /// CM55 local command register (APPSS->APPCPUSS->MXCM55->CM55_CMD).
-    ///
-    /// Writing the reset value triggers a local CM55 reset without affecting CM33
-    /// or the rest of the system. The 0xA5FA key must be included in the write.
-    #[derive(Clone, Copy)]
-    struct MxCm55Cmd(pub u32);
-    impl Debug;
-}
-impl MxCm55Cmd {
-    /// Secure alias address for the CM55_CMD register.
-    const ADDRESS: u64 = 0x54160004;
-    /// Write this value to trigger a local CM55 reset (key=0xA5FA, RESET=1).
-    const RESET: u32 = 0x05FA_0001;
-}
+/// Address of the CM55 local command register, the PPC picks the alias.
+const CM55_CMD_ADDRESS: u32 = 0x4416_0004;
+/// `CM55_CMD` reset command with the required key.
+const CM55_CMD_RESET: u32 = 0x05FA_0001;
 
 bitfield! {
-    /// Application CPU subsystem access port control register.
+    /// Application CPU subsystem AP control register.
     #[derive(Clone, Copy)]
     struct AppCpussApCtl(pub u32);
     impl Debug;
@@ -64,65 +54,59 @@ bitfield! {
     /// Enables the CM55 debug access port.
     pub cm55_enable, set_cm55_enable: 0;
 
-    /// Enables invasive debug access to the CM55 (halting, stepping, breakpoints).
+    /// Enables invasive CM55 debug access.
     pub cm55_dbg_enable, set_cm55_dbg_enable: 4;
 
-    /// Enables non-invasive debug access to the CM55 (tracing and memory access).
+    /// Enables non-invasive CM55 debug access.
     pub cm55_nid_enable, set_cm55_nid_enable: 5;
 }
 impl AppCpussApCtl {
-    const ADDRESS: u64 = 0x441C1000;
+    /// Address of the application CPU subsystem AP control register, the PPC picks the alias.
+    const ADDRESS: u32 = 0x441C_1000;
 }
 
 bitfield! {
-    /// CM55 power domain sense register (PWRMODE->PD6->PD_SENSE).
-    ///
-    /// Controls whether the CM55 power domain is turned on. After a reset the CM55
-    /// domain is off; the debugger must enable it before accessing any CM55 registers.
+    /// CM55 power-domain sense register.
     #[derive(Clone, Copy)]
     struct PwrmodePd6PdSense(pub u32);
     impl Debug;
 
-    /// Powers on the CM55 core power domain.
+    /// Powers on the CM55 domain.
     pub pd_on_cm55, set_pd_on_cm55: 4;
 }
 impl PwrmodePd6PdSense {
-    const ADDRESS: u64 = 0x42410060;
+    /// Address of the CM55 power-domain sense register, the PPC picks the alias.
+    const ADDRESS: u32 = 0x4241_0060;
 }
 
-/// Safe RAM address for the CM55 pre-initialization endless-loop instruction.
-///
-/// Located in the CM55's low internal memory (ITCM/DTCM window), which is one of
-/// the few regions the CM55 AP is allowed to access immediately after reset.
-const CM55_ENDLESS_LOOP_ADDR: u64 = 0x0003_FF00;
+const SECURE_ALIAS_MSK: u32 = 0x1000_0000;
+const PPC0_BASE: u64 = 0x5202_0000;
+const PPC0_MAX_REGIONS: u32 = 0x13F;
+const PPC1_BASE: u64 = 0x5402_0000;
+const PPC1_MAX_REGIONS: u32 = 0xA4;
+const PPC_PC_MASK_OFF: u64 = 0x1000;
+const PPC_NS_ATT_OFF: u64 = 0x2000;
+const PPC_R_ADDR_OFF: u64 = 0x5000;
+const PPC_R_ATT_OFF: u64 = 0x6000;
+/// Protection context of the CM33 AP, as checked against `PC_MASK`.
+const M33_AP_PC: u32 = 2;
 
-/// `b .` (branch-to-self, `0xE7FE`) packed into a 32-bit word.
-const CM55_ENDLESS_LOOP_INSTR: u32 = 0xE7FE_E7FE;
+/// A PPC's `R_ADDR` and `R_ATT` tables, `None` if they couldn't be read.
+type PpcRegions = Option<(Vec<u32>, Vec<u32>)>;
 
-/// Safe initial stack pointer value used when pre-initializing the CM55.
-const CM55_SAFE_SP: u32 = 0x0000_0100;
+/// SYS AP CSW for secure 32-bit word accesses.
+const SYS_AP_CSW_WORD: u32 = 0xAB00_0012;
 
-/// DCRSR register selectors (ARMv8-M Architecture Reference Manual, `DCRSR.REGSEL`),
-/// passed to `cortex_m::{read,write}_core_reg` as [`crate::RegisterId`]s.
-const REGSEL_SP: u16 = 13;
-const REGSEL_LR: u16 = 14;
-const REGSEL_PC: u16 = 15;
-const REGSEL_MSP: u16 = 17;
+pub(super) const CM55_AP_BASE: u64 = 0xF000_6000;
 
-/// ADIv6 base address of the system (SYS) access port (`__apid=0`).
-///
-/// The bus-access portal used to acquire the device before the CM33/CM55 APs are open,
-/// so it is addressed directly
-const SYS_AP_BASE: u64 = 0xF000_0000;
+/// CM33 AP CSW for secure 32-bit word accesses (`HNONSEC = 0`).
+/// Used for raw transfers because the running AP can report `IDR == 0`.
+const CM33_AP_CSW_WORD: u32 = 0xBB00_0012;
+const CM33_AP_IDR: u32 = 0x3477_0008;
 
-// ADIv6 memory-AP register offsets (same layout for all APv2 memory APs).
-const AP_CSW: u64 = 0xD00;
-const AP_TAR: u64 = 0xD04;
-const AP_DRW: u64 = 0xD0C;
-
-/// SYS AP CSW for 32-bit secure word accesses with single auto-increment
-/// (DbgSwEnable | MasterType | Cacheable | Privileged | Data | Size=Word).
-const SYS_AP_CSW_WORD: u32 = 0xAB00_0002;
+/// CM55 AP CSW for secure 32-bit word accesses (`HNONSEC = 0`).
+/// Used for raw transfers because the running AP can report `IDR == 0`.
+const CM55_AP_CSW_WORD: u32 = 0xFB00_0012;
 
 /// Test Mode Control Register (`SRSS->TST_MODE`).
 const TST_MODE_ADDRESS: u32 = 0x5240_0400;
@@ -130,37 +114,49 @@ const TST_MODE_ADDRESS: u32 = 0x5240_0400;
 /// `TST_MODE.TEST_MODE` (bit 31): request the boot ROM to stay in its Listen Window.
 const TEST_MODE_MSK: u32 = 0x8000_0000;
 
-/// Extended boot status word, mirrored at the base of secure SRAM (`SRAM_S_BASE`).
-const EXT_BOOT_STATUS_ADDRESS: u32 = 0x3400_0000;
-
-/// Value of [`EXT_BOOT_STATUS_ADDRESS`] once the boot ROM has reached its idle
-/// Listen Window (i.e. the device is acquired in Test Mode).
-const EXT_BOOT_STATUS_IDLE: u32 = 0xAA00_B5F8;
-
 /// Maximum time to wait for the boot ROM to reach its idle Listen Window.
 const TIMEOUT_BOOT_COMPLETE_MS: u64 = 5000;
 
-/// Settle time after a reset before further debug access (DFP `__Reset_Finish_Delay`).
-const RESET_FINISH_DELAY_MS: u64 = 50;
+/// How long to hold XRES (nRESET) low during a reset-acquire.
+const XRES_HOLD_MS: u64 = 10;
+
+/// Extra time for the boot ROM to re-enable SWJ after XRES release.
+const RESET_HANDSHAKE_MS: u64 = 100;
+
+/// Time secure boot needs after a system reset before the CM33 is used again.
+const SECURE_BOOT_SETTLE_MS: u64 = 500;
+/// Time the CM55 domain needs to leave reset after it is powered on or enabled.
+const POST_CM55_ENABLE_SETTLE_MS: u64 = 10;
 
 /// PSOC Edge debug sequences.
 #[derive(Debug)]
 pub struct PsocEdge {
-    // The access port for the system CPU (CM33).
+    /// The access port for the system CPU (CM33).
     cm33_ap: FullyQualifiedApAddress,
 
-    // The access port for the application CPU (CM55).
+    /// The access port for the application CPU (CM55).
     cm55_ap: FullyQualifiedApAddress,
 
-    // Whether the CM55 debug interface was successfully enabled. Used to decide
-    // whether to re-enable it after a system reset.
+    /// Set once the CM55 is enabled, so a re-attach only checks it is still debuggable.
     cm55_enabled: AtomicBool,
 
-    // Saved DEMCR values for exact reset-catch restore semantics per core.
+    /// Set in `debug_port_setup`.
+    is_jtag: AtomicBool,
+
+    /// `DEMCR` before `reset_catch_set`, restored by `reset_catch_clear`.
     cm33_demcr_saved: AtomicU32,
+    /// `DEMCR` before `reset_catch_set`, restored by `reset_catch_clear`.
     cm55_demcr_saved: AtomicU32,
+    /// Whether `cm33_demcr_saved` holds a value to restore.
     cm33_demcr_valid: AtomicBool,
+    /// Whether `cm55_demcr_saved` holds a value to restore.
     cm55_demcr_valid: AtomicBool,
+
+    /// Set by an XRES reset-acquire, so it isn't repeated, cleared once the CM33 AP reads healthy.
+    xres_recovery_used: AtomicBool,
+
+    /// Set when a reset-acquire left the boot ROM in Test Mode, cleared on the next CM33 attach.
+    test_mode_latched: AtomicBool,
 }
 
 impl PsocEdge {
@@ -178,10 +174,13 @@ impl PsocEdge {
             cm33_ap,
             cm55_ap,
             cm55_enabled: AtomicBool::new(false),
+            is_jtag: AtomicBool::new(false),
             cm33_demcr_saved: AtomicU32::new(0),
             cm55_demcr_saved: AtomicU32::new(0),
             cm33_demcr_valid: AtomicBool::new(false),
             cm55_demcr_valid: AtomicBool::new(false),
+            xres_recovery_used: AtomicBool::new(false),
+            test_mode_latched: AtomicBool::new(false),
         })
     }
 }
@@ -191,53 +190,108 @@ impl ArmDebugSequence for PsocEdge {
         &self,
         interface: &mut dyn ArmDebugInterface,
         core_ap: &FullyQualifiedApAddress,
-        core_type: CoreType,
-        target: &mut crate::Target,
+        _core_type: CoreType,
+        _target: &mut crate::Target,
     ) -> Result<(), ArmError> {
-        if core_ap == &self.cm55_ap {
-            let dp = self.cm33_ap.dp();
+        if core_ap == &self.cm33_ap {
+            tracing::debug!("PSOC Edge: attaching to CM33 core");
+            self.ensure_jtag_cm33_ap_ready(interface, core_ap.dp())?;
+            if self.test_mode_latched.swap(false, Ordering::Relaxed) {
+                Self::clear_test_mode(interface, core_ap.dp());
+            }
+            tracing::debug!("PSOC Edge: done CM33 attach");
+        }
 
-            // If the CM55 has already been enabled, do NOT re-run the full power-up /
-            // CPU_WAIT-release sequence on every attach. `session.core(1)` calls this
-            // on each access (connect, `info threads`, register reads), and re-driving
-            // that sequence re-writes DHCSR and can resume a core the debugger had
-            // already halted, which then makes register reads fail. Instead just
-            // confirm the debug interface is still live and (re-)halt the core.
+        if core_ap == &self.cm55_ap {
+            tracing::debug!("PSOC Edge: attaching to CM55 core");
+
+            let dp = core_ap.dp();
+
+            // Runs on every `session.core(1)`, so once enabled only check debug is still live.
             if self.cm55_enabled.load(Ordering::Relaxed) {
-                match self.ensure_cm55_halted(interface) {
-                    Ok(()) => {
-                        return DefaultArmSequence(())
-                            .on_attach(interface, core_ap, core_type, target);
-                    }
+                match self.check_cm55_debug_enabled(interface) {
+                    Ok(()) => return Ok(()),
                     Err(e) => {
-                        // Interface no longer responding — fall back to a full re-enable.
-                        tracing::debug!("CM55 re-attach halt check failed: {:?}", e);
-                        Self::recover_dp(interface, dp);
+                        // Interface no longer responding - fall back to a full re-enable.
+                        tracing::debug!("CM55 re-attach debug check failed: {:?}", e);
+                        common::recover_dp(interface, dp);
                         self.cm55_enabled.store(false, Ordering::Relaxed);
                     }
                 }
             }
 
-            // Enable the CM55 via the CM33 AP. If this fails with a hardware error
-            // (e.g. AHB stall accessing an unclocked register), clear DP sticky error
-            // flags so subsequent CM33 operations are not affected.
-            match self.try_enable_cm55(interface) {
-                Ok(()) => {}
-                Err(ArmError::CoreDisabled) => {
-                    return Err(ArmError::CoreDisabled);
-                }
-                Err(e) => {
-                    // Non-CoreDisabled failure while enabling the CM55 (e.g. firmware has
-                    // locked the secure APPSS space): recover the DP and report the core as
-                    // disabled so the caller/GDB stub can treat it as not-yet-debuggable.
-                    tracing::debug!("CM55 enable failed during attach: {:?}", e);
-                    Self::recover_dp(interface, dp);
-                    return Err(ArmError::CoreDisabled);
-                }
+            // Must run after the CM33 AP recovery in `debug_device_unlock`, or the power-up is lost.
+            if let Err(e) = self.try_enable_cm55(interface) {
+                // E.g. firmware locked the secure APPSS space, recovering the shared DP can disrupt the CM33.
+                tracing::debug!("CM55 enable failed during attach: {:?}", e);
+                return Err(ArmError::CoreDisabled);
             }
+            tracing::debug!("PSOC Edge: done CM55 attach");
         }
 
-        DefaultArmSequence(()).on_attach(interface, core_ap, core_type, target)
+        Ok(())
+    }
+
+    fn debug_port_setup(
+        &self,
+        interface: &mut dyn DebugPortWire,
+        dp: DpAddress,
+    ) -> Result<(), ArmError> {
+        let is_jtag = interface.active_protocol() == Some(WireProtocol::Jtag);
+        self.is_jtag.store(is_jtag, Ordering::Relaxed);
+        if !is_jtag {
+            // Retry after XRES because the first boot-ROM debug window may have closed.
+            tracing::debug!("PSOC Edge: SWD dormant connect phase 1 (400ms)");
+            if common::try_swd_dormant_connect(interface, std::time::Duration::from_millis(400))? {
+                return DefaultArmSequence(()).debug_port_connect(interface, dp);
+            }
+
+            match interface.target_reset() {
+                Ok(()) => tracing::warn!("PSOC Edge: XRES pulsed for SWD reconnect"),
+                Err(e) => tracing::debug!("PSOC Edge: XRES unavailable for SWD reconnect: {e}"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+
+            tracing::debug!("PSOC Edge: SWD dormant connect phase 2 (1200ms)");
+            if common::try_swd_dormant_connect(interface, std::time::Duration::from_millis(1200))? {
+                return DefaultArmSequence(()).debug_port_connect(interface, dp);
+            }
+
+            tracing::warn!("PSOC Edge: SWD dormant reconnect failed after XRES");
+            return DefaultArmSequence(()).debug_port_setup(interface, dp);
+        }
+
+        common::jtag_dormant_wake_or_default(interface, dp, None)
+    }
+
+    /// Firmware can gate the DP, the fallback reset-acquires it in the boot ROM's Listen Window.
+    fn debug_port_start(
+        &self,
+        interface: &mut dyn DapAccess,
+        dp: DpAddress,
+    ) -> Result<(), ArmError> {
+        // Only the DP, an unresponsive CM33 AP is handled in `debug_device_unlock`.
+        let start_result = common::dp_start_with_powerup(interface, dp, false);
+        match start_result {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                tracing::debug!(
+                    "PSOC Edge: debug port power-up failed ({:?}), attempting XRES reset-acquire",
+                    e
+                );
+                self.reset_acquire_debug_port(interface, dp, e)
+            }
+        }
+    }
+
+    fn debug_port_stop(
+        &self,
+        interface: &mut dyn DebugPortWire,
+        dp: DpAddress,
+    ) -> Result<(), ArmError> {
+        let result = DefaultArmSequence(()).debug_port_stop(interface, dp);
+        common::enter_dormant(interface);
+        result
     }
 
     fn debug_device_unlock(
@@ -246,17 +300,28 @@ impl ArmDebugSequence for PsocEdge {
         default_ap: &FullyQualifiedApAddress,
         _permissions: &crate::Permissions,
     ) -> Result<(), ArmError> {
-        // Best-effort Test Mode acquisition: request that the boot ROM remain in its
-        // Listen Window and wait until it reports idle. This lets the debugger attach
-        // before user firmware runs. Failures here are non-fatal — a device already
-        // running firmware simply will not reach the idle state — so any hardware
-        // error is logged, the DP sticky flags are cleared, and attach proceeds.
         let dp = default_ap.dp();
-        let sys_ap = Self::sys_ap(dp);
-        if let Err(e) = self.acquire_test_mode(interface, &sys_ap) {
-            tracing::debug!("PSoC Edge: Test Mode acquisition skipped: {:?}", e);
-            Self::recover_dp(interface, dp);
+
+        self.ensure_jtag_cm33_ap_ready(interface, dp)?;
+
+        let sys_ap = common::sys_ap(dp);
+        if let Err(e) = interface.write_raw_ap_register(&sys_ap, AP_CSW, SYS_AP_CSW_WORD) {
+            tracing::debug!("PSOC Edge: SYS AP init failed: {:?}", e);
+            common::recover_dp(interface, dp);
         }
+
+        let cm33 = common::cm33(dp);
+        if let Err(e) = interface.write_raw_ap_register(&cm33, AP_CSW, CM33_AP_CSW_WORD) {
+            tracing::debug!("PSOC Edge: CM33 AP init failed: {:?}", e);
+            common::recover_dp(interface, dp);
+        }
+
+        let cm55 = FullyQualifiedApAddress::v2_with_dp(dp, ApV2Address(Some(CM55_AP_BASE)));
+        if let Err(e) = interface.write_raw_ap_register(&cm55, AP_CSW, CM55_AP_CSW_WORD) {
+            tracing::debug!("PSOC Edge: CM55 AP init failed: {:?}", e);
+            common::recover_dp(interface, dp);
+        }
+
         Ok(())
     }
 
@@ -271,38 +336,45 @@ impl ArmDebugSequence for PsocEdge {
         if ap == self.cm55_ap {
             // Local CM55 reset: write CM55_CMD reset value via the CM33 AP so that only
             // the CM55 is reset, leaving CM33 and the rest of the system untouched.
-            // The CMD register lives in the APPSS secure address space; CM55 AHB can
+            // The CMD register lives in the APPSS secure address space, CM55 AHB can
             // also reach it but the CM33 AP is the safer path since CM55 may be halted.
-            tracing::debug!("PSoC Edge: local CM55 reset via CM33 AP");
+            tracing::debug!("PSOC Edge: local CM55 reset via CM33 AP");
 
             let local_reset_result = (|| -> Result<(), ArmError> {
                 {
                     let arm = interface
                         .get_arm_debug_interface()
                         .map_err(ArmError::Probe)?;
+                    let cmd_addr = Self::ppc_resolve_addr(arm, &self.cm33_ap, CM55_CMD_ADDRESS)
+                        .map(u64::from)
+                        .ok_or(ArmError::CoreDisabled)?;
                     let mut cm33_ap = arm.memory_interface(&self.cm33_ap)?;
-                    cm33_ap.write_word_32(MxCm55Cmd::ADDRESS, MxCm55Cmd::RESET)?;
+                    cm33_ap.write_word_32(cmd_addr, CM55_CMD_RESET)?;
                 }
 
                 // Wait for CM55 to come back up by polling DHCSR via the CM55 AP.
-                cortex_m_wait_for_reset(interface)?;
+                cortex_m_wait_for_reset_with_recovery(interface, |interface| {
+                    self.reconnect_after_reset(interface)
+                })?;
                 Ok(())
             })();
 
             if let Err(e) = local_reset_result {
                 tracing::warn!(
-                    "PSoC Edge: local CM55 reset failed ({:?}), falling back to SYSRESETREQ",
+                    "PSOC Edge: local CM55 reset failed ({:?}), falling back to SYSRESETREQ",
                     e
                 );
                 let dp = self.cm33_ap.dp();
                 match interface.get_arm_debug_interface() {
-                    Ok(arm) => Self::recover_dp(arm, dp),
+                    Ok(arm) => common::recover_dp(arm, dp),
                     Err(err) => tracing::warn!(
-                        "PSoC Edge: could not obtain ARM debug interface to recover DP: {:?}",
+                        "PSOC Edge: could not obtain ARM debug interface to recover DP: {:?}",
                         err
                     ),
                 }
-                cortex_m_reset_system(interface)?;
+                cortex_m_reset_system_with_recovery(interface, |interface| {
+                    self.reconnect_after_reset(interface)
+                })?;
             }
 
             // Re-enable CM55 debug AP access (local reset and system reset both clear AppCpussApCtl).
@@ -316,14 +388,14 @@ impl ArmDebugSequence for PsocEdge {
             match enable_result {
                 Ok(()) => {}
                 Err(ArmError::CoreDisabled) => {
-                    tracing::debug!("PSoC Edge: CM55 not ready after reset");
+                    tracing::debug!("PSOC Edge: CM55 not ready after reset");
                 }
                 Err(e) => {
                     let dp = self.cm33_ap.dp();
                     match interface.get_arm_debug_interface() {
-                        Ok(arm) => Self::recover_dp(arm, dp),
+                        Ok(arm) => common::recover_dp(arm, dp),
                         Err(err) => tracing::warn!(
-                            "PSoC Edge: could not obtain ARM debug interface to recover DP: {:?}",
+                            "PSOC Edge: could not obtain ARM debug interface to recover DP: {:?}",
                             err
                         ),
                     }
@@ -333,51 +405,47 @@ impl ArmDebugSequence for PsocEdge {
             return Ok(());
         }
 
-        // CM33 (system) reset path: issue AIRCR.SYSRESETREQ, then re-enable CM55
-        // debug access if it was active before the reset.
-        tracing::debug!("PSoC Edge: system reset via AIRCR.SYSRESETREQ");
-        cortex_m_reset_system(interface)?;
+        // Reading DHCSR clears S_RESET_ST, so the upcoming reset can be observed.
+        let _ = interface.read_word_32(Dhcsr::get_mmio_address());
 
-        // Give secure boot time to re-run before touching CM55 debug registers.
-        std::thread::sleep(std::time::Duration::from_millis(RESET_FINISH_DELAY_MS));
+        tracing::debug!("PSOC Edge: system reset via AIRCR.SYSRESETREQ");
+        if let Err(reset_error) = cortex_m_reset_system_with_recovery(interface, |interface| {
+            self.reconnect_after_reset(interface)
+        }) {
+            tracing::warn!(
+                "PSOC Edge: AIRCR reset interrupted the AP transaction, reconnecting: {:?}",
+                reset_error
+            );
+            let arm = interface
+                .get_arm_debug_interface()
+                .map_err(ArmError::Probe)?;
+            arm.reinitialize()?;
+            self.reconnect_after_reset(interface)
+                .map_err(|_| reset_error)?;
+        }
 
-        if self.cm55_enabled.load(Ordering::Relaxed) {
-            tracing::debug!("PSoC Edge: re-enabling CM55 debug access after system reset");
-            self.cm55_enabled.store(false, Ordering::Relaxed);
-            let enable_result = {
-                let arm = interface
-                    .get_arm_debug_interface()
-                    .map_err(ArmError::Probe)?;
-                self.try_enable_cm55(arm)
-            };
-            match enable_result {
-                Ok(()) => {}
-                Err(ArmError::CoreDisabled) => {
-                    // CM55 not yet started by firmware — not an error; it will be
-                    // re-enabled on the next on_attach call when firmware starts it.
-                    tracing::debug!(
-                        "PSoC Edge: CM55 not ready after system reset (firmware may not have started it yet)"
-                    );
-                }
-                Err(e) => {
-                    // The re-enable may fault if secure boot has re-locked the CM55's
-                    // secure space; recover the DP and continue — the CM55 will be
-                    // re-enabled on the next on_attach once firmware releases it.
-                    let dp = self.cm33_ap.dp();
-                    match interface.get_arm_debug_interface() {
-                        Ok(arm) => Self::recover_dp(arm, dp),
-                        Err(err) => tracing::warn!(
-                            "PSoC Edge: could not obtain ARM debug interface to recover DP: {:?}",
-                            err
-                        ),
-                    }
-                    tracing::debug!(
-                        "PSoC Edge: failed to re-enable CM55 after system reset: {:?}",
-                        e
-                    );
-                }
+        // Give secure boot time to re-run before continuing with the CM33 algorithm.
+        std::thread::sleep(std::time::Duration::from_millis(SECURE_BOOT_SETTLE_MS));
+
+        // A system reset clears the CM55 AP enable, even if CM55 was never attached.
+        self.cm55_enabled.store(false, Ordering::Relaxed);
+        tracing::debug!("PSOC Edge: re-enabling CM55 debug access after system reset");
+        let arm = interface
+            .get_arm_debug_interface()
+            .map_err(ArmError::Probe)?;
+        match self.try_enable_cm55(arm) {
+            Ok(()) => {}
+            Err(ArmError::CoreDisabled) => {
+                tracing::debug!("PSOC Edge: CM55 not ready after system reset");
+            }
+            Err(error) => {
+                // The CM33 reset already succeeded, a CM55 rejecting debug access must not fail it.
+                tracing::debug!("PSOC Edge: CM55 re-enable after system reset failed: {error:?}");
+                common::recover_dp(arm, self.cm33_ap.dp());
             }
         }
+        // The CM55 enable writes are posted, let the domain leave reset before IRAM2 is used.
+        std::thread::sleep(std::time::Duration::from_millis(POST_CM55_ENABLE_SETTLE_MS));
 
         Ok(())
     }
@@ -423,8 +491,8 @@ impl ArmDebugSequence for PsocEdge {
         demcr.set_vc_corereset(true);
         core.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
 
-        // Clear S_RESET_ST side effects on write by reading DHCSR.
-        let _ = core.read_word_32(Dhcsr::get_mmio_address())?;
+        // Reading DHCSR clears S_RESET_ST.
+        core.read_word_32(Dhcsr::get_mmio_address())?;
 
         Ok(())
     }
@@ -462,114 +530,473 @@ impl ArmDebugSequence for PsocEdge {
 }
 
 impl PsocEdge {
-    /// Build the fully-qualified address of the system (SYS) access port.
-    fn sys_ap(dp: DpAddress) -> FullyQualifiedApAddress {
-        FullyQualifiedApAddress::v2_with_dp(dp, ApV2Address(Some(SYS_AP_BASE)))
-    }
-
-    /// Write one 32-bit word to `addr` through the SYS AP using raw TAR/DRW writes.
-    ///
-    /// `memory_interface()` is not used for the SYS AP: it would initialise a generic
-    /// AMBA memory-AP adapter and reset CSW to a default that clears `DbgSwEnable`,
-    /// breaking subsequent transfers. The SYS AP is a proprietary bus-access portal.
-    fn write_sys_ap32(
-        interface: &mut dyn ArmDebugInterface,
-        sys_ap: &FullyQualifiedApAddress,
-        addr: u32,
-        value: u32,
+    fn reconnect_after_reset(
+        &self,
+        interface: &mut dyn ArmMemoryInterface,
     ) -> Result<(), ArmError> {
-        interface.write_raw_ap_register(sys_ap, AP_TAR, addr)?;
-        interface.write_raw_ap_register(sys_ap, AP_DRW, value)?;
+        let dp = self.cm33_ap.dp();
+        let is_jtag = self.is_jtag.load(Ordering::Relaxed);
+        let arm = interface
+            .get_arm_debug_interface()
+            .map_err(ArmError::Probe)?;
+
+        let mut connected = false;
+        match arm.debug_port_reconnect_with(&mut |dap| {
+            connected = if is_jtag {
+                common::try_jtag_dormant_wake(dap, Some(std::time::Duration::from_millis(1200)))?
+            } else {
+                common::try_swd_dormant_connect(dap, std::time::Duration::from_millis(1200))?
+            };
+            if connected {
+                DefaultArmSequence(()).debug_port_connect(dap, dp)?;
+            }
+            Ok(())
+        }) {
+            Ok(()) | Err(ArmError::NotImplemented(_)) => {}
+            Err(e) => return Err(e),
+        }
+        if !connected {
+            return Err(ArmError::CoreDisabled);
+        }
+        common::dp_start_with_powerup(arm, dp, true)?;
+
         Ok(())
     }
 
-    /// Read one 32-bit word from `addr` through the SYS AP using raw TAR/DRW accesses.
-    fn read_sys_ap32(
-        interface: &mut dyn ArmDebugInterface,
-        sys_ap: &FullyQualifiedApAddress,
-        addr: u32,
-    ) -> Result<u32, ArmError> {
-        interface.write_raw_ap_register(sys_ap, AP_TAR, addr)?;
-        interface.read_raw_ap_register(sys_ap, AP_DRW)
-    }
-
-    /// Acquire the device in Test Mode via the SYS AP.
-    ///
-    /// Sets `TST_MODE.TEST_MODE` so the boot ROM stays in its Listen Window, then polls
-    /// the extended boot status until it reports idle or the boot-complete timeout
-    /// elapses. Returns `Ok(())` on success or timeout (non-fatal); returns an error
-    /// only on a debug transport fault, which the caller recovers from.
-    fn acquire_test_mode(
+    fn ensure_jtag_cm33_ap_ready(
         &self,
         interface: &mut dyn ArmDebugInterface,
-        sys_ap: &FullyQualifiedApAddress,
+        dp: DpAddress,
     ) -> Result<(), ArmError> {
-        // Configure the SYS AP for 32-bit secure word accesses before using TAR/DRW.
-        interface.write_raw_ap_register(sys_ap, AP_CSW, SYS_AP_CSW_WORD)?;
+        if !self.is_jtag.load(Ordering::Relaxed) {
+            return Ok(());
+        }
 
-        // Request Test Mode so the boot ROM does not hand control to user firmware.
-        Self::write_sys_ap32(interface, sys_ap, TST_MODE_ADDRESS, TEST_MODE_MSK)?;
+        if self.cm33_ap_is_healthy(interface, dp) {
+            self.xres_recovery_used.store(false, Ordering::Relaxed);
+            return Ok(());
+        }
 
-        let deadline =
-            std::time::Instant::now() + std::time::Duration::from_millis(TIMEOUT_BOOT_COMPLETE_MS);
-        loop {
-            let status = Self::read_sys_ap32(interface, sys_ap, EXT_BOOT_STATUS_ADDRESS)?;
-            if status == EXT_BOOT_STATUS_IDLE {
-                tracing::debug!("PSoC Edge: acquired in Test Mode (boot status idle)");
-                return Ok(());
+        tracing::warn!(
+            "PSOC Edge: CM33 AP not responding over JTAG, clearing sticky errors and retrying"
+        );
+        let _ = interface.debug_port_reconnect_with(&mut |probe| {
+            if let Err(error) = probe.configure_jtag(false) {
+                tracing::debug!("PSOC Edge: JTAG reconfiguration during recovery failed: {error}");
+            } else if let Some(mut jtag) = probe.try_jtag_chain() {
+                jtag.set_chain(&[]);
+                match jtag.scan_chain().map(|c| c.len()) {
+                    Ok(n) if n > 0 => {
+                        if let Err(error) = jtag.select(0) {
+                            tracing::debug!(
+                                "PSOC Edge: selecting JTAG TAP 0 during recovery failed: {error}"
+                            );
+                        }
+                    }
+                    Ok(_) => tracing::debug!("PSOC Edge: JTAG recovery scan found no TAPs"),
+                    Err(error) => tracing::debug!("PSOC Edge: JTAG recovery scan failed: {error}"),
+                }
             }
-            if std::time::Instant::now() >= deadline {
-                tracing::debug!(
-                    "PSoC Edge: boot status did not reach idle (last=0x{:08X}); \
-                     continuing without Test Mode",
-                    status
+            Ok(())
+        });
+        let _ = common::dp_start_with_powerup(interface, dp, true);
+        common::recover_dp(interface, dp);
+        if self.cm33_ap_is_healthy(interface, dp) {
+            tracing::debug!("PSOC Edge: CM33 AP reachable again without reset");
+            self.xres_recovery_used.store(false, Ordering::Relaxed);
+            return Ok(());
+        }
+
+        // A reset-acquire leaves the AP looking unreachable again, so repeating it would spin.
+        if self.xres_recovery_used.swap(true, Ordering::Relaxed) {
+            tracing::warn!(
+                "PSOC Edge: CM33 AP still unreachable over JTAG after an XRES \
+                 reset-acquire, continuing attach"
+            );
+            return Ok(());
+        }
+
+        tracing::warn!(
+            "PSOC Edge: CM33 AP unreachable over JTAG, using XRES reset-acquire before attach"
+        );
+        self.reset_acquire_debug_port(interface, dp, ArmError::CoreDisabled)?;
+
+        let sys_ap = common::sys_ap(dp);
+        interface.write_raw_ap_register(&sys_ap, AP_CSW, SYS_AP_CSW_WORD)?;
+        interface.write_raw_ap_register(&self.cm33_ap, AP_CSW, CM33_AP_CSW_WORD)?;
+        Ok(())
+    }
+
+    /// JTAG only: clears latched sticky errors through CTRL/STAT, then checks the CM33 AP IDR.
+    fn cm33_ap_is_healthy(&self, interface: &mut dyn ArmDebugInterface, dp: DpAddress) -> bool {
+        const AP_IDR: u64 = 0xDFC;
+
+        const STICKY_W1C: u32 = 0x32; // STICKYERR | STICKYCMP | STICKYORUN
+        const KEEP_MASK: u32 = 0x5000_0001; // CSYSPWRUPREQ | CDBGPWRUPREQ | ORUNDETECT
+
+        let Ok(ctrl) = interface.read_raw_dp_register(dp, Ctrl::ADDRESS) else {
+            return false;
+        };
+        if ctrl & STICKY_W1C != 0 {
+            tracing::debug!(
+                "PSOC Edge: clearing latched DP sticky errors (CTRL/STAT={ctrl:#010x})"
+            );
+            if interface
+                .write_raw_dp_register(dp, Ctrl::ADDRESS, (ctrl & KEEP_MASK) | STICKY_W1C)
+                .is_err()
+            {
+                return false;
+            }
+        }
+        let Ok(idr) = interface.read_raw_ap_register(&self.cm33_ap, AP_IDR) else {
+            return false;
+        };
+        let Ok(ctrl) = interface.read_raw_dp_register(dp, Ctrl::ADDRESS) else {
+            return false;
+        };
+
+        !Ctrl(ctrl).sticky_err() && idr == CM33_AP_IDR
+    }
+
+    /// Races the boot ROM's Listen Window after XRES, `original_err` if nRESET can't be driven.
+    fn reset_acquire_debug_port(
+        &self,
+        interface: &mut dyn DapAccess,
+        dp: DpAddress,
+        original_err: ArmError,
+    ) -> Result<(), ArmError> {
+        // The generic target-reset command is not reliable on this device.
+        {
+            let mut pulsed = false;
+            if interface
+                .debug_port_reconnect_with(&mut |probe| {
+                    pulsed = common::pulse_xres_for(probe, XRES_HOLD_MS);
+                    Ok(())
+                })
+                .is_err()
+            {
+                tracing::warn!(
+                    "PSOC Edge: no raw probe available, cannot pulse XRES to recover the debug port"
                 );
-                return Ok(());
+                return Err(original_err);
             }
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            if !pulsed {
+                tracing::warn!(
+                    "PSOC Edge: probe cannot control nRESET, XRES reset-acquire unavailable"
+                );
+                return Err(original_err);
+            }
+        }
+
+        // Otherwise the first scan runs while the TAP is still down and logs an error.
+        std::thread::sleep(std::time::Duration::from_millis(RESET_HANDSHAKE_MS));
+
+        let sys_ap = common::sys_ap(dp);
+        let timeout =
+            std::time::Duration::from_millis(TIMEOUT_BOOT_COMPLETE_MS + RESET_HANDSHAKE_MS);
+
+        // The Listen Window is narrow: poll without delay and re-scan the TAP only when needed.
+        const RESCAN_AFTER_FAILURES: u32 = 64;
+        let mut need_setup = true;
+        let mut failures: u32 = 0;
+        let powered = common::retry_until_deadline(timeout, std::time::Duration::ZERO, || {
+            if need_setup {
+                let setup_succeeded = interface
+                    .debug_port_reconnect_with(&mut |probe| self.debug_port_setup(probe, dp))
+                    .is_ok();
+                if !setup_succeeded {
+                    // Without a valid TAP, DP accesses fail with misleading IR-length errors.
+                    failures += 1;
+                    return Ok(false);
+                }
+                need_setup = false;
+            }
+
+            common::jtag_dp_powerup(interface, dp, false);
+
+            match DefaultArmSequence(()).debug_port_start(&mut *interface, dp) {
+                Ok(()) => {
+                    // Test Mode keeps the boot ROM in its Listen Window instead of starting firmware.
+                    let _ = interface.write_raw_ap_register(&sys_ap, AP_CSW, SYS_AP_CSW_WORD);
+                    let _ = interface.write_raw_ap_register(&sys_ap, AP_TAR, TST_MODE_ADDRESS);
+                    let _ = interface.write_raw_ap_register(&sys_ap, AP_DRW, TEST_MODE_MSK);
+                    self.test_mode_latched.store(true, Ordering::Relaxed);
+                    tracing::info!(
+                        "PSOC Edge: reset the chip to acquire the debug port, boot ROM held in Test Mode"
+                    );
+                    Ok(true)
+                }
+                Err(_) => {
+                    common::recover_dp(interface, dp);
+                    failures += 1;
+                    // The reset may have dropped the TAP.
+                    if failures.is_multiple_of(RESCAN_AFTER_FAILURES) {
+                        need_setup = true;
+                    }
+                    Ok(false)
+                }
+            }
+        })?;
+
+        if powered {
+            return Ok(());
+        }
+
+        tracing::warn!(
+            "PSOC Edge: debug port did not power up after XRES reset within {}ms",
+            TIMEOUT_BOOT_COMPLETE_MS + RESET_HANDSHAKE_MS
+        );
+        // Surface the real power-up error from a final attempt.
+        DefaultArmSequence(()).debug_port_start(interface, dp)
+    }
+
+    /// Lets the boot ROM leave its Listen Window and start the firmware.
+    fn clear_test_mode(interface: &mut dyn ArmDebugInterface, dp: DpAddress) {
+        let sys_ap = common::sys_ap(dp);
+        let result = interface
+            .write_raw_ap_register(&sys_ap, AP_CSW, SYS_AP_CSW_WORD)
+            .and_then(|()| interface.write_raw_ap_register(&sys_ap, AP_TAR, TST_MODE_ADDRESS))
+            .and_then(|()| interface.write_raw_ap_register(&sys_ap, AP_DRW, 0));
+        match result {
+            Ok(()) => tracing::info!("PSOC Edge: Test Mode cleared, the firmware starts"),
+            Err(error) => tracing::warn!(
+                "PSOC Edge: could not clear Test Mode, the firmware stays stopped until reset: {error:?}"
+            ),
         }
     }
 
-    /// Enable the CM55 debug interface via the CM33 memory AP.
-    ///
-    /// This powers up the CM55 domain, opens the CM55 AP, and enables debug. If the
-    /// CM55 is still held in its post-reset wait state (boot firmware has not started
-    /// it yet), it is released from wait and pre-initialized to a safe state so the
-    /// debugger can attach to it directly
-    ///
-    /// Returns `Err(ArmError::CoreDisabled)` if the CM55 debug interface cannot be
-    /// enabled. Returns other errors on hardware faults (e.g. AHB bus stall).
-    fn try_enable_cm55(&self, interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
-        // Power up the CM55 domain and open its AP + debug features via the CM33 AP.
-        // Without this the CM55 AP and its peripheral registers are inaccessible. The
-        // PWRMODE and APPCPUSS registers are reachable from CM33 at any time.
-        {
-            let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
+    fn ppc_table(target_addr: u32) -> Option<(u32, u64, u32)> {
+        let addr = target_addr & !SECURE_ALIAS_MSK;
+        let prefix = (addr >> 24) & 0xFF;
+        if (0x42..=0x43).contains(&prefix) {
+            Some((addr, PPC0_BASE, PPC0_MAX_REGIONS))
+        } else if (0x44..=0x45).contains(&prefix) || (0x48..=0x49).contains(&prefix) {
+            Some((addr, PPC1_BASE, PPC1_MAX_REGIONS))
+        } else {
+            None
+        }
+    }
 
-            let pd_sense_val = cm33_ap.read_word_32(PwrmodePd6PdSense::ADDRESS)?;
-            let mut pd_sense = PwrmodePd6PdSense(pd_sense_val);
-            if !pd_sense.pd_on_cm55() {
-                tracing::debug!("Powering on CM55 domain");
-                pd_sense.set_pd_on_cm55(true);
-                cm33_ap.write_word_32(PwrmodePd6PdSense::ADDRESS, pd_sense.0)?;
+    fn ppc_read_table(
+        mem: &mut dyn ArmMemoryInterface,
+        address: u64,
+        len: u32,
+    ) -> Option<Vec<u32>> {
+        let mut table = vec![0; len as usize];
+        match mem.read_32(address, &mut table) {
+            Ok(()) => Some(table),
+            Err(error) => {
+                tracing::debug!("PSOC Edge: PPC table read at {address:#010x} failed: {error:?}");
+                None
             }
+        }
+    }
 
-            // Enable the CM55 AP bits via CM33's system control register. This must
-            // happen before any access through the CM55 AP.
-            let ap_ctl_val = cm33_ap.read_word_32(AppCpussApCtl::ADDRESS)?;
-            let mut ap_ctl = AppCpussApCtl(ap_ctl_val);
-            ap_ctl.set_cm55_enable(true);
-            ap_ctl.set_cm55_dbg_enable(true);
-            ap_ctl.set_cm55_nid_enable(true);
-            cm33_ap.write_word_32(AppCpussApCtl::ADDRESS, ap_ctl.0)?;
+    fn ppc_find_region(addr: u32, r_addr: &[u32], r_att: &[u32]) -> Option<u64> {
+        let addr = u64::from(addr);
+        r_addr
+            .iter()
+            .zip(r_att)
+            .position(|(&region_addr, &region_attr)| {
+                let region_size = (region_attr >> 24) & 0x1F;
+                let start = u64::from(region_addr & 0xFFFF_FFFC);
+                region_size > 0 && addr >= start && addr < start + (2u64 << region_size)
+            })
+            .map(|index| index as u64)
+    }
+
+    fn ppc_resolve_addr(
+        interface: &mut dyn ArmDebugInterface,
+        cm33_ap: &FullyQualifiedApAddress,
+        target_addr: u32,
+    ) -> Option<u32> {
+        let [resolved] = Self::ppc_resolve_addrs(interface, cm33_ap, [target_addr]);
+        resolved
+    }
+
+    /// `None` when `PC_MASK` denies the CM33 AP or the PPC can't be read: no alias is known to work.
+    fn ppc_resolve_addrs<const N: usize>(
+        interface: &mut dyn ArmDebugInterface,
+        cm33_ap: &FullyQualifiedApAddress,
+        targets: [u32; N],
+    ) -> [Option<u32>; N] {
+        let mut resolved = targets.map(|target| Some(target & !SECURE_ALIAS_MSK));
+        if targets
+            .iter()
+            .all(|&target| Self::ppc_table(target).is_none())
+        {
+            return resolved;
         }
 
-        // Write C_DEBUGEN to DHCSR via the CM55 AP and verify it sticks.
-        // DHCSR is in the CoreSight PPB space and is safe to access
-        // even when CM55 is not running — unlike peripheral registers like MxCm55Ctl.
-        // C_HALT is set alongside C_DEBUGEN so that attaching halts the core (proper
-        // debugger-attach semantics): if firmware has already released the CM55 it is
-        // stopped for the debugger, and a subsequent attach will not resume it.
+        // Never cached: reset and firmware boot both reprogram the PPCs.
+        let mut mem = interface.memory_interface(cm33_ap).ok();
+        let mut tables: Vec<(u64, PpcRegions)> = Vec::new();
+
+        for (&target, out) in targets.iter().zip(resolved.iter_mut()) {
+            let Some((addr, ppc_base, max_regions)) = Self::ppc_table(target) else {
+                continue;
+            };
+            let Some(mem) = mem.as_deref_mut() else {
+                *out = None;
+                continue;
+            };
+
+            let table_index = match tables.iter().position(|(base, _)| *base == ppc_base) {
+                Some(index) => index,
+                None => {
+                    let r_addr = Self::ppc_read_table(mem, ppc_base + PPC_R_ADDR_OFF, max_regions);
+                    let r_att = Self::ppc_read_table(mem, ppc_base + PPC_R_ATT_OFF, max_regions);
+                    tables.push((ppc_base, r_addr.zip(r_att)));
+                    tables.len() - 1
+                }
+            };
+            let Some((r_addr, r_att)) = &tables[table_index].1 else {
+                *out = None;
+                continue;
+            };
+
+            let Some(region) = Self::ppc_find_region(addr, r_addr, r_att) else {
+                *out = Some(addr | SECURE_ALIAS_MSK);
+                continue;
+            };
+            let Ok(pc_mask) = mem.read_word_32(ppc_base + PPC_PC_MASK_OFF + region * 4) else {
+                *out = None;
+                continue;
+            };
+            if pc_mask & (1 << M33_AP_PC) == 0 {
+                *out = None;
+                continue;
+            }
+
+            let Ok(ns_att) = mem.read_word_32(ppc_base + PPC_NS_ATT_OFF + (region / 32) * 4) else {
+                *out = None;
+                continue;
+            };
+            *out = if ns_att & (1 << (region % 32)) == 0 {
+                Some(addr | SECURE_ALIAS_MSK)
+            } else {
+                Some(addr)
+            };
+        }
+
+        resolved
+    }
+
+    fn try_enable_cm55(&self, interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
+        // An access to the alias the PPC does not allow FAULTs.
+        let resolved = Self::ppc_resolve_addrs(
+            interface,
+            &self.cm33_ap,
+            [
+                PwrmodePd6PdSense::ADDRESS,
+                AppCpussApCtl::ADDRESS,
+                MxCm55Ctl::ADDRESS,
+            ],
+        );
+        let [Some(pd_sense_addr), Some(ap_ctl_addr), Some(cm55_ctl_addr)] =
+            resolved.map(|address| address.map(u64::from))
+        else {
+            tracing::debug!(
+                "PSOC Edge: no usable alias for the CM55 controls (PPC denies the CM33 AP or can't be read)"
+            );
+            return Err(ArmError::CoreDisabled);
+        };
+        tracing::debug!(
+            "PSOC Edge: using PPC-resolved CM55 peripheral aliases: PD_SENSE={pd_sense_addr:#010x}, AP_CTL={ap_ctl_addr:#010x}, CM55_CTL={cm55_ctl_addr:#010x}",
+        );
+
+        self.power_on_cm55_domain(interface, pd_sense_addr)?;
+        self.enable_cm55_ap(interface, ap_ctl_addr)?;
+        self.prepare_cm55_core(interface, cm55_ctl_addr)?;
+        self.cm55_enabled.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn power_on_cm55_domain(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+        address: u64,
+    ) -> Result<(), ArmError> {
+        const MAX_ATTEMPTS: usize = 2;
+        let mut read_error = None;
+        let mut value = None;
+
+        for attempt in 1..=MAX_ATTEMPTS {
+            let read_result = {
+                let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
+                cm33_ap.read_word_32(address)
+            };
+
+            match read_result {
+                Ok(raw_value) => {
+                    let mut sense = PwrmodePd6PdSense(raw_value);
+                    if !sense.pd_on_cm55() {
+                        tracing::debug!("Powering on CM55 domain (PD6.PD_SENSE @ {address:#010x})");
+                        sense.set_pd_on_cm55(true);
+                        value = Some(sense.0);
+                    }
+                    read_error = None;
+                    break;
+                }
+                Err(error) => {
+                    tracing::debug!(
+                        "PSOC Edge: PD_SENSE read at {address:#010x} failed (attempt {attempt}/{MAX_ATTEMPTS}), recovering DP: {error:?}"
+                    );
+                    // Also on the last failure, so a disabled CM55 doesn't leave the shared DP degraded.
+                    common::recover_dp(interface, self.cm33_ap.dp());
+                    read_error = Some(error);
+                }
+            }
+        }
+
+        if let Some(error) = read_error {
+            return Err(error);
+        }
+
+        if let Some(value) = value {
+            interface
+                .memory_interface(&self.cm33_ap)?
+                .write_word_32(address, value)?;
+            std::thread::sleep(std::time::Duration::from_millis(POST_CM55_ENABLE_SETTLE_MS));
+        }
+        Ok(())
+    }
+
+    fn enable_cm55_ap(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+        address: u64,
+    ) -> Result<(), ArmError> {
+        let control = {
+            let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
+            AppCpussApCtl(cm33_ap.read_word_32(address)?)
+        };
+
+        let value = {
+            let mut control = control;
+            if control.cm55_enable() && control.cm55_dbg_enable() && control.cm55_nid_enable() {
+                None
+            } else {
+                control.set_cm55_enable(true);
+                control.set_cm55_dbg_enable(true);
+                control.set_cm55_nid_enable(true);
+                Some(control.0)
+            }
+        };
+        if let Some(value) = value {
+            interface
+                .memory_interface(&self.cm33_ap)?
+                .write_word_32(address, value)?;
+        }
+        Ok(())
+    }
+
+    fn prepare_cm55_core(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+        cm55_ctl_addr: u64,
+    ) -> Result<(), ArmError> {
+        let mut halted = false;
         {
             let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
             let mut dhcsr = Dhcsr(0);
@@ -578,53 +1005,30 @@ impl PsocEdge {
             dhcsr.set_c_halt(true);
             cm55_ap.write_word_32(Dhcsr::get_mmio_address(), dhcsr.into())?;
 
-            // Verify the write was accepted by polling DHCSR.C_DEBUGEN.
-            // The write may not take effect immediately, so retry a few times.
             const MAX_RETRIES: usize = 10;
-            let mut enabled = false;
             for attempt in 1..=MAX_RETRIES {
                 let dhcsr = Dhcsr(cm55_ap.read_word_32(Dhcsr::get_mmio_address())?);
-                if dhcsr.c_debugen() {
+                if dhcsr.c_debugen() && dhcsr.s_halt() {
                     tracing::debug!(
-                        "CM55 debug interface enabled (attempt {}/{})",
-                        attempt,
-                        MAX_RETRIES
+                        "CM55 debug interface enabled and core halted (attempt {attempt}/{MAX_RETRIES})"
                     );
-                    enabled = true;
+                    halted = true;
                     break;
                 }
                 if attempt < MAX_RETRIES {
-                    // Give the debug interface a moment to process the write
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
             }
-            if !enabled {
-                tracing::warn!(
-                    "CM55 debug interface did not respond to DHCSR.C_DEBUGEN write after {} attempts",
-                    MAX_RETRIES
-                );
-                return Err(ArmError::CoreDisabled);
-            }
         }
 
-        // If the CM55 is still held in wait (boot firmware has not started it), release
-        // it and set a safe initial state so the debugger can attach directly.
-        //
-        // MxCm55Ctl lives in the secure APPSS space. Once user firmware is running it
-        // typically locks that space down, so the read faults with a DAP FaultResponse.
-        // That fault is expected and simply means firmware has already taken the CM55
-        // out of wait — so we treat it as "not waiting", clear the resulting DP sticky
-        // error flags, and skip the release step (the core was already halted above via
-        // DHCSR.C_HALT).
         let mut wait_read_faulted = false;
         let cpu_wait = {
             let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
-            match cm33_ap.read_word_32(MxCm55Ctl::ADDRESS) {
-                Ok(val) => MxCm55Ctl(val).cm55_wait(),
-                Err(e) => {
+            match cm33_ap.read_word_32(cm55_ctl_addr) {
+                Ok(value) => MxCm55Ctl(value).cm55_wait(),
+                Err(error) => {
                     tracing::debug!(
-                        "CM55 wait-state register not readable ({:?}); assuming firmware manages the CM55",
-                        e
+                        "CM55 wait-state register not readable ({error:?}), assuming firmware manages the CM55"
                     );
                     wait_read_faulted = true;
                     false
@@ -632,66 +1036,92 @@ impl PsocEdge {
             }
         };
         if wait_read_faulted {
-            Self::recover_dp(interface, self.cm33_ap.dp());
-        }
-        if cpu_wait {
-            tracing::debug!("CM55 held in CPU_WAIT; releasing and pre-initializing");
-            self.release_cm55_from_wait(interface)?;
+            common::recover_dp(interface, self.cm33_ap.dp());
         }
 
-        self.cm55_enabled.store(true, Ordering::Relaxed);
+        if cpu_wait {
+            tracing::debug!("CM55 held in CPU_WAIT, releasing it without changing PC/SP");
+            self.release_cm55_from_wait(interface, cm55_ctl_addr)?;
+        } else if !halted {
+            self.ensure_cm55_halted(interface)?;
+        }
         Ok(())
     }
 
-    /// Lightweight re-attach path for an already-enabled CM55.
-    ///
-    /// Instead of re-running the full power-up / CPU_WAIT-release sequence (which
-    /// re-writes DHCSR and can resume a core the debugger had already halted), this
-    /// just confirms the CM55 debug interface is still responding and (re-)halts the
-    /// core for the debugger.
+    /// Returns `CoreDisabled` if the CM55's halting debug is no longer enabled.
+    fn check_cm55_debug_enabled(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+    ) -> Result<(), ArmError> {
+        let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
+        let dhcsr = Dhcsr(cm55_ap.read_word_32(Dhcsr::get_mmio_address())?);
+        if dhcsr.c_debugen() {
+            Ok(())
+        } else {
+            Err(ArmError::CoreDisabled)
+        }
+    }
+
+    /// Halts the CM55 for the debugger when it is first enabled.
     ///
     /// Returns `Err(ArmError::CoreDisabled)` if the CM55 debug interface is no longer
-    /// accessible, so the caller can fall back to a full re-enable.
+    /// accessible.
     fn ensure_cm55_halted(&self, interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
         let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
 
         let dhcsr = Dhcsr(cm55_ap.read_word_32(Dhcsr::get_mmio_address())?);
+        tracing::debug!("PSOC Edge: DHCSR = 0x{:08X}", dhcsr.0);
+        drop(cm55_ap);
         if !dhcsr.c_debugen() {
             return Err(ArmError::CoreDisabled);
         }
         if dhcsr.s_halt() {
-            // Already halted — nothing to do.
+            tracing::debug!("PSOC Edge: CM55 core already halted");
             return Ok(());
         }
 
-        // Core is running (e.g. firmware released it after the previous attach); halt
+        // Core is running (e.g. firmware released it after the previous attach), halt
         // it so the debugger can read its state.
+        let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
         let mut halt = Dhcsr(0);
         halt.enable_write();
         halt.set_c_debugen(true);
         halt.set_c_halt(true);
         cm55_ap.write_word_32(Dhcsr::get_mmio_address(), halt.into())?;
 
+        let mut dhcsr = Dhcsr(0);
         for _ in 0..100 {
-            if Dhcsr(cm55_ap.read_word_32(Dhcsr::get_mmio_address())?).s_halt() {
+            dhcsr = Dhcsr(cm55_ap.read_word_32(Dhcsr::get_mmio_address())?);
+            if dhcsr.s_halt() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+
+        if dhcsr.s_halt() {
+            tracing::debug!("PSOC Edge: CM55 core halted successfully");
+        } else if dhcsr.s_sleep() {
+            tracing::warn!(
+                "PSOC Edge: CM55 is in deep sleep (DHCSR={:#010x}), its memory is unreachable until it wakes",
+                dhcsr.0
+            );
+        } else {
+            tracing::warn!(
+                "PSOC Edge: CM55 did not halt within 100ms (DHCSR={:#010x})",
+                dhcsr.0
+            );
+        }
         Ok(())
     }
 
-    /// Release the CM55 from its post-reset wait state.
-    ///
-    /// Sets vector-catch-on-reset so the core halts the instant it is released, clears
-    /// the `CPU_WAIT` bit via the CM33 AP, halts the core, restores the caller's
-    /// original `DEMCR`, then pre-initializes the core to a safe state.
+    /// Releases the CM55 from its post-reset wait halted, the caller's `DEMCR` is restored.
     fn release_cm55_from_wait(
         &self,
         interface: &mut dyn ArmDebugInterface,
+        cm55_ctl_addr: u64,
     ) -> Result<(), ArmError> {
         use crate::architecture::arm::armv8m::Demcr;
-
+        tracing::debug!("PSOC Edge: Releasing CM55 from wait state");
         // Enable vector-catch-on-reset so the CM55 halts immediately once released.
         let saved_demcr = {
             let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
@@ -705,9 +1135,9 @@ impl PsocEdge {
         // Clear CPU_WAIT via the CM33 AP so the CM55 leaves its wait state.
         {
             let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
-            let mut ctl = MxCm55Ctl(cm33_ap.read_word_32(MxCm55Ctl::ADDRESS)?);
+            let mut ctl = MxCm55Ctl(cm33_ap.read_word_32(cm55_ctl_addr)?);
             ctl.set_cm55_wait(false);
-            cm33_ap.write_word_32(MxCm55Ctl::ADDRESS, ctl.0)?;
+            cm33_ap.write_word_32(cm55_ctl_addr, ctl.0)?;
         }
 
         // Halt the CM55 and wait until it reports being in debug state.
@@ -737,65 +1167,10 @@ impl PsocEdge {
         }
 
         if !halted {
-            tracing::warn!(
-                "CM55 did not halt after clearing CPU_WAIT; skipping pre-initialization"
-            );
-            return Ok(());
+            tracing::warn!("PSOC Edge: CM55 did not halt after clearing CPU_WAIT");
         }
 
-        self.preinit_cm55(interface)
-    }
-
-    /// Pre-initialize a freshly-released CM55 to a safe, well-defined state.
-    ///
-    /// When the CM55 has not been set up by firmware its `PC`/`SP` hold boot-time
-    /// garbage, which makes the debugger fault on the first step or resume. A link
-    /// register with the top nibble set (`0xF...`, an `EXC_RETURN` pattern) indicates
-    /// this uninitialized state. In that case the core is pointed at an endless-loop
-    /// instruction in safe internal memory with sane stack pointers.
-    fn preinit_cm55(&self, interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
-        let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
-
-        let lr = cortex_m::read_core_reg(&mut *cm55_ap, crate::RegisterId(REGSEL_LR))?;
-        if lr & 0xF000_0000 != 0xF000_0000 {
-            // Core already holds a plausible state; leave it untouched.
-            return Ok(());
-        }
-
-        tracing::debug!(
-            "Pre-initializing CM55: pc=0x{:X}, sp=0x{:X}",
-            CM55_ENDLESS_LOOP_ADDR | 1,
-            CM55_SAFE_SP
-        );
-        cm55_ap.write_word_32(CM55_ENDLESS_LOOP_ADDR, CM55_ENDLESS_LOOP_INSTR)?;
-        cortex_m::write_core_reg(
-            &mut *cm55_ap,
-            crate::RegisterId(REGSEL_PC),
-            (CM55_ENDLESS_LOOP_ADDR as u32) | 1,
-        )?;
-        cortex_m::write_core_reg(&mut *cm55_ap, crate::RegisterId(REGSEL_SP), CM55_SAFE_SP)?;
-        cortex_m::write_core_reg(&mut *cm55_ap, crate::RegisterId(REGSEL_MSP), CM55_SAFE_SP)?;
         Ok(())
-    }
-
-    /// Clear all DP sticky error flags via the ABORT register.
-    ///
-    /// Called after a failed AHB access that may have set STICKYERR/STICKYORUN.
-    fn recover_dp(interface: &mut dyn ArmDebugInterface, dp: DpAddress) {
-        let mut abort = Abort(0);
-        abort.set_dapabort(true);
-        abort.set_orunerrclr(true);
-        abort.set_wderrclr(true);
-        abort.set_stkerrclr(true);
-        abort.set_stkcmpclr(true);
-        // Attempt to clear sticky error flags
-        match interface.write_raw_dp_register(dp, Abort::ADDRESS, abort.0) {
-            Ok(()) => tracing::debug!("Cleared DP sticky error flags"),
-            Err(e) => tracing::warn!(
-                "Failed to clear DP sticky error flags: {:?} (potential debug transport issue)",
-                e
-            ),
-        }
     }
 }
 
@@ -803,6 +1178,30 @@ impl PsocEdge {
 mod tests {
     use super::PsocEdge;
     use crate::config::Registry;
+
+    #[test]
+    fn ppc_find_region_matches_first_sized_region() {
+        // R_ATT[28:24] = size exponent n, region spans 2 << n bytes.
+        let r_addr = [0x4400_0000, 0x441C_0000, 0x4416_0000, 0x441C_1000];
+        let r_att = [0, 11 << 24, 15 << 24, 11 << 24];
+
+        assert_eq!(
+            PsocEdge::ppc_find_region(0x441C_1000, &r_addr, &r_att),
+            Some(3)
+        );
+        assert_eq!(
+            PsocEdge::ppc_find_region(0x4416_0004, &r_addr, &r_att),
+            Some(2)
+        );
+        assert_eq!(
+            PsocEdge::ppc_find_region(0x4400_0000, &r_addr, &r_att),
+            None
+        );
+        assert_eq!(
+            PsocEdge::ppc_find_region(0x4500_0000, &r_addr, &r_att),
+            None
+        );
+    }
 
     #[test]
     fn validate_psoc_edge_targets() {
