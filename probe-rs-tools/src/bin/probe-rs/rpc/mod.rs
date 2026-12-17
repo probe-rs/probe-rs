@@ -150,9 +150,6 @@ impl Drop for HostReplies {
     }
 }
 
-/// The most uploaded files that a connection can have on the server at a time.
-const MAX_UPLOADS: usize = 256;
-
 /// A file that the client uploaded.
 struct Upload {
     file: NamedTempFile,
@@ -282,11 +279,19 @@ impl ConnectionState {
         }
     }
 
-    /// Keeps `file` until the client removes it or disconnects.
-    pub fn add_upload(&self, file: NamedTempFile) -> anyhow::Result<Key<TempFileHandle>> {
+    /// Keeps `file` until the client removes it or disconnects, if the client has fewer than
+    /// `max_uploads` uploaded files.
+    pub fn add_upload(
+        &self,
+        file: NamedTempFile,
+        max_uploads: usize,
+    ) -> anyhow::Result<Key<TempFileHandle>> {
         let mut uploads = self.uploads.lock();
-        if uploads.len() >= MAX_UPLOADS {
-            anyhow::bail!("A client can have at most {MAX_UPLOADS} uploaded files on the server");
+        if uploads.len() >= max_uploads {
+            anyhow::bail!(
+                "The client has as many uploaded files as the `max_uploads` of the server, which \
+                is {max_uploads}"
+            );
         }
         let key = Key::new();
         uploads.insert(key, Upload { file, size: 0 });

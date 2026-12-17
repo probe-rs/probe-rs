@@ -48,10 +48,14 @@ pub(crate) struct ServerConfig {
     /// The most disk space that the uploaded files of one connection use at a time, in bytes. The
     /// old and the new version of a changed file are both on the server for a short time.
     pub max_upload_size: Option<u64>,
+    /// The most uploaded files that one connection has on the server at a time. A changed file
+    /// needs a free place, because its old version is removed only after the new one is uploaded.
+    pub max_uploads: Option<usize>,
 }
 
 const DEFAULT_MAX_READ_SIZE: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_UPLOAD_SIZE: u64 = 1024 * 1024 * 1024;
+const DEFAULT_MAX_UPLOADS: usize = 256;
 
 impl ServerConfig {
     #[cfg(unix)]
@@ -67,6 +71,7 @@ impl ServerConfig {
         RpcContext::with_lister(lister, probe_broker, HostFiles::Deny)
             .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
             .with_max_upload_size(self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE))
+            .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -643,6 +648,32 @@ mod tests {
         // This fits only if the client removed the part of the refused file.
         upload("a", LIMIT).await.unwrap();
         assert!(upload("b", 1).await.is_err());
+
+        drop(client);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn uploads_over_the_configured_count_are_refused() {
+        let config = ServerConfig {
+            max_uploads: Some(1),
+            ..ServerConfig::default()
+        };
+        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
+        let server = tokio::spawn(server.run());
+        let client = RpcClient::new_from_wire(tx, rx);
+
+        let dir = tempfile::tempdir().unwrap();
+        let upload = async |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, [0]).unwrap();
+            client.resolve_upload(&path).await
+        };
+
+        upload("a").await.unwrap();
+        let error = upload("b").await.unwrap_err();
+        assert!(format!("{error:?}").contains("max_uploads"), "{error:?}");
 
         drop(client);
         server.await.unwrap();

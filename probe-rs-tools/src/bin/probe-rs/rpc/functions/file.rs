@@ -22,7 +22,7 @@ pub async fn create_temp_file(
     let file = lift(NamedTempFile::new().context("Failed to write temporary file"))?;
     let path = file.path().to_path_buf().display().to_string();
     tracing::info!("Created temporary file {}", path);
-    let key = lift(ctx.state.add_upload(file))?;
+    let key = lift(ctx.state.add_upload(file, ctx.max_uploads))?;
 
     Ok(probe_rs_rpc::file::TempFile { path, key })
 }
