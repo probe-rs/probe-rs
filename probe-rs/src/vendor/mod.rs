@@ -17,7 +17,6 @@ use crate::{
             dp::DpAddress,
             sequences::{ArmDebugSequence, DefaultArmSequence},
         },
-        riscv::communication_interface::RiscvCommunicationInterface,
         xtensa::communication_interface::XtensaDebugInterfaceState,
     },
     config::{ChipInfo, DebugSequence, Registry},
@@ -81,16 +80,6 @@ pub trait Vendor: Send + Sync + std::fmt::Display {
         &self,
         _registry: &Registry,
         _interface: &mut dyn ArmDebugInterface,
-    ) -> Result<Option<String>, Error> {
-        Ok(None)
-    }
-
-    /// Tries to identify a RISC-V chip. Returns `Some(target name)` on success.
-    fn try_detect_riscv_chip(
-        &self,
-        _registry: &Registry,
-        _probe: &mut RiscvCommunicationInterface,
-        _idcode: u32,
     ) -> Result<Option<String>, Error> {
         Ok(None)
     }
@@ -306,17 +295,6 @@ fn try_detect_riscv_chip(registry: &Registry, probe: &mut Probe) -> Result<Optio
                     });
                     if let Some(target_name) = target_name {
                         found_target = Some(registry.get_target_by_name(target_name)?);
-                    } else {
-                        let vendors = vendors();
-                        for vendor in vendors.iter() {
-                            // TODO: only consider families with matching JEP106.
-                            if let Some(target_name) =
-                                vendor.try_detect_riscv_chip(registry, &mut interface, idcode)?
-                            {
-                                found_target = Some(registry.get_target_by_name(target_name)?);
-                                break;
-                            }
-                        }
                     }
                 }
                 Ok(_) => tracing::debug!("No RISC-V ID code returned."),

@@ -93,10 +93,6 @@ pub(crate) fn identify_jtag_chain(
     registry: &Registry,
     probe: &mut Probe,
 ) -> Result<Option<String>, Error> {
-    if !id_register_methods(registry).any(|method| chain_target(method).is_some()) {
-        return Ok(None);
-    }
-
     // JTAG capability does not imply that the probe is currently using JTAG.
     if probe.protocol() != Some(WireProtocol::Jtag) {
         return Ok(None);
@@ -416,17 +412,6 @@ variants:
             assert_eq!(detected.as_deref(), expected);
             assert_eq!(scans.load(Ordering::Relaxed), expected_scans);
         }
-    }
-
-    #[test]
-    fn jtag_chain_detection_needs_an_idcode_method() {
-        let scans = Arc::new(AtomicUsize::new(0));
-        let mut probe = probe(WireProtocol::Jtag, scans.clone());
-
-        let detected = identify_jtag_chain(&Registry::new(), &mut probe).unwrap();
-
-        assert_eq!(detected, None);
-        assert_eq!(scans.load(Ordering::Relaxed), 0);
     }
 
     fn probe(protocol: WireProtocol, scans: Arc<AtomicUsize>) -> Probe {

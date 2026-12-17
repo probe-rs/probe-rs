@@ -1,4 +1,17 @@
 name: BL702/BL704/BL706
+chip_detection:
+- !IdRegister
+  architecture: !Jtag
+    idcode: 0x20000e05 # Shared by BL702, BL704 and BL706
+  selector:
+    # EF_DATA_0_EF_KEY_SLOT_5_W2 shadow register, pkg_info[31:30].
+    # Vendor SDK: bl702_ef_ctrl.h / EF_Ctrl_Read_Device_Info().
+    address: 0x40007074
+    mask: 0xc0000000
+    variants:
+      0x0: BL702 # QFN32
+      0x40000000: BL704 # QFN40
+      0x80000000: BL706 # QFN48
 variants:
 - name: BL702
   cores:
