@@ -12,6 +12,7 @@ use crate::{
             communication_interface::{XtensaCommunicationInterface, XtensaDebugInterfaceState},
         },
     },
+    core::CommonCoreState,
 };
 
 use super::ResolvedCoreOptions;
@@ -59,6 +60,20 @@ impl CombinedCoreState {
         )
     }
 
+    /// Splits the state into the part that is the same for every architecture and the
+    /// architecture-specific part.
+    fn split<'probe>(
+        &'probe mut self,
+        target: &'probe Target,
+    ) -> (CommonCoreState<'probe>, &'probe mut SpecificCoreState) {
+        let common = CommonCoreState {
+            id: self.id,
+            name: &target.cores[self.id].name,
+            target,
+        };
+        (common, &mut self.specific_state)
+    }
+
     pub(crate) fn attach_arm<'probe>(
         &'probe mut self,
         target: &'probe mut Target,
@@ -72,6 +87,8 @@ impl CombinedCoreState {
             );
         };
         let debug_sequence = sequence.clone();
+        let debug_base = options.debug_base;
+        let cti_base = options.cti_base;
         debug_sequence.on_attach(
             &mut **arm_interface,
             &self.arm_memory_ap(),
@@ -79,62 +96,50 @@ impl CombinedCoreState {
             target,
         )?;
 
-        let name = &target.cores[self.id].name;
         let memory = arm_interface.memory_interface(&self.arm_memory_ap())?;
 
-        Ok(match &mut self.specific_state {
+        let (common, specific) = self.split(target);
+        Ok(match specific {
             SpecificCoreState::Armv6m(s) => Core::new(
-                self.id,
-                name,
-                target,
+                common,
                 crate::architecture::arm::armv6m::Armv6m::new(memory, s, debug_sequence)?,
             ),
             SpecificCoreState::Armv7a(s) => Core::new(
-                self.id,
-                name,
-                target,
+                common,
                 crate::architecture::arm::armv7ar::Armv7ar::new(
                     memory,
                     s,
-                    options.debug_base.expect("base_address not specified"),
+                    debug_base.expect("base_address not specified"),
                     debug_sequence,
                     CoreType::Armv7a,
                 )?,
             ),
             SpecificCoreState::Armv7r(s) => Core::new(
-                self.id,
-                name,
-                target,
+                common,
                 crate::architecture::arm::armv7ar::Armv7ar::new(
                     memory,
                     s,
-                    options.debug_base.expect("base_address not specified"),
+                    debug_base.expect("base_address not specified"),
                     debug_sequence,
                     CoreType::Armv7r,
                 )?,
             ),
             SpecificCoreState::Armv7m(s) | SpecificCoreState::Armv7em(s) => Core::new(
-                self.id,
-                name,
-                target,
+                common,
                 crate::architecture::arm::armv7m::Armv7m::new(memory, s, debug_sequence)?,
             ),
             SpecificCoreState::Armv8a(s) => Core::new(
-                self.id,
-                name,
-                target,
+                common,
                 crate::architecture::arm::armv8a::Armv8a::new(
                     memory,
                     s,
-                    options.debug_base.expect("base_address not specified"),
-                    options.cti_base.expect("cti_address not specified"),
+                    debug_base.expect("base_address not specified"),
+                    cti_base.expect("cti_address not specified"),
                     debug_sequence,
                 )?,
             ),
             SpecificCoreState::Armv8m(s) => Core::new(
-                self.id,
-                name,
-                target,
+                common,
                 crate::architecture::arm::armv8m::Armv8m::new(memory, s, debug_sequence)?,
             ),
             _ => {
@@ -199,8 +204,6 @@ impl CombinedCoreState {
         target: &'probe Target,
         mut interface: RiscvCommunicationInterface<'probe>,
     ) -> Result<Core<'probe>, Error> {
-        let name = &target.cores[self.id].name;
-
         let ResolvedCoreOptions::Riscv { options, sequence } = &self.core_state.core_access_options
         else {
             unreachable!(
@@ -216,17 +219,14 @@ impl CombinedCoreState {
             .memory_access_config()
             .set_target_overrides(&options.memory_access);
 
-        match &mut self.specific_state {
+        let (common, specific) = self.split(target);
+        match specific {
             SpecificCoreState::Riscv(s) => Ok(Core::new(
-                self.id,
-                name,
-                target,
+                common,
                 crate::architecture::riscv::Riscv32::new(interface, s, debug_sequence)?,
             )),
             SpecificCoreState::Riscv64(s) => Ok(Core::new(
-                self.id,
-                name,
-                target,
+                common,
                 Riscv64::new(interface, s, debug_sequence)?,
             )),
             _ => unreachable!(
@@ -241,8 +241,6 @@ impl CombinedCoreState {
         target: &'probe Target,
         interface: XtensaCommunicationInterface<'probe>,
     ) -> Result<Core<'probe>, Error> {
-        let name = &target.cores[self.id].name;
-
         let ResolvedCoreOptions::Xtensa { sequence, .. } = &self.core_state.core_access_options
         else {
             unreachable!(
@@ -252,7 +250,8 @@ impl CombinedCoreState {
         };
         let debug_sequence = sequence.clone();
 
-        let SpecificCoreState::Xtensa(s) = &mut self.specific_state else {
+        let (common, specific) = self.split(target);
+        let SpecificCoreState::Xtensa(s) = specific else {
             unreachable!(
                 "The stored core state is not compatible with the Xtensa architecture. \
                 This should never happen. Please file a bug if it does."
@@ -260,9 +259,7 @@ impl CombinedCoreState {
         };
 
         Ok(Core::new(
-            self.id,
-            name,
-            target,
+            common,
             crate::architecture::xtensa::Xtensa::new(interface, s, debug_sequence)?,
         ))
     }
