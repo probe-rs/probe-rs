@@ -693,7 +693,7 @@ impl CoreDriver for Armv6m<'_> {
         })
     }
 
-    fn restart(&mut self) -> Result<(), Error> {
+    fn resume(&mut self) -> Result<(), Error> {
         self.state.semihosting_command = None;
         self.state.clear_pending_step();
 

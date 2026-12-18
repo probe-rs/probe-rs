@@ -172,7 +172,7 @@ impl<'probe> Xtensa<'probe> {
                 self.sequence.on_connect(&mut self.interface)?;
 
                 if was_running {
-                    self.restart()?;
+                    self.resume()?;
                 }
             }
         }
@@ -329,7 +329,7 @@ impl<'probe> Xtensa<'probe> {
         let result = op(self);
 
         if was_running {
-            self.restart()?;
+            self.resume()?;
         }
 
         result
@@ -536,7 +536,7 @@ impl CoreDriver for Xtensa<'_> {
         self.core_info()
     }
 
-    fn restart(&mut self) -> Result<(), Error> {
+    fn resume(&mut self) -> Result<(), Error> {
         self.state.current_instruction = CurrentInstruction::Undecoded;
         self.interface.resume_core()?;
         self.common.set_status(CoreStatus::Running);
@@ -546,7 +546,7 @@ impl CoreDriver for Xtensa<'_> {
     fn reset(&mut self) -> Result<(), Error> {
         self.reset_and_halt(Duration::from_millis(500))?;
 
-        self.restart()
+        self.resume()
     }
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {

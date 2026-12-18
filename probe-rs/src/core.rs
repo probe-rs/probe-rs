@@ -110,9 +110,9 @@ pub(crate) trait CoreDriver: CoreInterface {
     /// returns a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) otherwise.
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error>;
 
-    /// Restarts the halted core at its program counter. A breakpoint on that instruction halts the
+    /// Resumes the halted core at its program counter. A breakpoint on that instruction halts the
     /// core again before the instruction executes. [`Core::run`] steps past it first.
-    fn restart(&mut self) -> Result<(), Error>;
+    fn resume(&mut self) -> Result<(), Error>;
 
     /// Reset the core, and then continue to execute instructions. If the core
     /// should be halted after reset, use the [`reset_and_halt`] function.
@@ -316,7 +316,7 @@ impl<'probe> Core<'probe> {
         if self.core_halted()? && !self.pc_written() {
             self.step_past_breakpoint()?;
         }
-        self.inner.restart()
+        self.inner.resume()
     }
 
     /// Reset the core, and then continue to execute instructions. If the core
@@ -358,7 +358,7 @@ impl<'probe> Core<'probe> {
     }
 
     /// Executes the instruction of a breakpoint at the program counter, or skips a breakpoint
-    /// instruction, so that a restart does not halt on the same breakpoint again.
+    /// instruction, so that resuming does not halt on the same breakpoint again.
     fn step_past_breakpoint(&mut self) -> Result<(), Error> {
         if self.inner.skip_breakpoint_instruction()?.is_some() {
             return Ok(());

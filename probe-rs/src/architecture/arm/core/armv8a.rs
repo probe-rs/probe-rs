@@ -791,7 +791,7 @@ impl<'probe> Armv8a<'probe> {
 
         // restore halt status
         if !original_halt_status {
-            self.restart()?;
+            self.resume()?;
         }
         result
     }
@@ -1376,7 +1376,7 @@ impl CoreDriver for Armv8a<'_> {
         })
     }
 
-    fn restart(&mut self) -> Result<(), Error> {
+    fn resume(&mut self) -> Result<(), Error> {
         if matches!(self.common.status, CoreStatus::Running) {
             return Ok(());
         }
@@ -1490,7 +1490,7 @@ impl CoreDriver for Armv8a<'_> {
         self.memory.write_word_32(edecr_address, edecr.into())?;
 
         // Resume
-        self.restart()?;
+        self.resume()?;
 
         // Wait for halt
         self.wait_for_core_halted(Duration::from_millis(100))?;
@@ -2576,7 +2576,7 @@ mod test {
     }
 
     #[test]
-    fn armv8a_restart() {
+    fn armv8a_resume() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
         let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
@@ -2604,7 +2604,7 @@ mod test {
         )
         .unwrap();
 
-        armv8a.restart().unwrap();
+        armv8a.resume().unwrap();
     }
 
     #[test]

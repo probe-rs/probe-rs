@@ -732,7 +732,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
         Ok(self.interface.core_info()?)
     }
 
-    fn restart(&mut self) -> Result<(), Error> {
+    fn resume(&mut self) -> Result<(), Error> {
         self.resume_core()
     }
 
