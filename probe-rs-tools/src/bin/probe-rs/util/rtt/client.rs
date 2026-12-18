@@ -313,8 +313,6 @@ impl RttClient {
         let Some(target) = &mut self.target else {
             return Ok(&[]);
         };
-        // The length, not the data: returning a borrow of `self.target` here would keep it
-        // borrowed in the arms that reset it.
         let read = match target.poll_channel(core, channel).map(<[u8]>::len) {
             Ok(read) => read,
 
