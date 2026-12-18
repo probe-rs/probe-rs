@@ -556,7 +556,7 @@ impl<'probe> Armv7ar<'probe> {
         stepped?;
 
         self.update_status()?;
-        self.restart()
+        self.resume()
     }
 
     fn step_over_vector(&mut self) -> Result<CoreInformation, Error> {
@@ -620,7 +620,7 @@ impl<'probe> Armv7ar<'probe> {
         let result = op(self);
 
         if was_running {
-            self.restart()?
+            self.resume()?
         }
 
         result
@@ -988,7 +988,7 @@ impl CoreInterface for Armv7ar<'_> {
         })
     }
 
-    fn restart(&mut self) -> Result<(), Error> {
+    fn resume(&mut self) -> Result<(), Error> {
         if matches!(self.common.status, CoreStatus::Running) {
             return Ok(());
         }
@@ -1142,7 +1142,7 @@ impl CoreInterface for Armv7ar<'_> {
 
         // Resume and wait for halt
         let stepped = self
-            .restart()
+            .resume()
             .and_then(|()| self.wait_for_core_halted(Duration::from_millis(100)));
 
         // Reset breakpoint
@@ -2655,7 +2655,7 @@ mod test {
     }
 
     #[test]
-    fn armv7a_restart() {
+    fn armv7a_resume() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
         let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
@@ -2709,7 +2709,7 @@ mod test {
         )
         .unwrap();
 
-        armv7ar.restart().unwrap();
+        armv7ar.resume().unwrap();
     }
 
     #[test]

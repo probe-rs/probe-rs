@@ -262,7 +262,7 @@ impl CoreInterface for Armv8m<'_> {
             pc: pc_value.try_into()?,
         })
     }
-    fn restart(&mut self) -> Result<(), Error> {
+    fn resume(&mut self) -> Result<(), Error> {
         self.state.semihosting_command = None;
         self.state.clear_pending_step();
 
