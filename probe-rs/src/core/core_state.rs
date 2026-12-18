@@ -5,7 +5,7 @@ use probe_rs_target::{
 };
 
 use crate::{
-    Core, CoreStatus, CoreType, Error, Target,
+    Core, CoreType, Error, Target,
     architecture::{
         arm::{
             ApV2Address, ArmDebugInterface, FullyQualifiedApAddress,
@@ -36,10 +36,7 @@ use crate::{
 /// The state of a core that the session keeps between attaches.
 #[derive(Debug)]
 pub(crate) struct CombinedCoreState {
-    id: usize,
-
-    /// The status of the core when it was last read or changed.
-    status: CoreStatus,
+    common: CommonCoreState,
 
     arch: ArchCoreState,
 }
@@ -233,14 +230,13 @@ impl CombinedCoreState {
         core_type: CoreType,
     ) -> Result<Self, Error> {
         Ok(Self {
-            id,
-            status: CoreStatus::Unknown,
+            common: CommonCoreState::new(id),
             arch: ArchCoreState::new(target, options, core_type)?,
         })
     }
 
     pub fn id(&self) -> usize {
-        self.id
+        self.common.id
     }
 
     pub fn core_type(&self) -> CoreType {
@@ -288,27 +284,33 @@ impl CombinedCoreState {
 
         let memory = arm_interface.memory_interface(&memory_ap)?;
 
-        let common = CommonCoreState::new(self.id, target, &mut self.status);
+        let common = &mut self.common;
         Ok(match core {
-            ArmCore::V6m(s) => Core::new(Armv6m::new(memory, s, common, sequence)?),
-            ArmCore::V7m(s) => Core::new(Armv7m::new(memory, s, common, sequence)?),
-            ArmCore::V8m(s) => Core::new(Armv8m::new(memory, s, common, sequence)?),
-            ArmCore::V7a(s) | ArmCore::V7r(s) => Core::new(Armv7ar::new(
-                memory,
-                s,
-                common,
-                options.debug_base.expect("base_address not specified"),
-                sequence,
-                core_type,
-            )?),
-            ArmCore::V8a(s) => Core::new(Armv8a::new(
-                memory,
-                s,
-                common,
-                options.debug_base.expect("base_address not specified"),
-                options.cti_base.expect("cti_address not specified"),
-                sequence,
-            )?),
+            ArmCore::V6m(s) => Core::new(target, Armv6m::new(memory, s, common, sequence)?),
+            ArmCore::V7m(s) => Core::new(target, Armv7m::new(memory, s, common, sequence)?),
+            ArmCore::V8m(s) => Core::new(target, Armv8m::new(memory, s, common, sequence)?),
+            ArmCore::V7a(s) | ArmCore::V7r(s) => Core::new(
+                target,
+                Armv7ar::new(
+                    memory,
+                    s,
+                    common,
+                    options.debug_base.expect("base_address not specified"),
+                    sequence,
+                    core_type,
+                )?,
+            ),
+            ArmCore::V8a(s) => Core::new(
+                target,
+                Armv8a::new(
+                    memory,
+                    s,
+                    common,
+                    options.debug_base.expect("base_address not specified"),
+                    options.cti_base.expect("cti_address not specified"),
+                    sequence,
+                )?,
+            ),
         })
     }
 
@@ -370,11 +372,11 @@ impl CombinedCoreState {
             .memory_access_config()
             .set_target_overrides(&options.memory_access);
 
-        let common = CommonCoreState::new(self.id, target, &mut self.status);
+        let common = &mut self.common;
         Ok(if *is_64_bit {
-            Core::new(Riscv64::new(interface, state, common, sequence)?)
+            Core::new(target, Riscv64::new(interface, state, common, sequence)?)
         } else {
-            Core::new(Riscv32::new(interface, state, common, sequence)?)
+            Core::new(target, Riscv32::new(interface, state, common, sequence)?)
         })
     }
 
@@ -391,8 +393,11 @@ impl CombinedCoreState {
         };
         let sequence = sequence.clone();
 
-        let common = CommonCoreState::new(self.id, target, &mut self.status);
-        Ok(Core::new(Xtensa::new(interface, state, common, sequence)?))
+        let common = &mut self.common;
+        Ok(Core::new(
+            target,
+            Xtensa::new(interface, state, common, sequence)?,
+        ))
     }
 
     /// Get the memory AP for this core.

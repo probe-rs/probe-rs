@@ -29,7 +29,7 @@ pub struct CoreInformation {
 /// A generic interface to control a MCU core.
 pub trait CoreInterface: MemoryInterface {
     /// Returns the state of the core that is the same for every architecture.
-    fn common_state(&self) -> &CommonCoreState<'_>;
+    fn common_state(&self) -> &CommonCoreState;
 
     /// Wait until the core is halted. If the core does not halt on its own,
     /// a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) error will be returned.
@@ -179,54 +179,32 @@ pub trait CoreInterface: MemoryInterface {
 /// to allow potential other shareholders of the session struct to grab a core handle too.
 pub struct Core<'probe> {
     inner: Box<dyn CoreInterface + 'probe>,
+    target: &'probe Target,
 }
 
-/// The state of a core that is the same for every architecture. The architecture code holds it
-/// and keeps it up to date.
-pub struct CommonCoreState<'probe> {
+/// The state of a core that is the same for every architecture. The session keeps it between
+/// attaches, and the architecture code keeps it up to date.
+#[derive(Debug)]
+pub struct CommonCoreState {
     pub(crate) id: usize,
-    pub(crate) name: &'probe str,
-    pub(crate) target: &'probe Target,
 
     /// The status of the core when it was last read or changed.
-    pub(crate) status: &'probe mut CoreStatus,
+    pub(crate) status: CoreStatus,
 }
 
-impl<'probe> CommonCoreState<'probe> {
-    /// Creates the common state of core `id` of `target`.
-    pub(crate) fn new(id: usize, target: &'probe Target, status: &'probe mut CoreStatus) -> Self {
+impl CommonCoreState {
+    /// Creates the common state of core `id`.
+    pub(crate) fn new(id: usize) -> Self {
         Self {
             id,
-            name: &target.cores[id].name,
-            target,
-            status,
+            status: CoreStatus::Unknown,
         }
     }
 
-    /// A common state for an architecture's unit tests, with a target that describes nothing.
+    /// A common state for an architecture's unit tests.
     #[cfg(test)]
-    pub(crate) fn for_test(status: &'probe mut CoreStatus) -> Self {
-        let target = Box::leak(Box::new(Target {
-            name: "test".to_string(),
-            cores: Vec::new(),
-            memory_ports: Vec::new(),
-            flash_algorithms: Vec::new(),
-            memory_map: Vec::new(),
-            source: probe_rs_target::TargetDescriptionSource::Generic,
-            debug_sequence: crate::config::DebugSequence::Arm(
-                crate::architecture::arm::sequences::DefaultArmSequence::create(),
-            ),
-            rtt_scan_regions: Default::default(),
-            jtag: None,
-            default_format: None,
-            skip_reset_on_ram_boot: false,
-        }));
-        Self {
-            id: 0,
-            name: "main",
-            target,
-            status,
-        }
+    pub(crate) fn for_test(status: CoreStatus) -> Self {
+        Self { id: 0, status }
     }
 }
 
@@ -249,30 +227,30 @@ impl<'probe> Core<'probe> {
     }
 
     /// Create a new [`Core`].
-    pub(crate) fn new(core: impl CoreInterface + 'probe) -> Core<'probe> {
+    pub(crate) fn new(target: &'probe Target, core: impl CoreInterface + 'probe) -> Core<'probe> {
         Self {
             inner: Box::new(core),
+            target,
         }
     }
 
     /// Returns the memory regions associated with this core.
     pub fn memory_regions(&self) -> impl Iterator<Item = &MemoryRegion> {
-        let state = self.inner.common_state();
-        state
-            .target
+        let name = self.name();
+        self.target
             .memory_map
             .iter()
-            .filter(|r| r.cores().iter().any(|m| m == state.name))
+            .filter(move |r| r.cores().iter().any(|m| m == name))
     }
 
     /// Returns the name of the core.
     pub fn name(&self) -> &str {
-        self.inner.common_state().name
+        &self.target.cores[self.id()].name
     }
 
     /// Returns the target descriptor of the current `Session`.
     pub fn target(&self) -> &Target {
-        self.inner.common_state().target
+        self.target
     }
 
     /// Returns the ID of this core.
@@ -579,7 +557,7 @@ impl<'probe> Core<'probe> {
 }
 
 impl CoreInterface for Core<'_> {
-    fn common_state(&self) -> &CommonCoreState<'_> {
+    fn common_state(&self) -> &CommonCoreState {
         self.inner.common_state()
     }
 
