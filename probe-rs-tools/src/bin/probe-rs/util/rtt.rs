@@ -95,9 +95,6 @@ impl RttConfig {
 pub struct RttActiveUpChannel {
     pub up_channel: UpChannel,
 
-    rtt_buffer: Box<[u8]>,
-    bytes_buffered: usize,
-
     /// If set, the original mode of the channel before we first changed it. Upon exit we should do
     /// our best to restore the original mode.
     original_mode: Option<ChannelMode>,
@@ -106,8 +103,6 @@ pub struct RttActiveUpChannel {
 impl RttActiveUpChannel {
     pub fn new(up_channel: UpChannel) -> Self {
         Self {
-            rtt_buffer: vec![0; up_channel.buffer_size().max(1)].into_boxed_slice(),
-            bytes_buffered: 0,
             up_channel,
             original_mode: None,
         }
@@ -139,17 +134,6 @@ impl RttActiveUpChannel {
 
     pub fn number(&self) -> u32 {
         self.up_channel.number() as u32
-    }
-
-    /// Reads available channel data into the internal buffer.
-    pub fn poll(&mut self, core: &mut impl MemoryInterface) -> Result<(), Error> {
-        self.bytes_buffered = self.up_channel.read(core, self.rtt_buffer.as_mut())?;
-        Ok(())
-    }
-
-    /// Returns the buffered data.
-    pub fn buffered_data(&self) -> &[u8] {
-        &self.rtt_buffer[..self.bytes_buffered]
     }
 
     /// Clean up temporary changes made to the channel.
@@ -209,6 +193,8 @@ pub struct RttConnection {
     control_block_size: u64,
     pub active_up_channels: Vec<RttActiveUpChannel>,
     pub active_down_channels: Vec<RttActiveDownChannel>,
+    /// The data of the last poll of any up channel, as large as the largest up channel.
+    poll_buffer: Box<[u8]>,
 }
 
 impl RttConnection {
@@ -229,11 +215,18 @@ impl RttConnection {
             .map(RttActiveDownChannel::new)
             .collect::<Vec<_>>();
 
+        let poll_size = active_up_channels
+            .iter()
+            .map(RttActiveUpChannel::buffer_size)
+            .max()
+            .unwrap_or_default();
+
         Ok(Self {
             control_block_addr,
             control_block_size,
             active_up_channels,
             active_down_channels,
+            poll_buffer: vec![0; poll_size].into_boxed_slice(),
         })
     }
 
@@ -257,28 +250,19 @@ impl RttConnection {
         port_reaching(target, &self.memory_ranges().collect::<Vec<_>>())
     }
 
-    /// Polls the RTT target on all channels and returns available data.
-    /// An error on any channel will return an error instead of incomplete data.
+    /// Reads the available data of an up channel.
     pub fn poll_channel(
         &mut self,
         core: &mut impl MemoryInterface,
         channel_idx: u32,
-    ) -> Result<(), Error> {
+    ) -> Result<&[u8], Error> {
         let channel_idx = channel_idx as usize;
-        if let Some(channel) = self.active_up_channels.get_mut(channel_idx) {
-            channel.poll(core)
-        } else {
-            Err(Error::MissingChannel(channel_idx))
-        }
-    }
-
-    pub fn channel_data(&self, channel_idx: u32) -> Result<&[u8], Error> {
-        let channel_idx = channel_idx as usize;
-        if let Some(channel) = self.active_up_channels.get(channel_idx) {
-            Ok(channel.buffered_data())
-        } else {
-            Err(Error::MissingChannel(channel_idx))
-        }
+        let channel = self
+            .active_up_channels
+            .get_mut(channel_idx)
+            .ok_or(Error::MissingChannel(channel_idx))?;
+        let read = channel.up_channel.read(core, &mut self.poll_buffer)?;
+        Ok(&self.poll_buffer[..read])
     }
 
     /// Send data to a down channel, returning how many bytes it accepted.
@@ -317,7 +301,34 @@ impl RttConnection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use probe_rs::rtt;
+    use probe_rs::{rtt, test::MockMemory};
+
+    #[test]
+    fn each_poll_returns_the_data_of_its_own_channel() {
+        const CONTROL_BLOCK: u64 = 0x2000_0000;
+        const LARGE: u32 = 0x2000_1000;
+        const SMALL: u32 = 0x2000_2000;
+
+        let mut memory = MockMemory::new();
+        let mut control_block = Rtt::RTT_ID.to_vec();
+        // Two up channels without a name: buffer, size, write and read offsets, flags.
+        for word in [2, 0, 0, SMALL, 16, 3, 0, 0, 0, LARGE, 64, 40, 0, 0] {
+            control_block.extend_from_slice(&u32::to_le_bytes(word));
+        }
+        memory.add_range(CONTROL_BLOCK, control_block);
+        memory.add_range(LARGE.into(), vec![1; 64]);
+        memory.add_range(SMALL.into(), vec![2; 16]);
+
+        let target = rtt::RttTarget {
+            is_64_bit: false,
+            memory_regions: vec![],
+        };
+        let rtt = Rtt::attach_at(&mut memory, &target, CONTROL_BLOCK).unwrap();
+        let mut connection = RttConnection::new(rtt).unwrap();
+
+        assert_eq!(connection.poll_channel(&mut memory, 1).unwrap(), [1; 40]);
+        assert_eq!(connection.poll_channel(&mut memory, 0).unwrap(), [2; 3]);
+    }
 
     #[test]
     fn channel_mode_wire_conversion_round_trips() {
