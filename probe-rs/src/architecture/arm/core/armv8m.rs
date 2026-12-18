@@ -13,6 +13,7 @@ use super::{
         CORTEX_M_CORE_REGISTERS, CORTEX_M_WITH_FP_CORE_REGISTERS, FP, PC, RA, SP,
     },
 };
+use crate::core::CommonCoreState;
 use crate::{
     Architecture, BreakpointCause, CoreInformation, CoreInterface, CoreRegister, CoreStatus,
     CoreType, HaltReason, InstructionSet, MemoryInterface, MemoryMappedRegister,
@@ -37,6 +38,9 @@ pub struct Armv8m<'probe> {
 
     state: &'probe mut CortexMState,
 
+    /// The state of the core that is the same for every architecture.
+    common: CommonCoreState<'probe>,
+
     /// True if the core implements the security extension.
     security: bool,
 
@@ -47,6 +51,7 @@ impl<'probe> Armv8m<'probe> {
     pub(crate) fn new(
         mut memory: Box<dyn ArmMemoryInterface + 'probe>,
         state: &'probe mut CortexMState,
+        common: CommonCoreState<'probe>,
         sequence: Arc<dyn ArmDebugSequence>,
     ) -> Result<Self, Error> {
         if !state.initialized() {
@@ -75,7 +80,7 @@ impl<'probe> Armv8m<'probe> {
 
             memory.write_word_32(Dfsr::get_mmio_address(), dfsr_clear.into())?;
 
-            state.current_state = core_state;
+            *common.status = core_state;
             state.fp_present = Mvfr0(memory.read_word_32(Mvfr0::get_mmio_address())?).fp_present();
 
             state.initialize();
@@ -88,13 +93,14 @@ impl<'probe> Armv8m<'probe> {
         Ok(Self {
             memory,
             state,
+            common,
             security,
             sequence,
         })
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, &mut self.state.current_state, new_status);
+        super::update_core_status(&mut self.memory, self.common.status, new_status);
     }
 
     /// Poll the status until `predicate` accepts it, and return that status.
@@ -128,8 +134,11 @@ impl<'probe> Armv8m<'probe> {
     fn read_status(&mut self, expect_halt: bool) -> Result<CoreStatus, Error> {
         let (dhcsr, dfsr) = read_debug_status(&mut *self.memory, expect_halt)?;
 
-        self.state
-            .restore_after_debug_reset(&mut *self.memory, dhcsr.c_debugen())?;
+        self.state.restore_after_debug_reset(
+            &mut *self.memory,
+            self.common.status,
+            dhcsr.c_debugen(),
+        )?;
 
         if dhcsr.s_lockup() {
             tracing::debug!(
@@ -144,7 +153,7 @@ impl<'probe> Armv8m<'probe> {
 
         if dhcsr.s_sleep() {
             // Check if we assumed the core to be halted
-            if self.state.current_state.is_halted() {
+            if self.common.status.is_halted() {
                 tracing::warn!("Expected core to be halted, but core is running");
             }
 
@@ -164,18 +173,18 @@ impl<'probe> Armv8m<'probe> {
 
             // If the core was halted before, we cannot read the halt reason from the chip,
             // because we clear it directly after reading.
-            if self.state.current_state.is_halted() {
+            if self.common.status.is_halted() {
                 // There shouldn't be any bits set, otherwise it means
                 // that the reason for the halt has changed. No bits set
                 // means that we have an unknown HaltReason.
                 if reason == HaltReason::Unknown {
-                    tracing::debug!("Cached halt reason: {:?}", self.state.current_state);
-                    return Ok(self.state.current_state);
+                    tracing::debug!("Cached halt reason: {:?}", *self.common.status);
+                    return Ok(*self.common.status);
                 }
 
                 tracing::debug!(
                     "Reason for halt has changed, old reason was {:?}, new reason is {:?}",
-                    &self.state.current_state,
+                    &*self.common.status,
                     &reason
                 );
             }
@@ -200,7 +209,7 @@ impl<'probe> Armv8m<'probe> {
         }
 
         // Core is neither halted nor sleeping, so we assume it is running.
-        if self.state.current_state.is_halted() {
+        if self.common.status.is_halted() {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
@@ -211,6 +220,10 @@ impl<'probe> Armv8m<'probe> {
 }
 
 impl CoreInterface for Armv8m<'_> {
+    fn common_state(&self) -> &CommonCoreState<'_> {
+        &self.common
+    }
+
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         // Wait until halted state is active again.
         self.wait_for_status(timeout, |s| s.is_halted())?;
@@ -223,11 +236,12 @@ impl CoreInterface for Armv8m<'_> {
     }
 
     fn status(&mut self) -> Result<crate::core::CoreStatus, Error> {
-        self.read_status(self.state.current_state.is_halted())
+        self.read_status(self.common.status.is_halted())
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.state.check_debug_reset(&mut *self.memory)?;
+        self.state
+            .check_debug_reset(&mut *self.memory, self.common.status)?;
         self.state.clear_pending_step();
         self.state.pc_written = false;
 
@@ -342,7 +356,7 @@ impl CoreInterface for Armv8m<'_> {
     fn step(&mut self) -> Result<CoreInformation, Error> {
         // First check if we stopped on a breakpoint, because this requires special handling before we can continue.
         let breakpoint_at_pc = if matches!(
-            self.state.current_state,
+            *self.common.status,
             CoreStatus::Halted(HaltReason::Breakpoint(_))
         ) {
             let pc_before_step = self.read_core_reg(self.program_counter().into())?;
@@ -409,7 +423,7 @@ impl CoreInterface for Armv8m<'_> {
     }
 
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        if self.state.current_state.is_halted() {
+        if self.common.status.is_halted() {
             let value = super::cortex_m::read_core_reg(&mut *self.memory, address)?;
             Ok(value.into())
         } else {
@@ -418,7 +432,7 @@ impl CoreInterface for Armv8m<'_> {
     }
 
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
-        if self.state.current_state.is_halted() {
+        if self.common.status.is_halted() {
             super::cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
             if address == self.program_counter().id() {
                 self.state.pc_written = true;
@@ -584,8 +598,12 @@ impl CoreInterface for Armv8m<'_> {
 
     #[tracing::instrument(skip(self))]
     fn enable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
-        self.state
-            .enable_vector_catch(&mut *self.memory, condition, self.security)
+        self.state.enable_vector_catch(
+            &mut *self.memory,
+            self.common.status,
+            condition,
+            self.security,
+        )
     }
 
     fn disable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {

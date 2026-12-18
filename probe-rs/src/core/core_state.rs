@@ -1,5 +1,5 @@
 use crate::{
-    Core, CoreType, Error, Target,
+    Core, CoreStatus, CoreType, Error, Target,
     architecture::{
         arm::{
             ApV2Address, ArmDebugInterface, FullyQualifiedApAddress,
@@ -61,7 +61,7 @@ impl CombinedCoreState {
     }
 
     /// Splits the state into the part that is the same for every architecture and the
-    /// architecture-specific part.
+    /// architecture-specific part. The architecture code holds and updates both.
     fn split<'probe>(
         &'probe mut self,
         target: &'probe Target,
@@ -70,6 +70,7 @@ impl CombinedCoreState {
             id: self.id,
             name: &target.cores[self.id].name,
             target,
+            status: &mut self.core_state.status,
         };
         (common, &mut self.specific_state)
     }
@@ -101,46 +102,43 @@ impl CombinedCoreState {
         let (common, specific) = self.split(target);
         Ok(match specific {
             SpecificCoreState::Armv6m(s) => Core::new(
-                common,
-                crate::architecture::arm::armv6m::Armv6m::new(memory, s, debug_sequence)?,
+                crate::architecture::arm::armv6m::Armv6m::new(memory, s, common, debug_sequence)?,
             ),
-            SpecificCoreState::Armv7a(s) => Core::new(
-                common,
-                crate::architecture::arm::armv7ar::Armv7ar::new(
+            SpecificCoreState::Armv7a(s) => {
+                Core::new(crate::architecture::arm::armv7ar::Armv7ar::new(
                     memory,
                     s,
+                    common,
                     debug_base.expect("base_address not specified"),
                     debug_sequence,
                     CoreType::Armv7a,
-                )?,
-            ),
-            SpecificCoreState::Armv7r(s) => Core::new(
-                common,
-                crate::architecture::arm::armv7ar::Armv7ar::new(
+                )?)
+            }
+            SpecificCoreState::Armv7r(s) => {
+                Core::new(crate::architecture::arm::armv7ar::Armv7ar::new(
                     memory,
                     s,
+                    common,
                     debug_base.expect("base_address not specified"),
                     debug_sequence,
                     CoreType::Armv7r,
-                )?,
-            ),
+                )?)
+            }
             SpecificCoreState::Armv7m(s) | SpecificCoreState::Armv7em(s) => Core::new(
-                common,
-                crate::architecture::arm::armv7m::Armv7m::new(memory, s, debug_sequence)?,
+                crate::architecture::arm::armv7m::Armv7m::new(memory, s, common, debug_sequence)?,
             ),
-            SpecificCoreState::Armv8a(s) => Core::new(
-                common,
-                crate::architecture::arm::armv8a::Armv8a::new(
+            SpecificCoreState::Armv8a(s) => {
+                Core::new(crate::architecture::arm::armv8a::Armv8a::new(
                     memory,
                     s,
+                    common,
                     debug_base.expect("base_address not specified"),
                     cti_base.expect("cti_address not specified"),
                     debug_sequence,
-                )?,
-            ),
+                )?)
+            }
             SpecificCoreState::Armv8m(s) => Core::new(
-                common,
-                crate::architecture::arm::armv8m::Armv8m::new(memory, s, debug_sequence)?,
+                crate::architecture::arm::armv8m::Armv8m::new(memory, s, common, debug_sequence)?,
             ),
             _ => {
                 unreachable!(
@@ -221,14 +219,18 @@ impl CombinedCoreState {
 
         let (common, specific) = self.split(target);
         match specific {
-            SpecificCoreState::Riscv(s) => Ok(Core::new(
+            SpecificCoreState::Riscv(s) => Ok(Core::new(crate::architecture::riscv::Riscv32::new(
+                interface,
+                s,
                 common,
-                crate::architecture::riscv::Riscv32::new(interface, s, debug_sequence)?,
-            )),
-            SpecificCoreState::Riscv64(s) => Ok(Core::new(
+                debug_sequence,
+            )?)),
+            SpecificCoreState::Riscv64(s) => Ok(Core::new(Riscv64::new(
+                interface,
+                s,
                 common,
-                Riscv64::new(interface, s, debug_sequence)?,
-            )),
+                debug_sequence,
+            )?)),
             _ => unreachable!(
                 "The stored core state is not compatible with the RISC-V architecture. \
                 This should never happen. Please file a bug if it does."
@@ -258,10 +260,12 @@ impl CombinedCoreState {
             );
         };
 
-        Ok(Core::new(
+        Ok(Core::new(crate::architecture::xtensa::Xtensa::new(
+            interface,
+            s,
             common,
-            crate::architecture::xtensa::Xtensa::new(interface, s, debug_sequence)?,
-        ))
+            debug_sequence,
+        )?))
     }
 
     /// Get the memory AP for this core.
@@ -279,6 +283,9 @@ impl CombinedCoreState {
 pub struct CoreState {
     /// Information needed to access the core
     core_access_options: ResolvedCoreOptions,
+
+    /// The status of the core when it was last read or changed.
+    status: CoreStatus,
 }
 
 impl CoreState {
@@ -286,6 +293,7 @@ impl CoreState {
     pub fn new(core_access_options: ResolvedCoreOptions) -> Self {
         Self {
             core_access_options,
+            status: CoreStatus::Unknown,
         }
     }
 

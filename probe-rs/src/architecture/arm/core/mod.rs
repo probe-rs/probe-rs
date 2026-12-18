@@ -139,8 +139,6 @@ pub struct CortexMState {
 
     hw_breakpoints_enabled: bool,
 
-    current_state: CoreStatus,
-
     fp_present: bool,
 
     /// The semihosting command that was decoded at the current program counter
@@ -167,7 +165,6 @@ impl CortexMState {
         Self {
             initialized: false,
             hw_breakpoints_enabled: false,
-            current_state: CoreStatus::Unknown,
             fp_present: false,
             semihosting_command: None,
             pending_step: false,
@@ -178,14 +175,14 @@ impl CortexMState {
 
     /// Returns whether halting debug was on when the state was last updated. A halt and a vector
     /// catch both need it.
-    fn expects_halting_debug(&self) -> bool {
-        self.current_state.is_halted() || self.vector_catches != 0
+    fn expects_halting_debug(&self, status: CoreStatus) -> bool {
+        status.is_halted() || self.vector_catches != 0
     }
 
     /// Forgets what a reset of the debug logic clears, except the vector catches.
-    fn forget_debug_state(&mut self) {
+    fn forget_debug_state(&mut self, status: &mut CoreStatus) {
         self.hw_breakpoints_enabled = false;
-        self.current_state = CoreStatus::Unknown;
+        *status = CoreStatus::Unknown;
         self.semihosting_command = None;
         self.pending_step = false;
         self.pc_written = false;
@@ -230,8 +227,6 @@ impl CortexMState {
 pub struct CortexARState {
     initialized: bool,
 
-    current_state: CoreStatus,
-
     // Is the core currently in a 64-bit mode?
     is_64_bit: bool,
 
@@ -252,7 +247,6 @@ impl CortexARState {
     pub(crate) fn new() -> Self {
         Self {
             initialized: false,
-            current_state: CoreStatus::Unknown,
             is_64_bit: false,
             register_cache: vec![],
             fp_reg_count: 0,

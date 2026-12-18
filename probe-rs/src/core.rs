@@ -36,6 +36,9 @@ pub struct CoreInformation {
 
 /// A generic interface to control a MCU core.
 pub trait CoreInterface: MemoryInterface {
+    /// Returns the state of the core that is the same for every architecture.
+    fn common_state(&self) -> &CommonCoreState<'_>;
+
     /// Wait until the core is halted. If the core does not halt on its own,
     /// a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) error will be returned.
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error>;
@@ -183,15 +186,46 @@ pub trait CoreInterface: MemoryInterface {
 /// As soon as you did your atomic task (e.g. halt the core, read the core state and all other debug relevant info) you should drop this object,
 /// to allow potential other shareholders of the session struct to grab a core handle too.
 pub struct Core<'probe> {
-    state: CommonCoreState<'probe>,
     inner: Box<dyn CoreInterface + 'probe>,
 }
 
-/// The state of a [`Core`] that is the same for every architecture.
-pub(crate) struct CommonCoreState<'probe> {
+/// The state of a core that is the same for every architecture. The architecture code holds it
+/// and keeps it up to date.
+pub struct CommonCoreState<'probe> {
     pub(crate) id: usize,
     pub(crate) name: &'probe str,
     pub(crate) target: &'probe Target,
+
+    /// The status of the core when it was last read or changed.
+    pub(crate) status: &'probe mut CoreStatus,
+}
+
+#[cfg(test)]
+impl<'probe> CommonCoreState<'probe> {
+    /// A common state for an architecture's unit tests, with a target that describes nothing.
+    pub(crate) fn for_test(status: &'probe mut CoreStatus) -> Self {
+        let target = Box::leak(Box::new(Target {
+            name: "test".to_string(),
+            cores: Vec::new(),
+            memory_ports: Vec::new(),
+            flash_algorithms: Vec::new(),
+            memory_map: Vec::new(),
+            source: probe_rs_target::TargetDescriptionSource::Generic,
+            debug_sequence: crate::config::DebugSequence::Arm(
+                crate::architecture::arm::sequences::DefaultArmSequence::create(),
+            ),
+            rtt_scan_regions: Default::default(),
+            jtag: None,
+            default_format: None,
+            skip_reset_on_ram_boot: false,
+        }));
+        Self {
+            id: 0,
+            name: "main",
+            target,
+            status,
+        }
+    }
 }
 
 impl CoreMemoryInterface for Core<'_> {
@@ -213,33 +247,30 @@ impl<'probe> Core<'probe> {
     }
 
     /// Create a new [`Core`].
-    pub(crate) fn new(
-        state: CommonCoreState<'probe>,
-        core: impl CoreInterface + 'probe,
-    ) -> Core<'probe> {
+    pub(crate) fn new(core: impl CoreInterface + 'probe) -> Core<'probe> {
         Self {
-            state,
             inner: Box::new(core),
         }
     }
 
     /// Returns the memory regions associated with this core.
     pub fn memory_regions(&self) -> impl Iterator<Item = &MemoryRegion> {
-        self.state
+        let state = self.inner.common_state();
+        state
             .target
             .memory_map
             .iter()
-            .filter(|r| r.cores().iter().any(|m| m == self.state.name))
+            .filter(|r| r.cores().iter().any(|m| m == state.name))
     }
 
     /// Returns the name of the core.
     pub fn name(&self) -> &str {
-        self.state.name
+        self.inner.common_state().name
     }
 
     /// Returns the target descriptor of the current `Session`.
     pub fn target(&self) -> &Target {
-        self.state.target
+        self.inner.common_state().target
     }
 
     /// Creates a new [`CoreState`]
@@ -258,7 +289,7 @@ impl<'probe> Core<'probe> {
 
     /// Returns the ID of this core.
     pub fn id(&self) -> usize {
-        self.state.id
+        self.inner.common_state().id
     }
 
     /// Wait until the core is halted. If the core does not halt on its own,
@@ -560,6 +591,10 @@ impl<'probe> Core<'probe> {
 }
 
 impl CoreInterface for Core<'_> {
+    fn common_state(&self) -> &CommonCoreState<'_> {
+        self.inner.common_state()
+    }
+
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         self.wait_for_core_halted(timeout)
     }
