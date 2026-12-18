@@ -107,13 +107,16 @@ pub(crate) struct ServerUser {
     pub access: ProbeAccess,
     /// The most connections that the user has open at a time. A connection that the client lost
     /// counts until the server stops getting answers to its pings.
-    pub max_connections: Option<usize>,
+    #[serde(default = "default_max_connections")]
+    pub max_connections: usize,
 }
-
-const DEFAULT_MAX_CONNECTIONS: usize = 8;
 
 fn no_probes() -> ProbeAccess {
     ProbeAccess::Allow(Vec::new())
+}
+
+fn default_max_connections() -> usize {
+    8
 }
 
 struct ServerState {
@@ -128,10 +131,9 @@ impl ServerState {
     /// Takes a place for a connection of `user`. Returns `None` if the user has `max_connections`
     /// open.
     fn connect(self: &Arc<Self>, user: &ServerUser) -> Option<UserConnection> {
-        let max = user.max_connections.unwrap_or(DEFAULT_MAX_CONNECTIONS);
         let mut connections = self.connections.lock();
         let open = connections.entry(user.clone()).or_default();
-        if *open >= max {
+        if *open >= user.max_connections {
             return None;
         }
         *open += 1;
@@ -930,7 +932,7 @@ mod tests {
                 name: "user".to_owned(),
                 token: TOKEN.to_owned(),
                 access: ProbeAccess::All,
-                max_connections: Some(1),
+                max_connections: 1,
             }],
             // Without `X-Forwarded-For`, the test clients count only toward the total.
             trusted_proxies: vec![IpAddr::from([127, 0, 0, 1])],
