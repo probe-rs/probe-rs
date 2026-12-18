@@ -354,9 +354,6 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
             let reason = match dcsr.cause() {
                 // An ebreak instruction was hit
                 1 => {
-                    // The chip initiated this halt, therefore we need to
-                    // update pc_written state
-                    self.state.pc_written = false;
                     if let Some(cmd) = self.check_for_semihosting()? {
                         HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd))
                     } else {
@@ -396,9 +393,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
     fn resume_core(&mut self) -> Result<(), Error> {
         self.state.semihosting_command = None;
         self.interface.resume_core()?;
-        self.common.status = CoreStatus::Running;
-        // Resume ends this halt, so `pc_written` no longer applies.
-        self.state.pc_written = false;
+        self.common.set_status(CoreStatus::Running);
         Ok(())
     }
 
@@ -515,31 +510,6 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         Ok(tselect_index as u32)
     }
 
-    /// Returns whether a breakpoint stops the core on its current instruction when it runs.
-    fn breakpoint_at_pc(&mut self) -> Result<bool, Error> {
-        let status = self.status()?;
-        let on_ebreak = matches!(
-            status,
-            CoreStatus::Halted(HaltReason::Breakpoint(
-                BreakpointCause::Software | BreakpointCause::Semihosting(_)
-            ))
-        );
-        Ok(on_ebreak || self.trigger_at_pc(status)?)
-    }
-
-    /// Returns whether a hardware breakpoint is set on the current instruction of the core, which
-    /// has `status`.
-    fn trigger_at_pc(&mut self, status: CoreStatus) -> Result<bool, Error> {
-        match status {
-            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware)) => Ok(true),
-            CoreStatus::Halted(_) => {
-                let pc = self.interface.read_csr(X::program_counter().id.0)?;
-                Ok(self.hw_breakpoints()?.contains(&Some(pc)))
-            }
-            _ => Ok(false),
-        }
-    }
-
     fn on_halted(&mut self) -> Result<(), Error> {
         let status = self.status()?;
         tracing::debug!("Core halted: {:#?}", status);
@@ -595,39 +565,34 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         self.interface.wait_for_core_halted(timeout)?;
-        // Unknown until the next status read: the halt reason was not read.
-        self.common.status = CoreStatus::Unknown;
+        self.common.set_halt_reason_unread();
         self.on_halted()?;
-        self.state.pc_written = false;
         Ok(())
     }
 
     fn core_halted(&mut self) -> Result<bool, Error> {
-        Ok(self.interface.core_halted()?)
+        let halted = self.interface.core_halted()?;
+        if !halted {
+            self.common.pc_written = false;
+        }
+        Ok(halted)
     }
 
     fn status(&mut self) -> Result<CoreStatus, Error> {
         let status = self.read_status()?;
-        self.common.status = status;
+        self.common.set_status(status);
         Ok(status)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.interface.halt(timeout)?;
-        // Unknown until the next status read: the halt reason was not read.
-        self.common.status = CoreStatus::Unknown;
+        self.common.set_halt_reason_unread();
         self.on_halted()?;
         Ok(self.interface.core_info()?)
     }
 
-    fn run(&mut self) -> Result<(), Error> {
-        // Step past a breakpoint on the current instruction first, or the core halts on it
-        // again. Step only then: a hart that the firmware stalled cannot step.
-        if !self.state.pc_written && self.breakpoint_at_pc()? {
-            self.step()?;
-        }
-        self.resume_core()?;
-        Ok(())
+    fn resume(&mut self) -> Result<(), Error> {
+        self.resume_core()
     }
 
     fn reset(&mut self) -> Result<(), Error> {
@@ -637,67 +602,19 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
     }
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.common.status = CoreStatus::Unknown;
+        self.common.set_status(CoreStatus::Unknown);
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
         // Chip reset clears hardware breakpoint state
         self.state.hw_breakpoints_enabled = false;
+        self.common.pc_written = false;
         self.on_halted()?;
         let pc = self.interface.read_csr(0x7b1)?;
         Ok(CoreInformation { pc })
     }
 
-    fn step(&mut self) -> Result<CoreInformation, Error> {
-        // `dcsr.cause` keeps the reason of the last entry into debug mode, and `status` clears
-        // this flag. Read it first to tell a fresh halt on a breakpoint from a dpc that a
-        // previous step already advanced past that breakpoint.
-        let stepped_over_breakpoint = self.state.pc_written;
-        let halt_reason = self.status()?;
-        if !stepped_over_breakpoint
-            && matches!(
-                halt_reason,
-                CoreStatus::Halted(HaltReason::Breakpoint(
-                    BreakpointCause::Software | BreakpointCause::Semihosting(_)
-                ))
-            )
-        {
-            // If we are halted on a software breakpoint, we can skip the
-            // single step and manually advance the dpc.
-            let mut debug_pc = self.read_core_reg(RegisterId(0x7b1))?;
-            // Advance the dpc by the size of the EBREAK (ebreak or c.ebreak) instruction.
-            if let InstructionSet::Riscv { c: true, .. } = self.instruction_set()? {
-                // We may have been halted by either an EBREAK or a C.EBREAK instruction.
-                // We need to read back the instruction to determine how many bytes to skip.
-                // Its first halfword says whether it is compressed, and with compressed
-                // instructions it is only 2-byte aligned. Read the word that holds it, because
-                // not every core supports 16-bit memory access.
-                let address: u64 = debug_pc.try_into().unwrap();
-                let word = self.read_word_32(address & !3)?;
-                let instruction = word >> ((address & 2) * 8);
-                if instruction & 0x3 != 0x3 {
-                    // Compressed instruction.
-                    debug_pc.increment_address(2)?;
-                } else {
-                    debug_pc.increment_address(4)?;
-                }
-            } else {
-                debug_pc.increment_address(4)?;
-            }
-            self.write_core_reg(RegisterId(0x7b1), debug_pc)?;
-            self.state.semihosting_command = None;
-            return Ok(CoreInformation {
-                pc: debug_pc.try_into()?,
-            });
-        }
-
-        // A hardware breakpoint on the current instruction would halt the step before the
-        // instruction runs, also when the core halted for another reason, such as a step.
-        let on_trigger = self.trigger_at_pc(halt_reason)?;
-        if on_trigger {
-            self.enable_breakpoints(false)?;
-        }
-
-        // Set it up, so that the next `self.run()` will only do a single step
+    fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
+        // Set up `dcsr` for a single step.
         let mut dcsr = Dcsr(self.interface.read_csr(0x7b0)? as u32);
         dcsr.set_step(true);
         // Disable any interrupts during single step.
@@ -710,13 +627,13 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         let step_result = self.wait_for_core_halted(SINGLE_STEP_TIMEOUT);
 
         // On timeout, force a halt so the restore below can run; otherwise
-        // `dcsr.step` stays set and hardware breakpoints stay disabled.
+        // `dcsr.step` stays set.
         if step_result.is_err() {
             tracing::warn!("Single step did not halt within {SINGLE_STEP_TIMEOUT:?}; forcing halt");
             if let Err(e) = self.interface.halt(Duration::from_millis(100)) {
                 tracing::warn!("Could not force halt after failed single step: {:?}", e);
             }
-            self.common.status = CoreStatus::Unknown;
+            self.common.set_halt_reason_unread();
         }
 
         // Restore step configuration unconditionally, even after a failed step.
@@ -727,18 +644,50 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         dcsr.set_stopcount(false);
         self.interface.write_csr(0x7b0, u64::from(dcsr.0))?;
 
-        // Re-enable breakpoints before we continue.
-        if on_trigger {
-            self.enable_breakpoints(true)?;
-        }
-
         step_result?;
 
         let pc = self.read_core_reg(RegisterId(0x7b1))?;
 
         self.on_halted()?;
-        self.state.pc_written = false;
         Ok(CoreInformation { pc: pc.try_into()? })
+    }
+
+    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+        if !matches!(
+            self.status()?,
+            CoreStatus::Halted(HaltReason::Breakpoint(
+                BreakpointCause::Software | BreakpointCause::Semihosting(_)
+            ))
+        ) {
+            return Ok(None);
+        }
+
+        let mut debug_pc = self.read_core_reg(RegisterId(0x7b1))?;
+        // Advance the dpc by the size of the EBREAK (ebreak or c.ebreak) instruction.
+        if let InstructionSet::Riscv { c: true, .. } = self.instruction_set()? {
+            // We may have been halted by either an EBREAK or a C.EBREAK instruction.
+            // We need to read back the instruction to determine how many bytes to skip.
+            // Its first halfword says whether it is compressed, and with compressed
+            // instructions it is only 2-byte aligned. Read the word that holds it, because
+            // not every core supports 16-bit memory access.
+            let address: u64 = debug_pc.try_into().unwrap();
+            let word = self.read_word_32(address & !3)?;
+            let instruction = word >> ((address & 2) * 8);
+            if instruction & 0x3 != 0x3 {
+                // Compressed instruction.
+                debug_pc.increment_address(2)?;
+            } else {
+                debug_pc.increment_address(4)?;
+            }
+        } else {
+            debug_pc.increment_address(4)?;
+        }
+        self.write_core_reg(RegisterId(0x7b1), debug_pc)?;
+        self.state.semihosting_command = None;
+
+        Ok(Some(CoreInformation {
+            pc: debug_pc.try_into()?,
+        }))
     }
 
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
@@ -749,11 +698,11 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
 
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
         let v = X::register_value_to_csr(value)?;
-        if address == X::program_counter().id {
-            self.state.pc_written = true;
+        self.with_fpu_for(address, |interface| interface.write_csr(address.0, v))?;
+        if address == self.program_counter().id() {
+            self.common.pc_written = true;
         }
-        self.with_fpu_for(address, |interface| interface.write_csr(address.0, v))
-            .map_err(Error::from)
+        Ok(())
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
@@ -1027,10 +976,6 @@ pub struct RiscvCoreState {
 
     hw_breakpoints: Option<u32>,
 
-    /// Whether the PC was written since we last halted. Used to avoid incrementing the PC on
-    /// resume.
-    pc_written: bool,
-
     /// The semihosting command that was decoded at the current program counter
     semihosting_command: Option<SemihostingCommand>,
 
@@ -1043,7 +988,6 @@ impl RiscvCoreState {
         Self {
             hw_breakpoints_enabled: false,
             hw_breakpoints: None,
-            pc_written: false,
             semihosting_command: None,
             instruction_set: None,
         }

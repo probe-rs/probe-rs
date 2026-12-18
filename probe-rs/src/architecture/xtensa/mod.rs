@@ -52,6 +52,9 @@ enum CurrentInstruction {
     /// A semihosting call.
     Semihosting(SemihostingCommand),
 
+    /// A `break` or `break.n` of the given size in bytes, other than a semihosting `break`.
+    Break(u32),
+
     /// `waiti`, which raises `PS.INTLEVEL` to the given level, then waits for an interrupt.
     /// The core does not single-step it.
     Waiti(u32),
@@ -71,10 +74,6 @@ pub struct XtensaCoreState {
     // [`communication_interface::XtensaInterfaceState`]
     breakpoint_set: [bool; 2],
 
-    /// Whether the PC was written since we last halted. Used to avoid incrementing the PC on
-    /// resume.
-    pc_written: bool,
-
     /// The instruction at the current program counter.
     current_instruction: CurrentInstruction,
 }
@@ -86,7 +85,6 @@ impl XtensaCoreState {
             enabled: false,
             breakpoints_enabled: false,
             breakpoint_set: [false; 2],
-            pc_written: false,
             current_instruction: CurrentInstruction::Undecoded,
         }
     }
@@ -148,7 +146,8 @@ impl<'probe> Xtensa<'probe> {
             if core_reset {
                 tracing::debug!("Core was reset");
                 *self.state = XtensaCoreState::new();
-                self.common.status = CoreStatus::Unknown;
+                self.common.set_status(CoreStatus::Unknown);
+                self.common.pc_written = false;
             }
             if debug_reset {
                 tracing::debug!("Debug was reset");
@@ -173,7 +172,7 @@ impl<'probe> Xtensa<'probe> {
                 self.sequence.on_connect(&mut self.interface)?;
 
                 if was_running {
-                    self.run()?;
+                    self.resume()?;
                 }
             }
         }
@@ -187,47 +186,11 @@ impl<'probe> Xtensa<'probe> {
         Ok(CoreInformation { pc: pc.try_into()? })
     }
 
-    fn skip_breakpoint(&mut self) -> Result<(), Error> {
-        self.state.current_instruction = CurrentInstruction::Undecoded;
-        if !self.state.pc_written {
-            let debug_cause = self.debug_cause()?;
-
-            let pc_increment = if debug_cause.break_instruction() {
-                3
-            } else if debug_cause.break_n_instruction() {
-                2
-            } else {
-                0
-            };
-
-            if pc_increment > 0 {
-                // Step through the breakpoint
-                let mut pc_value = self.interface.read_register_untyped(Register::CurrentPc)?;
-                pc_value += pc_increment;
-                self.interface
-                    .write_register_untyped(Register::CurrentPc, pc_value)?;
-            } else if debug_cause.ibreak_exception() {
-                let pc_value = self.interface.read_register_untyped(Register::CurrentPc)?;
-                let bps = self.hw_breakpoints()?;
-                if let Some(bp_unit) = bps.iter().position(|bp| *bp == Some(pc_value as u64)) {
-                    // Disable the breakpoint
-                    self.clear_hw_breakpoint(bp_unit)?;
-                    // Single step
-                    self.step_instruction()?;
-                    // Re-enable the breakpoint
-                    self.set_hw_breakpoint(bp_unit, pc_value as u64)?;
-                }
-            }
-        }
-
-        Ok(())
-    }
-
     /// Steps the core by one instruction, emulating instructions that the core can not step.
     ///
     /// Returns whether the core has run. An emulated instruction does not run the core, so the
     /// debug status still describes the previous halt.
-    fn step_instruction(&mut self) -> Result<bool, Error> {
+    fn step_or_emulate(&mut self) -> Result<bool, Error> {
         if let CurrentInstruction::Waiti(level) = self.current_instruction()? {
             // `waiti` completes when an interrupt arrives, which can not happen while we hold
             // the core halted. Take its effect instead of running it.
@@ -239,11 +202,6 @@ impl<'probe> Xtensa<'probe> {
             let pc = self.interface.read_register_untyped(Register::CurrentPc)?;
             self.interface
                 .write_register_untyped(Register::CurrentPc, pc + 3)?;
-
-            // The debug cause still describes the previous halt. Keep `skip_breakpoint` from
-            // acting on it a second time.
-            self.state.pc_written = true;
-            self.state.current_instruction = CurrentInstruction::Undecoded;
 
             return Ok(false);
         }
@@ -280,6 +238,16 @@ impl<'probe> Xtensa<'probe> {
         };
         /// Masks out the `s` field, which holds the level of a `waiti`.
         const WAITI_MASK: u32 = 0xFFF0FF;
+        const BREAK: u32 = const {
+            let InstructionEncoding::Narrow(bytes) = Instruction::Break(0, 0).encode();
+            bytes
+        };
+        /// Masks out the `s` and `t` fields of a `break`.
+        const BREAK_MASK: u32 = 0xFFF00F;
+        /// `break.n` is `1111 s 0010 1101`.
+        const BREAK_N: u32 = 0xF02D;
+        /// Masks out the `s` field of a `break.n`, and the byte after the instruction.
+        const BREAK_N_MASK: u32 = 0xF0FF;
 
         if self.state.current_instruction == CurrentInstruction::Undecoded {
             let instruction = self.instruction_at_pc()?;
@@ -288,6 +256,10 @@ impl<'probe> Xtensa<'probe> {
                 CurrentInstruction::SemihostingBreak
             } else if instruction & WAITI_MASK == WAITI {
                 CurrentInstruction::Waiti((instruction >> 8) & 0x0F)
+            } else if instruction & BREAK_MASK == BREAK {
+                CurrentInstruction::Break(3)
+            } else if instruction & BREAK_N_MASK == BREAK_N {
+                CurrentInstruction::Break(2)
             } else {
                 CurrentInstruction::Other
             };
@@ -326,8 +298,6 @@ impl<'probe> Xtensa<'probe> {
     }
 
     fn on_halted(&mut self) -> Result<(), Error> {
-        self.state.pc_written = false;
-
         // NB: do not clear the register cache here. We clear it before resuming,
         // and clearing here would interfere with instruction stepping.
 
@@ -359,7 +329,7 @@ impl<'probe> Xtensa<'probe> {
         let result = op(self);
 
         if was_running {
-            self.run()?;
+            self.resume()?;
         }
 
         result
@@ -451,6 +421,9 @@ impl CoreInterface for Xtensa<'_> {
         if !was_halted && is_halted {
             self.on_halted()?;
         }
+        if !is_halted {
+            self.common.pc_written = false;
+        }
 
         Ok(is_halted)
     }
@@ -461,8 +434,6 @@ impl CoreInterface for Xtensa<'_> {
 
             let mut reason = debug_cause.halt_reason();
             if reason == HaltReason::Breakpoint(BreakpointCause::Software) {
-                // The chip initiated this halt, therefore we need to update pc_written state
-                self.state.pc_written = false;
                 // Check if the breakpoint is a semihosting call
                 if let Some(cmd) = self.check_for_semihosting()? {
                     reason = HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd));
@@ -474,38 +445,37 @@ impl CoreInterface for Xtensa<'_> {
             CoreStatus::Running
         };
 
-        self.common.status = status;
+        self.common.set_status(status);
         Ok(status)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        // Unknown until the next status read. `on_halted` does one if the core was running.
-        self.common.status = CoreStatus::Unknown;
+        // `on_halted` reads the status if the core was running.
+        self.common.set_halt_reason_unread();
         self.halt_with_previous(timeout)?;
 
         self.core_info()
     }
 
-    fn run(&mut self) -> Result<(), Error> {
-        // Stepping past a breakpoint runs the core, and it can fail after that.
-        self.common.status = CoreStatus::Unknown;
-        self.skip_breakpoint()?;
+    fn resume(&mut self) -> Result<(), Error> {
+        self.state.current_instruction = CurrentInstruction::Undecoded;
         self.interface.resume_core()?;
-        self.common.status = CoreStatus::Running;
+        self.common.set_status(CoreStatus::Running);
         Ok(())
     }
 
     fn reset(&mut self) -> Result<(), Error> {
         self.reset_and_halt(Duration::from_millis(500))?;
 
-        self.run()
+        self.resume()
     }
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.common.status = CoreStatus::Unknown;
+        self.common.set_status(CoreStatus::Unknown);
         self.state.current_instruction = CurrentInstruction::Undecoded;
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
+        self.common.pc_written = false;
 
         self.on_halted()?;
 
@@ -515,15 +485,41 @@ impl CoreInterface for Xtensa<'_> {
         self.core_info()
     }
 
-    fn step(&mut self) -> Result<CoreInformation, Error> {
-        self.common.status = CoreStatus::Unknown;
-        self.skip_breakpoint()?;
+    fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
+        self.common.set_status(CoreStatus::Unknown);
+        // The PC may have been written since the instruction was decoded.
+        self.state.current_instruction = CurrentInstruction::Undecoded;
+        let ran = self.step_or_emulate()?;
+        self.state.current_instruction = CurrentInstruction::Undecoded;
+        self.common.pc_written = false;
 
-        if self.step_instruction()? {
+        if ran {
             self.on_halted()?;
         }
 
         self.core_info()
+    }
+
+    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+        let debug_cause = self.debug_cause()?;
+        if !(debug_cause.break_instruction() || debug_cause.break_n_instruction()) {
+            return Ok(None);
+        }
+        // The debug cause stays after an emulated step, so check that the PC is still on a
+        // breakpoint instruction.
+        let size = match self.current_instruction()? {
+            CurrentInstruction::Break(size) => size,
+            CurrentInstruction::SemihostingBreak | CurrentInstruction::Semihosting(_) => 3,
+            _ => return Ok(None),
+        };
+
+        let pc = self.interface.read_register_untyped(Register::CurrentPc)? + size;
+        self.interface
+            .write_register_untyped(Register::CurrentPc, pc)?;
+        self.state.current_instruction = CurrentInstruction::Undecoded;
+        self.common.pc_written = true;
+
+        Ok(Some(CoreInformation { pc: pc.into() }))
     }
 
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
@@ -539,12 +535,12 @@ impl CoreInterface for Xtensa<'_> {
         self.halted_access(|this| {
             let value: u32 = value.try_into()?;
 
-            if address == this.program_counter().id {
-                this.state.pc_written = true;
-            }
-
             let register = Register::try_from(address)?;
             this.interface.write_register_untyped(register, value)?;
+            // A core that was running runs again after the write, which clears this.
+            if address == this.program_counter().id() {
+                this.common.pc_written = true;
+            }
 
             Ok(())
         })
