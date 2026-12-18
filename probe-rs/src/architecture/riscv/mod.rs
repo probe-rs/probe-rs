@@ -1020,7 +1020,7 @@ impl<X: XlenMode> CoreMemoryInterface for RiscvCore<'_, X> {
 }
 
 #[derive(Debug)]
-/// Flags used to control the [`SpecificCoreState`](crate::core::SpecificCoreState) for RiscV architecture
+/// The state that the RISC-V architecture code caches about a core between attaches.
 pub struct RiscvCoreState {
     /// A flag to remember whether we want to use hw_breakpoints during stepping of the core.
     hw_breakpoints_enabled: bool,

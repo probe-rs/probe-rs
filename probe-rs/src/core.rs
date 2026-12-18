@@ -1,28 +1,20 @@
 use crate::{
     CoreType, Endian, InstructionSet, MemoryInterface, Target,
-    architecture::{
-        arm::sequences::{ArmDebugSequence, DefaultArmSequence},
-        riscv::sequences::{DefaultRiscvSequence, RiscvDebugSequence},
-        xtensa::sequences::{DefaultXtensaSequence, XtensaDebugSequence},
-    },
-    config::DebugSequence,
     error::{BreakpointError, Error},
     memory::CoreMemoryInterface,
 };
-pub use probe_rs_target::{Architecture, CoreAccessOptions};
-use probe_rs_target::{
-    ArmCoreAccessOptions, MemoryRegion, RiscvCoreAccessOptions, XtensaCoreAccessOptions,
-};
-use std::{sync::Arc, time::Duration};
+pub use probe_rs_target::Architecture;
+use probe_rs_target::MemoryRegion;
+use std::time::Duration;
 
-pub mod core_state;
+pub(crate) mod core_state;
 pub mod core_status;
 #[cfg(feature = "coredump")]
 pub mod dump;
 pub mod memory_mapped_registers;
 pub mod registers;
 
-pub use core_state::*;
+pub(crate) use core_state::CombinedCoreState;
 pub use core_status::*;
 pub use memory_mapped_registers::MemoryMappedRegister;
 pub use registers::*;
@@ -200,9 +192,19 @@ pub struct CommonCoreState<'probe> {
     pub(crate) status: &'probe mut CoreStatus,
 }
 
-#[cfg(test)]
 impl<'probe> CommonCoreState<'probe> {
+    /// Creates the common state of core `id` of `target`.
+    pub(crate) fn new(id: usize, target: &'probe Target, status: &'probe mut CoreStatus) -> Self {
+        Self {
+            id,
+            name: &target.cores[id].name,
+            target,
+            status,
+        }
+    }
+
     /// A common state for an architecture's unit tests, with a target that describes nothing.
+    #[cfg(test)]
     pub(crate) fn for_test(status: &'probe mut CoreStatus) -> Self {
         let target = Box::leak(Box::new(Target {
             name: "test".to_string(),
@@ -271,20 +273,6 @@ impl<'probe> Core<'probe> {
     /// Returns the target descriptor of the current `Session`.
     pub fn target(&self) -> &Target {
         self.inner.common_state().target
-    }
-
-    /// Creates a new [`CoreState`]
-    pub(crate) fn create_state(
-        id: usize,
-        options: CoreAccessOptions,
-        target: &Target,
-        core_type: CoreType,
-    ) -> CombinedCoreState {
-        CombinedCoreState {
-            id,
-            core_state: CoreState::new(ResolvedCoreOptions::new(target, options)),
-            specific_state: SpecificCoreState::from_core_type(core_type),
-        }
     }
 
     /// Returns the ID of this core.
@@ -724,81 +712,5 @@ impl CoreInterface for Core<'_> {
 
     fn spill_registers(&mut self) -> Result<(), Error> {
         self.spill_registers()
-    }
-}
-
-pub enum ResolvedCoreOptions {
-    Arm {
-        sequence: Arc<dyn ArmDebugSequence>,
-        options: ArmCoreAccessOptions,
-    },
-    Riscv {
-        sequence: Arc<dyn RiscvDebugSequence>,
-        options: RiscvCoreAccessOptions,
-    },
-    Xtensa {
-        sequence: Arc<dyn XtensaDebugSequence>,
-        options: XtensaCoreAccessOptions,
-    },
-}
-
-impl ResolvedCoreOptions {
-    fn new(target: &Target, options: CoreAccessOptions) -> Self {
-        // When the target's debug_sequence doesn't match this core's architecture (e.g.
-        // RP235x_riscv where the vendor returns Arm(Rp235x) for the family), use the default
-        // sequence for this core's architecture so attach still works.
-        match options {
-            CoreAccessOptions::Arm(options) => {
-                let sequence = match &target.debug_sequence {
-                    DebugSequence::Arm(s) => s.clone(),
-                    _ => DefaultArmSequence::create(),
-                };
-                Self::Arm { sequence, options }
-            }
-            CoreAccessOptions::Riscv(options) => {
-                let sequence = match &target.debug_sequence {
-                    DebugSequence::Riscv(s) => s.clone(),
-                    _ => DefaultRiscvSequence::create(),
-                };
-                Self::Riscv { sequence, options }
-            }
-            CoreAccessOptions::Xtensa(options) => {
-                let sequence = match &target.debug_sequence {
-                    DebugSequence::Xtensa(s) => s.clone(),
-                    _ => DefaultXtensaSequence::create(),
-                };
-                Self::Xtensa { sequence, options }
-            }
-        }
-    }
-
-    fn jtag_tap_index(&self) -> usize {
-        match self {
-            Self::Arm { options, .. } => options.jtag_tap.unwrap_or(0),
-            Self::Riscv { options, .. } => options.jtag_tap.unwrap_or(0),
-            Self::Xtensa { options, .. } => options.jtag_tap.unwrap_or(0),
-        }
-    }
-}
-
-impl std::fmt::Debug for ResolvedCoreOptions {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Arm { options, .. } => f
-                .debug_struct("Arm")
-                .field("sequence", &"<ArmDebugSequence>")
-                .field("options", options)
-                .finish(),
-            Self::Riscv { options, .. } => f
-                .debug_struct("Riscv")
-                .field("sequence", &"<RiscvDebugSequence>")
-                .field("options", options)
-                .finish(),
-            Self::Xtensa { options, .. } => f
-                .debug_struct("Xtensa")
-                .field("sequence", &"<XtensaDebugSequence>")
-                .field("options", options)
-                .finish(),
-        }
     }
 }

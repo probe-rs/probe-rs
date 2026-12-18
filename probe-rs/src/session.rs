@@ -200,14 +200,14 @@ impl Session {
             .iter()
             .enumerate()
             .map(|(id, core)| {
-                Core::create_state(
+                CombinedCoreState::new(
                     id,
                     core.core_access_options.clone(),
                     &target,
                     core.core_type,
                 )
             })
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
 
         // Use ARM DAP path when the target connects via SWD/DAP: either ARM cores or RISC-V cores
         // over mem-AP (e.g. RP235x_riscv).
