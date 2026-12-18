@@ -3,10 +3,12 @@ use crate::util::rtt::{
 };
 use probe_rs::{
     Core, MemoryInterface, Target,
+    config::MemoryRegion,
     flashing::FlashLoader,
     rtt::{Error, Rtt, RttTarget, ScanRegion},
 };
 use probe_rs_rpc::rtt_config::ChannelMode;
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 /// How long the control block may be missing before the user is told about it.
@@ -79,7 +81,8 @@ pub struct RttClient {
     /// What RTT needs to know about the target, for the path the next attach takes.
     attach_target: Option<RttTarget>,
 
-    /// The most bytes that one read of target memory may take.
+    /// The most bytes that one read of target memory may take: the poll buffer, and each piece of a
+    /// RAM scan.
     max_read_size: usize,
 }
 
@@ -257,7 +260,7 @@ impl RttClient {
             return Ok(Some(location));
         }
 
-        match Rtt::find_control_block(core, rtt_target, &self.scan_region) {
+        match self.scan(core, rtt_target) {
             Ok(location) => {
                 self.last_control_block_address = Some(location);
                 Ok(Some(location))
@@ -350,6 +353,46 @@ impl RttClient {
             .target
             .as_ref()
             .map_or(&[], |target| &target.poll_buffer[..read]))
+    }
+
+    /// Finds the control block. A RAM region larger than `max_read_size` is scanned in pieces, so
+    /// that the scan does not read it all at once.
+    fn scan(&self, core: &mut impl MemoryInterface, rtt_target: &RttTarget) -> Result<u64, Error> {
+        let Some(ram) = self.ram_to_split(rtt_target) else {
+            return Rtt::find_control_block(core, rtt_target, &self.scan_region);
+        };
+
+        let max = self.max_read_size as u64;
+        let mut found = Vec::new();
+        for piece in ram.into_iter().flat_map(|range| scan_pieces(range, max)) {
+            match Rtt::find_control_block(core, rtt_target, &ScanRegion::Ranges(vec![piece])) {
+                Ok(address) => found.push(address),
+                Err(Error::ControlBlockNotFound) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        match found.as_slice() {
+            [] => Err(Error::ControlBlockNotFound),
+            [address] => Ok(*address),
+            _ => Err(Error::MultipleControlBlocksFound(found)),
+        }
+    }
+
+    /// The RAM ranges that a `Ram` scan reads, if one of them is larger than `max_read_size`.
+    fn ram_to_split(&self, rtt_target: &RttTarget) -> Option<Vec<Range<u64>>> {
+        let ScanRegion::Ram = self.scan_region else {
+            return None;
+        };
+        let ram = rtt_target
+            .memory_regions
+            .iter()
+            .filter_map(MemoryRegion::as_ram_region)
+            .filter(|ram| !ram.is_alias)
+            .map(|ram| ram.range.clone())
+            .collect::<Vec<_>>();
+        ram.iter()
+            .any(|range| range.end.saturating_sub(range.start) > self.max_read_size as u64)
+            .then_some(ram)
     }
 
     /// Reads up to a full channel, so that the last poll at the end of a run shows all that the
@@ -519,6 +562,23 @@ impl RttClient {
     }
 }
 
+/// Splits `range` into pieces of at most `max` bytes, each at a word-aligned offset. A piece ends
+/// an RTT ID less one byte after the next one starts, so that each ID is in exactly one piece.
+fn scan_pieces(range: Range<u64>, max: u64) -> impl Iterator<Item = Range<u64>> {
+    let overlap = Rtt::RTT_ID.len() as u64 - 1;
+    // A piece holds an ID and a word more, so that the scan moves forward.
+    let max = max.max(overlap + 4);
+    let step = (max - overlap) & !3;
+    let len = step + overlap;
+    let range_end = range.end;
+    let end = move |start: u64| range_end.min(start.saturating_add(len));
+
+    std::iter::successors(Some(range.start), move |&start| {
+        (end(start) < range_end).then(|| start + step)
+    })
+    .map(move |start| start..end(start))
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -659,6 +719,68 @@ mod test {
         assert!(any);
         assert_eq!(received.len(), written);
         assert!(received == data[..written]);
+    }
+
+    #[test]
+    fn scan_pieces_are_limited_and_overlap_by_an_id_less_one_byte() {
+        let range = 0x2000_0000..0x2000_1000;
+
+        let pieces = scan_pieces(range.clone(), 1024).collect::<Vec<_>>();
+
+        assert!(pieces.iter().all(|piece| piece.end - piece.start <= 1024));
+        assert_eq!(pieces.first().unwrap().start, range.start);
+        assert_eq!(pieces.last().unwrap().end, range.end);
+        for pair in pieces.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start + Rtt::RTT_ID.len() as u64 - 1);
+        }
+    }
+
+    /// Scans 4 KiB of RAM in pieces of 1 KiB, with an RTT ID at `id_offset`.
+    fn scan_ram_with_id_at(id_offset: usize) -> Option<u64> {
+        const RAM: u64 = 0x2000_0000;
+        const MAX_READ_SIZE: usize = 1024;
+
+        let mut ram = vec![0; 4 * MAX_READ_SIZE];
+        ram[id_offset..][..Rtt::RTT_ID.len()].copy_from_slice(&Rtt::RTT_ID);
+        let mut memory = MockMemory::new();
+        memory.add_range(RAM, ram.clone());
+
+        let target = target();
+        let mut client = RttClient::new(
+            RttConfig::default(),
+            ScanRegion::Ram,
+            &target,
+            MAX_READ_SIZE,
+        );
+        let rtt_target = RttTarget {
+            is_64_bit: false,
+            memory_regions: vec![MemoryRegion::Ram(probe_rs::config::RamRegion {
+                name: None,
+                range: RAM..RAM + ram.len() as u64,
+                cores: vec![],
+                memory_ports: vec![],
+                is_alias: false,
+                access: None,
+            })],
+        };
+        assert!(client.ram_to_split(&rtt_target).is_some());
+
+        client
+            .find_control_block(&mut memory, &rtt_target)
+            .unwrap()
+            .map(|address| address - RAM)
+    }
+
+    #[test]
+    fn a_ram_scan_in_pieces_finds_an_id_across_their_boundary() {
+        assert_eq!(scan_ram_with_id_at(1020), Some(1020));
+    }
+
+    #[test]
+    fn a_ram_scan_in_pieces_finds_an_id_at_the_start_of_a_piece_once() {
+        let second_piece = scan_pieces(0..4096, 1024).nth(1).unwrap().start as usize;
+
+        assert_eq!(scan_ram_with_id_at(second_piece), Some(second_piece as u64));
     }
 
     #[test]
