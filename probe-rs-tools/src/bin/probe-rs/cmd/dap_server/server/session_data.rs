@@ -647,7 +647,7 @@ impl SessionData {
 
             Ok(debug_rtt::DebuggerRttChannel {
                 channel_number: number,
-                has_client_window: false,
+                has_client_window: debug_adapter.rtt_console,
                 channel_data_format,
             })
         };
