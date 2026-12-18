@@ -277,7 +277,7 @@ pub struct RiscvCore<'state, X: XlenMode> {
     interface: RiscvCommunicationInterface<'state>,
     state: &'state mut RiscvCoreState,
     /// The state of the core that is the same for every architecture.
-    common: CommonCoreState<'state>,
+    common: &'state mut CommonCoreState,
     sequence: Arc<dyn RiscvDebugSequence>,
     _xlen: PhantomData<X>,
 }
@@ -294,7 +294,7 @@ impl<'state> RiscvCore<'state, Xlen32> {
     pub(crate) fn new(
         interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
-        common: CommonCoreState<'state>,
+        common: &'state mut CommonCoreState,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
         Self::new_inner(interface, state, common, sequence)
@@ -306,7 +306,7 @@ impl<'state> RiscvCore<'state, Xlen64> {
     pub(crate) fn new(
         interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
-        common: CommonCoreState<'state>,
+        common: &'state mut CommonCoreState,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
         Self::new_inner(interface, state, common, sequence)
@@ -317,7 +317,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
     fn new_inner(
         mut interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
-        common: CommonCoreState<'state>,
+        common: &'state mut CommonCoreState,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
         X::configure_interface(&mut interface);
@@ -396,7 +396,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
     fn resume_core(&mut self) -> Result<(), Error> {
         self.state.semihosting_command = None;
         self.interface.resume_core()?;
-        *self.common.status = CoreStatus::Running;
+        self.common.status = CoreStatus::Running;
         // Resume ends this halt, so `pc_written` no longer applies.
         self.state.pc_written = false;
         Ok(())
@@ -589,14 +589,14 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
 // ── CoreInterface implementation ──────────────────────────────────────────────
 
 impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
-    fn common_state(&self) -> &CommonCoreState<'_> {
-        &self.common
+    fn common_state(&self) -> &CommonCoreState {
+        self.common
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         self.interface.wait_for_core_halted(timeout)?;
         // Unknown until the next status read: the halt reason was not read.
-        *self.common.status = CoreStatus::Unknown;
+        self.common.status = CoreStatus::Unknown;
         self.on_halted()?;
         self.state.pc_written = false;
         Ok(())
@@ -608,14 +608,14 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
 
     fn status(&mut self) -> Result<CoreStatus, Error> {
         let status = self.read_status()?;
-        *self.common.status = status;
+        self.common.status = status;
         Ok(status)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.interface.halt(timeout)?;
         // Unknown until the next status read: the halt reason was not read.
-        *self.common.status = CoreStatus::Unknown;
+        self.common.status = CoreStatus::Unknown;
         self.on_halted()?;
         Ok(self.interface.core_info()?)
     }
@@ -637,7 +637,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
     }
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        *self.common.status = CoreStatus::Unknown;
+        self.common.status = CoreStatus::Unknown;
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
         // Chip reset clears hardware breakpoint state
@@ -716,7 +716,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
             if let Err(e) = self.interface.halt(Duration::from_millis(100)) {
                 tracing::warn!("Could not force halt after failed single step: {:?}", e);
             }
-            *self.common.status = CoreStatus::Unknown;
+            self.common.status = CoreStatus::Unknown;
         }
 
         // Restore step configuration unconditionally, even after a failed step.

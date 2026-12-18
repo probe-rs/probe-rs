@@ -640,7 +640,7 @@ pub struct Armv7m<'probe> {
     state: &'probe mut CortexMState,
 
     /// The state of the core that is the same for every architecture.
-    common: CommonCoreState<'probe>,
+    common: &'probe mut CommonCoreState,
 
     sequence: Arc<dyn ArmDebugSequence>,
 }
@@ -649,7 +649,7 @@ impl<'probe> Armv7m<'probe> {
     pub(crate) fn new(
         mut memory: Box<dyn ArmMemoryInterface + 'probe>,
         state: &'probe mut CortexMState,
-        common: CommonCoreState<'probe>,
+        common: &'probe mut CommonCoreState,
         sequence: Arc<dyn ArmDebugSequence>,
     ) -> Result<Self, Error> {
         if !state.initialized() {
@@ -676,7 +676,7 @@ impl<'probe> Armv7m<'probe> {
 
             memory.write_word_32(Dfsr::get_mmio_address(), dfsr_clear.into())?;
 
-            *common.status = core_state;
+            common.status = core_state;
             state.fp_present = Mvfr0(memory.read_word_32(Mvfr0::get_mmio_address())?).fp_present();
 
             state.initialize();
@@ -691,7 +691,7 @@ impl<'probe> Armv7m<'probe> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, self.common.status, new_status);
+        super::update_core_status(&mut self.memory, &mut self.common.status, new_status);
     }
 
     /// Poll the status until `predicate` accepts it, and return that status.
@@ -727,7 +727,7 @@ impl<'probe> Armv7m<'probe> {
 
         self.state.restore_after_debug_reset(
             &mut *self.memory,
-            self.common.status,
+            &mut self.common.status,
             dhcsr.c_debugen(),
         )?;
 
@@ -767,13 +767,13 @@ impl<'probe> Armv7m<'probe> {
                 // that the reason for the halt has changed. No bits set
                 // means that we have an unknown HaltReason.
                 if reason == HaltReason::Unknown {
-                    tracing::debug!("Cached halt reason: {:?}", *self.common.status);
-                    return Ok(*self.common.status);
+                    tracing::debug!("Cached halt reason: {:?}", self.common.status);
+                    return Ok(self.common.status);
                 }
 
                 tracing::debug!(
                     "Reason for halt has changed, old reason was {:?}, new reason is {:?}",
-                    &*self.common.status,
+                    &self.common.status,
                     &reason
                 );
             }
@@ -809,8 +809,8 @@ impl<'probe> Armv7m<'probe> {
 }
 
 impl CoreInterface for Armv7m<'_> {
-    fn common_state(&self) -> &CommonCoreState<'_> {
-        &self.common
+    fn common_state(&self) -> &CommonCoreState {
+        self.common
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
@@ -830,7 +830,7 @@ impl CoreInterface for Armv7m<'_> {
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         // TODO: Generic halt support
         self.state
-            .check_debug_reset(&mut *self.memory, self.common.status)?;
+            .check_debug_reset(&mut *self.memory, &mut self.common.status)?;
         self.state.clear_pending_step();
         self.state.pc_written = false;
 
@@ -943,7 +943,7 @@ impl CoreInterface for Armv7m<'_> {
     fn step(&mut self) -> Result<CoreInformation, Error> {
         // First check if we stopped on a breakpoint, because this requires special handling before we can continue.
         let breakpoint_at_pc = if matches!(
-            *self.common.status,
+            self.common.status,
             CoreStatus::Halted(HaltReason::Breakpoint(_))
         ) {
             let pc_before_step = self.read_core_reg(self.program_counter().into())?;
@@ -1218,7 +1218,7 @@ impl CoreInterface for Armv7m<'_> {
     #[tracing::instrument(skip(self))]
     fn enable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
         self.state
-            .enable_vector_catch(&mut *self.memory, self.common.status, condition, false)
+            .enable_vector_catch(&mut *self.memory, &mut self.common.status, condition, false)
     }
 
     fn disable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {

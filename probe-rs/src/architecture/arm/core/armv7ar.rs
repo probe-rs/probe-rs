@@ -230,7 +230,7 @@ pub struct Armv7ar<'probe> {
     state: &'probe mut CortexARState,
 
     /// The state of the core that is the same for every architecture.
-    common: CommonCoreState<'probe>,
+    common: &'probe mut CommonCoreState,
 
     base_address: u64,
 
@@ -249,7 +249,7 @@ impl<'probe> Armv7ar<'probe> {
     pub(crate) fn new(
         mut memory: Box<dyn ArmMemoryInterface + 'probe>,
         state: &'probe mut CortexARState,
-        common: CommonCoreState<'probe>,
+        common: &'probe mut CommonCoreState,
         base_address: u64,
         sequence: Arc<dyn ArmDebugSequence>,
         core_type: CoreType,
@@ -271,7 +271,7 @@ impl<'probe> Armv7ar<'probe> {
                 CoreStatus::Running
             };
 
-            *common.status = core_state;
+            common.status = core_state;
 
             // DBGVCR persists across sessions. U is shared by HardFault and HLT, count it as HLT.
             let address = Dbgvcr::get_mmio_address_from_base(base_address)?;
@@ -302,7 +302,7 @@ impl<'probe> Armv7ar<'probe> {
     }
 
     fn read_fp_reg_count(&mut self) -> Result<(), Error> {
-        if self.state.fp_reg_count == 0 && matches!(*self.common.status, CoreStatus::Halted(_)) {
+        if self.state.fp_reg_count == 0 && matches!(self.common.status, CoreStatus::Halted(_)) {
             self.prepare_r0_for_clobber()?;
 
             // Check CP10/CP11 in CPACR which indicate whether the FPU is enabled;
@@ -493,7 +493,7 @@ impl<'probe> Armv7ar<'probe> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, self.common.status, new_status);
+        super::update_core_status(&mut self.memory, &mut self.common.status, new_status);
     }
 
     fn set_vector_catch(
@@ -934,8 +934,8 @@ pub(crate) fn read_word_32(
 }
 
 impl CoreInterface for Armv7ar<'_> {
-    fn common_state(&self) -> &CommonCoreState<'_> {
-        &self.common
+    fn common_state(&self) -> &CommonCoreState {
+        self.common
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
@@ -958,7 +958,7 @@ impl CoreInterface for Armv7ar<'_> {
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        if !matches!(*self.common.status, CoreStatus::Halted(_)) {
+        if !matches!(self.common.status, CoreStatus::Halted(_)) {
             request_halt(&mut *self.memory, self.base_address)?;
             self.wait_for_core_halted(timeout)?;
 
@@ -978,7 +978,7 @@ impl CoreInterface for Armv7ar<'_> {
     }
 
     fn run(&mut self) -> Result<(), Error> {
-        if matches!(*self.common.status, CoreStatus::Running) {
+        if matches!(self.common.status, CoreStatus::Running) {
             return Ok(());
         }
 
@@ -1400,7 +1400,7 @@ impl CoreInterface for Armv7ar<'_> {
 
     #[tracing::instrument(skip(self))]
     fn debug_core_stop(&mut self) -> Result<(), Error> {
-        if matches!(*self.common.status, CoreStatus::Halted(_)) {
+        if matches!(self.common.status, CoreStatus::Halted(_)) {
             // We may have clobbered registers we wrote during debugging
             // Best effort attempt to put them back before we exit debug mode
             self.writeback_registers()?;
@@ -1424,7 +1424,7 @@ impl CoreInterface for Armv7ar<'_> {
 impl Armv7ar<'_> {
     /// Restart the halted core where it is.
     fn restart(&mut self) -> Result<(), Error> {
-        if matches!(*self.common.status, CoreStatus::Running) {
+        if matches!(self.common.status, CoreStatus::Running) {
             return Ok(());
         }
 
@@ -2335,7 +2335,7 @@ mod test {
         let _ = Armv7ar::new(
             mock_mem,
             &mut CortexARState::new(),
-            CommonCoreState::for_test(&mut CoreStatus::Unknown),
+            &mut CommonCoreState::for_test(CoreStatus::Unknown),
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2347,7 +2347,7 @@ mod test {
     fn armv7a_core_halted() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2374,7 +2374,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2390,7 +2390,7 @@ mod test {
     fn armv7a_wait_for_core_halted() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2417,7 +2417,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2434,7 +2434,7 @@ mod test {
     fn armv7a_status_running() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2455,7 +2455,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2470,7 +2470,7 @@ mod test {
     fn armv7a_status_halted() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2491,7 +2491,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2511,7 +2511,7 @@ mod test {
 
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2528,7 +2528,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2554,7 +2554,7 @@ mod test {
 
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2571,7 +2571,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2597,7 +2597,7 @@ mod test {
 
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2614,7 +2614,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2640,7 +2640,7 @@ mod test {
 
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, false);
@@ -2671,7 +2671,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2689,7 +2689,7 @@ mod test {
     fn armv7a_run() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2745,7 +2745,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2760,7 +2760,7 @@ mod test {
         const BP_COUNT: u32 = 4;
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2777,7 +2777,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2794,7 +2794,7 @@ mod test {
         const BP2: u64 = 0x8000_0000;
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2848,7 +2848,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2867,7 +2867,7 @@ mod test {
         const BP_VALUE: u64 = 0x2345;
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2900,7 +2900,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2914,7 +2914,7 @@ mod test {
     fn armv7a_clear_hw_breakpoint() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2938,7 +2938,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2955,7 +2955,7 @@ mod test {
 
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -2972,7 +2972,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2985,7 +2985,7 @@ mod test {
     fn test_read_word(value: u32, address: u64, memory_word_address: u64, endian: Endian) -> u8 {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
-        let mut status = CoreStatus::Unknown;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         // Add expectations
         add_status_expectations(&mut probe, true);
@@ -3006,7 +3006,7 @@ mod test {
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            CommonCoreState::for_test(&mut status),
+            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
