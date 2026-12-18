@@ -1,5 +1,6 @@
 //! All the interface bits for Xtensa.
 
+use crate::core::CommonCoreState;
 use std::{sync::Arc, time::Duration};
 
 use probe_rs_target::{Architecture, CoreType, InstructionSet};
@@ -103,6 +104,8 @@ impl XtensaCoreState {
 pub struct Xtensa<'probe> {
     interface: XtensaCommunicationInterface<'probe>,
     state: &'probe mut XtensaCoreState,
+    /// The state of the core that is the same for every architecture.
+    common: CommonCoreState<'probe>,
     sequence: Arc<dyn XtensaDebugSequence>,
 }
 
@@ -111,14 +114,16 @@ impl<'probe> Xtensa<'probe> {
         [SpecialRegister::IBreakA0, SpecialRegister::IBreakA1];
 
     /// Create a new Xtensa interface for a particular core.
-    pub fn new(
+    pub(crate) fn new(
         interface: XtensaCommunicationInterface<'probe>,
         state: &'probe mut XtensaCoreState,
+        common: CommonCoreState<'probe>,
         sequence: Arc<dyn XtensaDebugSequence>,
     ) -> Result<Self, Error> {
         let mut this = Self {
             interface,
             state,
+            common,
             sequence,
         };
 
@@ -143,6 +148,7 @@ impl<'probe> Xtensa<'probe> {
             if core_reset {
                 tracing::debug!("Core was reset");
                 *self.state = XtensaCoreState::new();
+                *self.common.status = CoreStatus::Unknown;
             }
             if debug_reset {
                 tracing::debug!("Debug was reset");
@@ -427,6 +433,10 @@ impl CoreMemoryInterface for Xtensa<'_> {
 }
 
 impl CoreInterface for Xtensa<'_> {
+    fn common_state(&self) -> &CommonCoreState<'_> {
+        &self.common
+    }
+
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         self.interface.wait_for_core_halted(timeout)?;
         self.on_halted()?;
@@ -464,18 +474,25 @@ impl CoreInterface for Xtensa<'_> {
             CoreStatus::Running
         };
 
+        *self.common.status = status;
         Ok(status)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
+        // Unknown until the next status read. `on_halted` does one if the core was running.
+        *self.common.status = CoreStatus::Unknown;
         self.halt_with_previous(timeout)?;
 
         self.core_info()
     }
 
     fn run(&mut self) -> Result<(), Error> {
+        // Stepping past a breakpoint runs the core, and it can fail after that.
+        *self.common.status = CoreStatus::Unknown;
         self.skip_breakpoint()?;
-        Ok(self.interface.resume_core()?)
+        self.interface.resume_core()?;
+        *self.common.status = CoreStatus::Running;
+        Ok(())
     }
 
     fn reset(&mut self) -> Result<(), Error> {
@@ -485,6 +502,7 @@ impl CoreInterface for Xtensa<'_> {
     }
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
+        *self.common.status = CoreStatus::Unknown;
         self.state.current_instruction = CurrentInstruction::Undecoded;
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
@@ -498,6 +516,7 @@ impl CoreInterface for Xtensa<'_> {
     }
 
     fn step(&mut self) -> Result<CoreInformation, Error> {
+        *self.common.status = CoreStatus::Unknown;
         self.skip_breakpoint()?;
 
         if self.step_instruction()? {

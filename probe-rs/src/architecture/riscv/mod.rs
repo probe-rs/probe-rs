@@ -1,5 +1,6 @@
 //! All the interface bits for RISC-V.
 
+use crate::core::CommonCoreState;
 use crate::{
     CoreInterface, CoreRegister, CoreStatus, CoreType, Error, HaltReason, InstructionSet,
     MemoryInterface, MemoryMappedRegister, Xlen,
@@ -275,6 +276,8 @@ impl XlenMode for Xlen64 {
 pub struct RiscvCore<'state, X: XlenMode> {
     interface: RiscvCommunicationInterface<'state>,
     state: &'state mut RiscvCoreState,
+    /// The state of the core that is the same for every architecture.
+    common: CommonCoreState<'state>,
     sequence: Arc<dyn RiscvDebugSequence>,
     _xlen: PhantomData<X>,
 }
@@ -288,23 +291,25 @@ pub type Riscv64<'state> = RiscvCore<'state, Xlen64>;
 
 impl<'state> RiscvCore<'state, Xlen32> {
     /// Create a new RV32 RISC-V interface for a particular hart.
-    pub fn new(
+    pub(crate) fn new(
         interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
+        common: CommonCoreState<'state>,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
-        Self::new_inner(interface, state, sequence)
+        Self::new_inner(interface, state, common, sequence)
     }
 }
 
 impl<'state> RiscvCore<'state, Xlen64> {
     /// Create a new RV64 RISC-V interface for a particular hart.
-    pub fn new(
+    pub(crate) fn new(
         interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
+        common: CommonCoreState<'state>,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
-        Self::new_inner(interface, state, sequence)
+        Self::new_inner(interface, state, common, sequence)
     }
 }
 
@@ -312,6 +317,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
     fn new_inner(
         mut interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
+        common: CommonCoreState<'state>,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
         X::configure_interface(&mut interface);
@@ -327,6 +333,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         Ok(Self {
             interface,
             state,
+            common,
             sequence,
             _xlen: PhantomData,
         })
@@ -334,9 +341,62 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
+    /// Reads the status of the core from the debug module.
+    fn read_status(&mut self) -> Result<CoreStatus, Error> {
+        // TODO: We should use hartsum to determine if any hart is halted
+        //       quickly
+        let status: Dmstatus = self.interface.read_dm_register()?;
+
+        if status.allhalted() {
+            // determine reason for halt
+            let dcsr = Dcsr(self.interface.read_csr(0x7b0)? as u32);
+
+            let reason = match dcsr.cause() {
+                // An ebreak instruction was hit
+                1 => {
+                    // The chip initiated this halt, therefore we need to
+                    // update pc_written state
+                    self.state.pc_written = false;
+                    if let Some(cmd) = self.check_for_semihosting()? {
+                        HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd))
+                    } else {
+                        HaltReason::Breakpoint(BreakpointCause::Software)
+                    }
+                    // TODO: Add testcase to probe-rs-debugger-test to validate
+                    //       semihosting exit/abort work and unknown semihosting
+                    //       operations are skipped
+                }
+                // Trigger module caused halt
+                2 => HaltReason::Breakpoint(BreakpointCause::Hardware),
+                // Debugger requested a halt
+                3 => HaltReason::Request,
+                // Core halted after single step
+                4 => HaltReason::Step,
+                // Core halted directly after reset
+                5 => HaltReason::Exception,
+                // Reserved for future use in specification
+                _ => HaltReason::Unknown,
+            };
+
+            Ok(CoreStatus::Halted(reason))
+        } else if status.allrunning() {
+            Ok(CoreStatus::Running)
+        } else if status.allunavail() {
+            // A hart can be temporarily unavailable while its clock or reset
+            // state changes. Report an unknown state and let the caller poll
+            // again instead of treating this as a mixed running/halted state.
+            Ok(CoreStatus::Unknown)
+        } else {
+            Err(Error::Other(
+                "Some cores are running while some are halted, this should not happen.".to_string(),
+            ))
+        }
+    }
+
     fn resume_core(&mut self) -> Result<(), Error> {
         self.state.semihosting_command = None;
         self.interface.resume_core()?;
+        *self.common.status = CoreStatus::Running;
         // Resume ends this halt, so `pc_written` no longer applies.
         self.state.pc_written = false;
         Ok(())
@@ -529,8 +589,14 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
 // ── CoreInterface implementation ──────────────────────────────────────────────
 
 impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
+    fn common_state(&self) -> &CommonCoreState<'_> {
+        &self.common
+    }
+
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         self.interface.wait_for_core_halted(timeout)?;
+        // Unknown until the next status read: the halt reason was not read.
+        *self.common.status = CoreStatus::Unknown;
         self.on_halted()?;
         self.state.pc_written = false;
         Ok(())
@@ -541,58 +607,15 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
     }
 
     fn status(&mut self) -> Result<CoreStatus, Error> {
-        // TODO: We should use hartsum to determine if any hart is halted
-        //       quickly
-        let status: Dmstatus = self.interface.read_dm_register()?;
-
-        if status.allhalted() {
-            // determine reason for halt
-            let dcsr = Dcsr(self.interface.read_csr(0x7b0)? as u32);
-
-            let reason = match dcsr.cause() {
-                // An ebreak instruction was hit
-                1 => {
-                    // The chip initiated this halt, therefore we need to
-                    // update pc_written state
-                    self.state.pc_written = false;
-                    if let Some(cmd) = self.check_for_semihosting()? {
-                        HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd))
-                    } else {
-                        HaltReason::Breakpoint(BreakpointCause::Software)
-                    }
-                    // TODO: Add testcase to probe-rs-debugger-test to validate
-                    //       semihosting exit/abort work and unknown semihosting
-                    //       operations are skipped
-                }
-                // Trigger module caused halt
-                2 => HaltReason::Breakpoint(BreakpointCause::Hardware),
-                // Debugger requested a halt
-                3 => HaltReason::Request,
-                // Core halted after single step
-                4 => HaltReason::Step,
-                // Core halted directly after reset
-                5 => HaltReason::Exception,
-                // Reserved for future use in specification
-                _ => HaltReason::Unknown,
-            };
-
-            Ok(CoreStatus::Halted(reason))
-        } else if status.allrunning() {
-            Ok(CoreStatus::Running)
-        } else if status.allunavail() {
-            // A hart can be temporarily unavailable while its clock or reset
-            // state changes. Report an unknown state and let the caller poll
-            // again instead of treating this as a mixed running/halted state.
-            Ok(CoreStatus::Unknown)
-        } else {
-            Err(Error::Other(
-                "Some cores are running while some are halted, this should not happen.".to_string(),
-            ))
-        }
+        let status = self.read_status()?;
+        *self.common.status = status;
+        Ok(status)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.interface.halt(timeout)?;
+        // Unknown until the next status read: the halt reason was not read.
+        *self.common.status = CoreStatus::Unknown;
         self.on_halted()?;
         Ok(self.interface.core_info()?)
     }
@@ -614,6 +637,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
     }
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
+        *self.common.status = CoreStatus::Unknown;
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
         // Chip reset clears hardware breakpoint state
@@ -692,6 +716,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
             if let Err(e) = self.interface.halt(Duration::from_millis(100)) {
                 tracing::warn!("Could not force halt after failed single step: {:?}", e);
             }
+            *self.common.status = CoreStatus::Unknown;
         }
 
         // Restore step configuration unconditionally, even after a failed step.
