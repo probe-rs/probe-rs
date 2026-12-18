@@ -91,6 +91,11 @@ impl RttConfig {
     }
 }
 
+/// The most bytes that one poll reads from an up channel. The size of a channel's buffer comes from
+/// target memory, and on a target without a memory map nothing checks it, so the host does not
+/// allocate a buffer of that size. A fuller channel drains over several polls.
+const MAX_POLL_SIZE: usize = 1024 * 1024;
+
 #[derive(Debug)]
 pub struct RttActiveUpChannel {
     pub up_channel: UpChannel,
@@ -193,7 +198,8 @@ pub struct RttConnection {
     control_block_size: u64,
     pub active_up_channels: Vec<RttActiveUpChannel>,
     pub active_down_channels: Vec<RttActiveDownChannel>,
-    /// The data of the last poll of any up channel, as large as the largest up channel.
+    /// The data of the last poll of any up channel, as large as the largest up channel, up to
+    /// [`MAX_POLL_SIZE`].
     poll_buffer: Box<[u8]>,
 }
 
@@ -219,7 +225,8 @@ impl RttConnection {
             .iter()
             .map(RttActiveUpChannel::buffer_size)
             .max()
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .min(MAX_POLL_SIZE);
 
         Ok(Self {
             control_block_addr,
@@ -250,7 +257,19 @@ impl RttConnection {
         port_reaching(target, &self.memory_ranges().collect::<Vec<_>>())
     }
 
-    /// Reads the available data of an up channel.
+    /// The polls that read a full up channel, at least one.
+    pub fn polls_to_empty(&self, channel_idx: u32) -> usize {
+        self.active_up_channels
+            .get(channel_idx as usize)
+            .map_or(1, |channel| {
+                channel
+                    .buffer_size()
+                    .div_ceil(self.poll_buffer.len().max(1))
+                    .max(1)
+            })
+    }
+
+    /// Reads the available data of an up channel, at most [`MAX_POLL_SIZE`] bytes.
     pub fn poll_channel(
         &mut self,
         core: &mut impl MemoryInterface,
