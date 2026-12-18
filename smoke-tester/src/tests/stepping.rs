@@ -2,8 +2,8 @@ use std::time::{Duration, Instant};
 
 use linkme::distributed_slice;
 use probe_rs::{
-    Architecture, BreakpointCause, Core, CoreStatus, Error, HaltReason, MemoryInterface,
-    MemoryMappedRegister, architecture::arm::armv7m::Dhcsr, config::MemoryRegion,
+    Architecture, BreakpointCause, Core, CoreRegister, CoreStatus, Error, HaltReason,
+    MemoryInterface, MemoryMappedRegister, architecture::arm::armv7m::Dhcsr, config::MemoryRegion,
     probe::DebugProbeError,
 };
 
@@ -11,46 +11,66 @@ use crate::{CORE_TESTS, TestResult, dut_definition::DutDefinition, skip_test};
 
 const TEST_CODE: &[u8] = include_bytes!("test_arm.bin");
 
+/// A test program from `create_assembly.sh`. It steps one instruction, runs to a breakpoint
+/// instruction, then runs a loop to a second breakpoint instruction that ends the test.
+struct SteppingProgram {
+    code: &'static [u8],
+    /// The size of each instruction of the program.
+    instruction_size: u64,
+    /// The offset of the first breakpoint instruction.
+    first_break: u64,
+    /// The offset of the last breakpoint instruction.
+    last_break: u64,
+    /// The halt reasons that a breakpoint instruction reports.
+    break_causes: &'static [BreakpointCause],
+}
+
+fn stepping_program(core: &Core) -> SteppingProgram {
+    match core.architecture() {
+        Architecture::Arm => SteppingProgram {
+            code: TEST_CODE,
+            instruction_size: 2,
+            first_break: 0x6,
+            last_break: 0x10,
+            break_causes: &[BreakpointCause::Hardware, BreakpointCause::Unknown],
+        },
+        Architecture::Xtensa => SteppingProgram {
+            code: include_bytes!("test_xtensa.bin"),
+            instruction_size: 3,
+            first_break: 0x9,
+            last_break: 0x15,
+            break_causes: &[BreakpointCause::Software],
+        },
+        Architecture::Riscv => SteppingProgram {
+            code: include_bytes!("test_riscv.bin"),
+            instruction_size: 4,
+            first_break: 0xc,
+            last_break: 0x1c,
+            break_causes: &[BreakpointCause::Software],
+        },
+    }
+}
+
 #[smoke_tester_macros::test(core)]
 fn test_stepping(_definition: &DutDefinition, core: &mut Core) -> TestResult {
     println!("Testing stepping on core {}...", core.id());
 
-    if core.architecture() != Architecture::Arm {
-        skip_test!("Not implemented for architectures other than ARM");
+    let program = stepping_program(core);
 
-        /*
-        // Not implemented for RISC-V yet
-        return Err(TestFailure::UnimplementedForTarget(
-            Box::new(definition.chip.clone()),
-            format!(
-                "Testing stepping is not implemented for {:?} yet.",
-                core.architecture()
-            ),
-        ));
-        */
-    }
-
-    let ram_region = core
-        .memory_regions()
-        .filter_map(MemoryRegion::as_ram_region)
-        .find(|r| r.is_executable());
-
-    let Some(ram_region) = ram_region else {
+    let Some(code_load_address) = code_load_address(core) else {
         skip_test!("No RAM configured for core, unable to test stepping");
     };
 
-    let code_load_address = ram_region.range.start;
-
     core.reset_and_halt(Duration::from_millis(500))?;
 
-    core.write_8(code_load_address, TEST_CODE)?;
+    core.write_8(code_load_address, program.code)?;
 
     let registers = core.registers();
     core.write_core_reg(registers.pc().unwrap(), code_load_address)?;
 
     let core_information = core.step()?;
 
-    let expected_pc = code_load_address + 2;
+    let expected_pc = code_load_address + program.instruction_size;
 
     let core_status = core.status()?;
 
@@ -63,68 +83,72 @@ fn test_stepping(_definition: &DutDefinition, core: &mut Core) -> TestResult {
         log::warn!("Unexpected core status: {core_status:?}!");
     }
 
-    let r0_value: u64 = core.read_core_reg(registers.core_register(0))?;
+    let counter_register = registers.argument_register(0);
+    let result_register = registers.argument_register(2);
 
-    assert_eq!(r0_value, 0);
+    let counter: u64 = core.read_core_reg(counter_register)?;
 
-    println!("R0 value ok!");
+    assert_eq!(counter, 0);
+
+    println!("Counter value ok!");
 
     println!(
         "Core halted at {:#08x}, now trying to run...",
         core_information.pc
     );
 
-    // Run up to the software breakpoint (bkpt) at offset 0x6
-    let break_address = code_load_address + 0x6;
+    // Run up to the first breakpoint instruction
+    let break_address = code_load_address + program.first_break;
     core.run()?;
 
-    match core.wait_for_core_halted(Duration::from_millis(100)) {
-        Ok(()) => {}
-        Err(Error::Probe(DebugProbeError::Timeout)) => {
-            println!("Core did not halt after timeout!");
-            core.halt(Duration::from_millis(100))?;
-
-            let pc: u64 = core.read_core_reg(core.program_counter())?;
-
-            println!("Core stopped at: {pc:#08x}");
-
-            let r2_val: u64 = core.read_core_reg(registers.core_register(2))?;
-
-            println!("$r2 = {r2_val:#08x}");
-        }
-        Err(other) => return Err(other.into()),
-    }
+    wait_for_halt(core, result_register)?;
 
     println!("Core halted again!");
 
-    let core_status = core.status()?;
+    expect_break(core, &program, break_address)?;
 
-    assert!(matches!(
-        core_status,
-        CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware))
-            | CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Unknown))
-    ));
+    println!("Core halted at {break_address:#08x}, now trying to run...");
 
-    let pc: u64 = core.read_core_reg(core.program_counter())?;
+    // Skip the breakpoint instruction.
+    let next_address = break_address + program.instruction_size;
+    core.write_core_reg(core.program_counter(), next_address)?;
 
-    assert_eq!(pc, break_address);
-
-    println!("Core halted at {pc:#08x}, now trying to run...");
-
-    // Increase PC by 2 to skip breakpoint.
-    core.write_core_reg(core.program_counter(), pc + 2)?;
-
-    println!("Run core again, with pc = {:#010x}", pc + 2);
+    println!("Run core again, with pc = {next_address:#010x}");
 
     // Run to the finish
     core.run()?;
 
-    // Final breakpoint is at offset 0x10
+    wait_for_halt(core, result_register)?;
 
-    let break_address = code_load_address + 0x10;
+    expect_break(core, &program, code_load_address + program.last_break)?;
 
+    // The result register is 1 at the end of the test.
+    let result: u64 = core.read_core_reg(result_register)?;
+    assert_eq!(1, result);
+
+    Ok(())
+}
+
+/// Returns the start of the RAM that the stepping program runs from.
+fn code_load_address(core: &Core) -> Option<u64> {
+    let mut ram_regions = core
+        .memory_regions()
+        .filter_map(MemoryRegion::as_ram_region)
+        .filter(|r| r.is_executable());
+    // ESP targets list the data bus windows of their RAM, which the core does not fetch
+    // instructions from, before the instruction bus windows.
+    let ram_region = if core.architecture() != Architecture::Arm {
+        ram_regions.last()
+    } else {
+        ram_regions.next()
+    };
+    ram_region.map(|region| region.range.start)
+}
+
+/// Waits for the core to halt, or halts it and prints where it was.
+fn wait_for_halt(core: &mut Core, result_register: &CoreRegister) -> Result<(), Error> {
     match core.wait_for_core_halted(Duration::from_millis(100)) {
-        Ok(()) => {}
+        Ok(()) => Ok(()),
         Err(Error::Probe(DebugProbeError::Timeout)) => {
             println!("Core did not halt after timeout!");
             core.halt(Duration::from_millis(100))?;
@@ -133,29 +157,30 @@ fn test_stepping(_definition: &DutDefinition, core: &mut Core) -> TestResult {
 
             println!("Core stopped at: {pc:#08x}");
 
-            let r2_val: u64 = core.read_core_reg(registers.core_register(2))?;
+            let result: u64 = core.read_core_reg(result_register)?;
 
-            println!("$r2 = {r2_val:#08x}");
+            println!("result = {result:#08x}");
+            Ok(())
         }
-        Err(other) => return Err(other.into()),
+        Err(other) => Err(other),
     }
+}
 
+/// Checks that the core halted on the breakpoint instruction at `address` of `program`.
+fn expect_break(core: &mut Core, program: &SteppingProgram, address: u64) -> Result<(), Error> {
     let core_status = core.status()?;
 
-    assert!(matches!(
-        core_status,
-        CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Hardware))
-            | CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Unknown))
-    ));
+    assert!(
+        matches!(
+            core_status,
+            CoreStatus::Halted(HaltReason::Breakpoint(cause)) if program.break_causes.contains(&cause)
+        ),
+        "Unexpected core status: {core_status:?}"
+    );
 
     let pc: u64 = core.read_core_reg(core.program_counter())?;
 
-    assert_eq!(pc, break_address, "{pc:#08x} != {break_address:#08x}");
-
-    // Register r2 should be 1 to indicate end of test.
-    let r2_val: u64 = core.read_core_reg(registers.core_register(2))?;
-    assert_eq!(1, r2_val);
-
+    assert_eq!(pc, address, "{pc:#08x} != {address:#08x}");
     Ok(())
 }
 
