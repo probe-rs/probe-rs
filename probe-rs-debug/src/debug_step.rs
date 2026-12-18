@@ -681,7 +681,7 @@ pub(crate) trait StepCore {
     fn in_it_block(&mut self) -> Result<bool, DebugError>;
     /// Steps one instruction, and returns the new program counter.
     fn single_step(&mut self) -> Result<u64, Error>;
-    fn run(&mut self) -> Result<(), Error>;
+    fn resume(&mut self) -> Result<(), Error>;
     fn wait_for_halt(&mut self, timeout: Duration) -> Result<(), Error>;
     /// Halts the core, and returns the program counter.
     fn force_halt(&mut self, timeout: Duration) -> Result<u64, Error>;
@@ -715,7 +715,7 @@ impl StepCore for Core<'_> {
         Ok(self.step()?.pc)
     }
 
-    fn run(&mut self) -> Result<(), Error> {
+    fn resume(&mut self) -> Result<(), Error> {
         self.run()
     }
 
@@ -1033,7 +1033,7 @@ fn set_breakpoints(
 
 /// Resumes the core, and waits for it to halt.
 fn resume_and_wait(core: &mut impl StepCore) -> Result<(), Error> {
-    core.run()?;
+    core.resume()?;
     // It is possible that we are stepping over long running instructions.
     core.wait_for_halt(Duration::from_millis(1000))
 }
@@ -1381,7 +1381,7 @@ pub(crate) mod test {
             Ok(self.pc)
         }
 
-        fn run(&mut self) -> Result<(), Error> {
+        fn resume(&mut self) -> Result<(), Error> {
             self.status = CoreStatus::Running;
             while let Some(pc) = self.trace.pop_front() {
                 self.pc = pc;
