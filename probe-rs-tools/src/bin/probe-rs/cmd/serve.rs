@@ -119,30 +119,37 @@ struct ServerState {
 
 /// The probes of the status page, from a scan at most 2 s old.
 #[derive(Default)]
-struct ProbeList(Arc<tokio::sync::Mutex<Option<Scan>>>);
+struct ProbeList(Arc<tokio::sync::Mutex<Scan>>);
 
 struct Scan {
-    time: Instant,
+    expires: Instant,
     probes: Vec<DebugProbeInfo>,
+}
+
+impl Default for Scan {
+    fn default() -> Self {
+        Self {
+            expires: Instant::now(),
+            probes: Vec::new(),
+        }
+    }
 }
 
 impl ProbeList {
     async fn get(&self) -> Vec<DebugProbeInfo> {
         let mut cached = self.0.clone().lock_owned().await;
-        if let Some(scan) = &*cached
-            && scan.time.elapsed() < Duration::from_secs(2)
-        {
-            return scan.probes.clone();
+        if Instant::now() < cached.expires {
+            return cached.probes.clone();
         }
 
         // The scan holds the lock until it stores its result, also when the request is dropped,
         // so that requests at the same time wait for one scan.
         tokio::task::spawn_blocking(move || {
             let probes = Lister::new().list_all();
-            *cached = Some(Scan {
-                time: Instant::now(),
+            *cached = Scan {
+                expires: Instant::now() + Duration::from_secs(2),
                 probes: probes.clone(),
-            });
+            };
             probes
         })
         .await
