@@ -269,7 +269,7 @@ impl ProbeLister for LimitedLister {
 }
 
 /// The probes that a client may use.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ProbeAccess {
     /// Every probe, also probes at an address that the client chooses. Only for trusted clients.
@@ -279,7 +279,7 @@ pub(crate) enum ProbeAccess {
 }
 
 /// An entry of an `allow` list: a probe selector, or `SCHEME://*` for every selector of a scheme.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub(crate) enum AllowEntry {
     /// `usb://*`

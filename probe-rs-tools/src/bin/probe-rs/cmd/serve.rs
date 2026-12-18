@@ -26,7 +26,7 @@ use tokio_util::bytes::Bytes;
 
 #[cfg(unix)]
 use std::path::PathBuf;
-use std::{fmt::Write, net::IpAddr, sync::Arc, thread, time::Duration};
+use std::{collections::HashMap, fmt::Write, net::IpAddr, sync::Arc, thread, time::Duration};
 
 use self::login::{LoginListener, PendingLogin};
 use crate::{
@@ -97,7 +97,7 @@ impl ServerConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerUser {
     pub name: String,
@@ -105,16 +105,61 @@ pub(crate) struct ServerUser {
     /// The probes that the user may use: none, unless the config names them.
     #[serde(default = "no_probes")]
     pub access: ProbeAccess,
+    /// The most connections that the user has open at a time. A connection that the client lost
+    /// counts until the server stops getting answers to its pings.
+    #[serde(default = "default_max_connections")]
+    pub max_connections: usize,
 }
 
 fn no_probes() -> ProbeAccess {
     ProbeAccess::Allow(Vec::new())
 }
 
+fn default_max_connections() -> usize {
+    8
+}
+
 struct ServerState {
     config: ServerConfig,
     probe_broker: Arc<ProbeBroker>,
     probes: ProbeList,
+    /// The open connections of each user that has any.
+    connections: Mutex<HashMap<ServerUser, usize>>,
+}
+
+impl ServerState {
+    /// Takes a place for a connection of `user`. Returns `None` if the user has `max_connections`
+    /// open.
+    fn connect(self: &Arc<Self>, user: &ServerUser) -> Option<UserConnection> {
+        let mut connections = self.connections.lock();
+        let open = connections.entry(user.clone()).or_default();
+        if *open >= user.max_connections {
+            return None;
+        }
+        *open += 1;
+        Some(UserConnection {
+            state: self.clone(),
+            user: user.clone(),
+        })
+    }
+}
+
+/// The place of an open connection. Dropping it frees the place.
+struct UserConnection {
+    state: Arc<ServerState>,
+    user: ServerUser,
+}
+
+impl Drop for UserConnection {
+    fn drop(&mut self) {
+        let mut connections = self.state.connections.lock();
+        if let Some(open) = connections.get_mut(&self.user) {
+            *open -= 1;
+            if *open == 0 {
+                connections.remove(&self.user);
+            }
+        }
+    }
 }
 
 /// The probes of the status page, from a scan at most 2 s old.
@@ -309,6 +354,7 @@ async fn serve_websockets(
             .unwrap_or(DEFAULT_MAX_WAITING_LOGINS_PER_IP),
     );
     let state = Arc::new(ServerState {
+        connections: Mutex::default(),
         config,
         probe_broker,
         probes: ProbeList::default(),
@@ -427,11 +473,18 @@ async fn handle_socket(
     };
     login.logged_in();
 
+    let Some(connection) = state.connect(user) else {
+        tracing::warn!("User {} has too many connections", user.name);
+        close(writer, login.deadline).await;
+        return;
+    };
+
     tracing::info!("User {} connected", user.name);
     reader.set_max_len(MAX_REQUEST_LEN);
 
     let access = user.access.clone();
     spawn_connection(async move || {
+        let _connection = connection;
         if serve_client(&mut writer, reader, unanswered_ping, access, &state).await {
             close(writer, Instant::now() + CLIENT_TIMEOUT).await;
         }
@@ -879,6 +932,7 @@ mod tests {
                 name: "user".to_owned(),
                 token: TOKEN.to_owned(),
                 access: ProbeAccess::All,
+                max_connections: 1,
             }],
             // Without `X-Forwarded-For`, the test clients count only toward the total.
             trusted_proxies: vec![IpAddr::from([127, 0, 0, 1])],
@@ -889,6 +943,11 @@ mod tests {
     }
 
     async fn log_in(address: std::net::SocketAddr) -> ClientWebsocket {
+        try_log_in(address).await.expect("the login failed")
+    }
+
+    /// Returns `None` if the server closed the websocket.
+    async fn try_log_in(address: std::net::SocketAddr) -> Option<ClientWebsocket> {
         let (mut ws, response) = tokio_tungstenite::connect_async(format!("ws://{address}/worker"))
             .await
             .unwrap();
@@ -903,9 +962,9 @@ mod tests {
         // The server only pings a client that logged in.
         loop {
             match ws.next().await {
-                Some(Ok(Message::Ping(_))) => return ws,
+                Some(Ok(Message::Ping(_))) => return Some(ws),
                 Some(Ok(_)) => {}
-                _ => panic!("the login failed"),
+                _ => return None,
             }
         }
     }
@@ -963,6 +1022,26 @@ mod tests {
         .await;
 
         assert!(ended.is_err(), "the server dropped an idle client");
+    }
+
+    /// A user's connection over `max_connections` ends after the login, and a closed connection
+    /// frees its place.
+    #[tokio::test]
+    async fn each_user_has_a_limited_number_of_connections() {
+        with_server(async |address| {
+            let mut first = log_in(address).await;
+            assert!(try_log_in(address).await.is_none(), "a second connection");
+
+            first.close(None).await.unwrap();
+            while first.next().await.is_some() {}
+            // The server frees the place after the client sees the end of the websocket.
+            tokio::time::timeout(CLIENT_TIMEOUT, async {
+                while try_log_in(address).await.is_none() {}
+            })
+            .await
+            .expect("the closed connection kept its place");
+        })
+        .await;
     }
 
     /// A websocket that does not log in must not hold a place on the server past its login
