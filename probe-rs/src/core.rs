@@ -183,11 +183,15 @@ pub trait CoreInterface: MemoryInterface {
 /// As soon as you did your atomic task (e.g. halt the core, read the core state and all other debug relevant info) you should drop this object,
 /// to allow potential other shareholders of the session struct to grab a core handle too.
 pub struct Core<'probe> {
-    id: usize,
-    name: &'probe str,
-    target: &'probe Target,
-
+    state: CommonCoreState<'probe>,
     inner: Box<dyn CoreInterface + 'probe>,
+}
+
+/// The state of a [`Core`] that is the same for every architecture.
+pub(crate) struct CommonCoreState<'probe> {
+    pub(crate) id: usize,
+    pub(crate) name: &'probe str,
+    pub(crate) target: &'probe Target,
 }
 
 impl CoreMemoryInterface for Core<'_> {
@@ -210,35 +214,32 @@ impl<'probe> Core<'probe> {
 
     /// Create a new [`Core`].
     pub(crate) fn new(
-        id: usize,
-        name: &'probe str,
-        target: &'probe Target,
+        state: CommonCoreState<'probe>,
         core: impl CoreInterface + 'probe,
     ) -> Core<'probe> {
         Self {
-            id,
-            name,
-            target,
+            state,
             inner: Box::new(core),
         }
     }
 
     /// Returns the memory regions associated with this core.
     pub fn memory_regions(&self) -> impl Iterator<Item = &MemoryRegion> {
-        self.target
+        self.state
+            .target
             .memory_map
             .iter()
-            .filter(|r| r.cores().iter().any(|m| m == self.name))
+            .filter(|r| r.cores().iter().any(|m| m == self.state.name))
     }
 
     /// Returns the name of the core.
     pub fn name(&self) -> &str {
-        self.name
+        self.state.name
     }
 
     /// Returns the target descriptor of the current `Session`.
     pub fn target(&self) -> &Target {
-        self.target
+        self.state.target
     }
 
     /// Creates a new [`CoreState`]
@@ -257,7 +258,7 @@ impl<'probe> Core<'probe> {
 
     /// Returns the ID of this core.
     pub fn id(&self) -> usize {
-        self.id
+        self.state.id
     }
 
     /// Wait until the core is halted. If the core does not halt on its own,
