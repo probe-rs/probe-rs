@@ -26,16 +26,7 @@ use tokio_util::bytes::Bytes;
 
 #[cfg(unix)]
 use std::path::PathBuf;
-use std::{
-    fmt::Write,
-    net::IpAddr,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-    thread,
-    time::Duration,
-};
+use std::{collections::HashMap, fmt::Write, net::IpAddr, sync::Arc, thread, time::Duration};
 
 use self::login::{LoginListener, PendingLogin};
 use crate::{
@@ -106,7 +97,7 @@ impl ServerConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerUser {
     pub name: String,
@@ -129,25 +120,24 @@ struct ServerState {
     config: ServerConfig,
     probe_broker: Arc<ProbeBroker>,
     probes: ProbeList,
-    /// The open connections of each user, in the order of `config.users`.
-    connections: Vec<AtomicUsize>,
+    /// The open connections of each user that has any.
+    connections: Mutex<HashMap<ServerUser, usize>>,
 }
 
 impl ServerState {
-    /// Takes a place for a connection of the user at `index` in `config.users`. Returns `None` if
-    /// the user has `max_connections` open.
-    fn connect(self: &Arc<Self>, index: usize) -> Option<UserConnection> {
-        let max = self.config.users[index]
-            .max_connections
-            .unwrap_or(DEFAULT_MAX_CONNECTIONS);
-        self.connections[index]
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |open| {
-                (open < max).then_some(open + 1)
-            })
-            .ok()?;
+    /// Takes a place for a connection of `user`. Returns `None` if the user has `max_connections`
+    /// open.
+    fn connect(self: &Arc<Self>, user: &ServerUser) -> Option<UserConnection> {
+        let max = user.max_connections.unwrap_or(DEFAULT_MAX_CONNECTIONS);
+        let mut connections = self.connections.lock();
+        let open = connections.entry(user.clone()).or_default();
+        if *open >= max {
+            return None;
+        }
+        *open += 1;
         Some(UserConnection {
             state: self.clone(),
-            index,
+            user: user.clone(),
         })
     }
 }
@@ -155,12 +145,18 @@ impl ServerState {
 /// The place of an open connection. Dropping it frees the place.
 struct UserConnection {
     state: Arc<ServerState>,
-    index: usize,
+    user: ServerUser,
 }
 
 impl Drop for UserConnection {
     fn drop(&mut self) {
-        self.state.connections[self.index].fetch_sub(1, Ordering::Relaxed);
+        let mut connections = self.state.connections.lock();
+        if let Some(open) = connections.get_mut(&self.user) {
+            *open -= 1;
+            if *open == 0 {
+                connections.remove(&self.user);
+            }
+        }
     }
 }
 
@@ -356,7 +352,7 @@ async fn serve_websockets(
             .unwrap_or(DEFAULT_MAX_WAITING_LOGINS_PER_IP),
     );
     let state = Arc::new(ServerState {
-        connections: config.users.iter().map(|_| AtomicUsize::new(0)).collect(),
+        connections: Mutex::default(),
         config,
         probe_broker,
         probes: ProbeList::default(),
@@ -465,7 +461,7 @@ async fn handle_socket(
         MAX_LOGIN_LEN,
     );
 
-    let Some(index) = log_in(&mut reader, &challenge, &state).await else {
+    let Some(user) = log_in(&mut reader, &challenge, &state).await else {
         close(writer, login.deadline).await;
         drop(reader);
         // The place stays taken until the deadline, so that a client cannot guess tokens faster
@@ -475,8 +471,7 @@ async fn handle_socket(
     };
     login.logged_in();
 
-    let user = &state.config.users[index];
-    let Some(connection) = state.connect(index) else {
+    let Some(connection) = state.connect(user) else {
         tracing::warn!("User {} has too many connections", user.name);
         close(writer, login.deadline).await;
         return;
@@ -499,15 +494,14 @@ async fn close(mut writer: SplitSink<WebSocket, ws::Message>, deadline: Instant)
     _ = tokio::time::timeout_at(deadline, writer.close()).await;
 }
 
-/// Waits for the reply to `challenge`, and returns the index of its user in `config.users`. Returns
-/// `None` if it matches no user.
+/// Waits for the reply to `challenge`. Returns `None` if it matches no user.
 ///
 /// The read fails when the login deadline of the connection passes.
-async fn log_in(
+async fn log_in<'a>(
     reader: &mut (impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin),
     challenge: &str,
-    state: &ServerState,
-) -> Option<usize> {
+    state: &'a ServerState,
+) -> Option<&'a ServerUser> {
     let challenge_response = match reader.next().await {
         Some(Ok(challenge_response)) => challenge_response,
         Some(Err(error)) => {
@@ -521,7 +515,7 @@ async fn log_in(
     };
 
     // TODO: we might want to include the username to avoid hashing a bunch of times
-    let user = state.config.users.iter().position(|user| {
+    let user = state.config.users.iter().find(|user| {
         let mut hasher = Sha512::new();
         hasher.update(challenge.as_bytes());
         hasher.update(user.token.as_bytes());
