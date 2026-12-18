@@ -78,10 +78,18 @@ pub struct RttClient {
 
     /// What RTT needs to know about the target, for the path the next attach takes.
     attach_target: Option<RttTarget>,
+
+    /// The most bytes that one read of target memory may take.
+    max_read_size: usize,
 }
 
 impl RttClient {
-    pub fn new(config: RttConfig, scan_region: ScanRegion, target: &Target) -> Self {
+    pub fn new(
+        config: RttConfig,
+        scan_region: ScanRegion,
+        target: &Target,
+        max_read_size: usize,
+    ) -> Self {
         let core_id = if let ScanRegion::Exact(address) = scan_region {
             target.core_index_by_address(address).unwrap_or(0)
         } else {
@@ -103,6 +111,7 @@ impl RttClient {
             attach_port: None,
             port_attach_failed: false,
             attach_target: None,
+            max_read_size,
         }
     }
 
@@ -218,7 +227,7 @@ impl RttClient {
             Err(error) => return Err(error),
         };
 
-        match RttConnection::new(rtt) {
+        match RttConnection::new(rtt, self.max_read_size) {
             Ok(rtt) => {
                 self.target = Some(rtt);
                 self.missing_control_block = MissingControlBlock::default();
@@ -345,7 +354,7 @@ impl RttClient {
 
     /// Reads up to a full channel, so that the last poll at the end of a run shows all that the
     /// firmware wrote before it stopped. Each poll reads at most
-    /// [`MAX_POLL_SIZE`](crate::util::rtt::MAX_POLL_SIZE) bytes, and
+    /// `max_read_size` bytes, and
     /// `output` gets the data of each poll. Returns whether any data came.
     pub(crate) fn drain_channel<E: From<Error>>(
         &mut self,
@@ -513,7 +522,6 @@ impl RttClient {
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::util::rtt::MAX_POLL_SIZE;
     use probe_rs::{config::Registry, test::MockMemory};
 
     const CONTROL_BLOCK: u64 = 0x2000_0000;
@@ -536,6 +544,7 @@ mod test {
             RttConfig::default(),
             ScanRegion::Exact(CONTROL_BLOCK),
             target,
+            usize::MAX,
         )
     }
 
@@ -573,7 +582,7 @@ mod test {
     #[test]
     fn a_scanned_control_block_is_cleared() {
         let target = target();
-        let mut client = RttClient::new(RttConfig::default(), ScanRegion::Ram, &target);
+        let mut client = RttClient::new(RttConfig::default(), ScanRegion::Ram, &target, usize::MAX);
 
         client.configure_from_loader(&loader_writing(&target, CONTROL_BLOCK));
 
@@ -612,8 +621,9 @@ mod test {
     #[test]
     fn a_channel_larger_than_one_poll_is_drained_whole() {
         const BUFFER: u32 = 0x2000_1000;
-        let size = MAX_POLL_SIZE + 16;
-        let written = MAX_POLL_SIZE + 8;
+        const MAX_READ_SIZE: usize = 16;
+        let size = 40;
+        let written = 33;
 
         let mut memory = MockMemory::new();
         let mut control_block = Rtt::RTT_ID.to_vec();
@@ -625,7 +635,12 @@ mod test {
         let data = (0..size).map(|i| i as u8).collect::<Vec<_>>();
         memory.add_range(BUFFER.into(), data.clone());
 
-        let mut client = client(&target());
+        let mut client = RttClient::new(
+            RttConfig::default(),
+            ScanRegion::Exact(CONTROL_BLOCK),
+            &target(),
+            MAX_READ_SIZE,
+        );
         // Without memory regions, as on a target without a memory map, nothing checks the size.
         client.attach_target = Some(RttTarget {
             is_64_bit: false,
@@ -635,7 +650,7 @@ mod test {
         let mut received = Vec::new();
         let any = client
             .drain_channel(&mut memory, 0, |polled| {
-                assert!(polled.len() <= MAX_POLL_SIZE);
+                assert!(polled.len() <= MAX_READ_SIZE);
                 received.extend_from_slice(polled);
                 Ok::<_, Error>(())
             })
