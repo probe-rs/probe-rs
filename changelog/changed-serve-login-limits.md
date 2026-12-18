@@ -1,1 +1,0 @@
-Changed `probe-rs serve` to drop connections that do not log in within 5 seconds, and to let at most 64 connections, and 4 from one client address, wait to log in. Set `max_waiting_logins_per_ip` to change the second limit, and `trusted_proxies` to count clients behind a reverse proxy by their `X-Forwarded-For` address.
