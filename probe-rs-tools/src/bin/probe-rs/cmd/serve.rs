@@ -17,7 +17,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitSink};
 use parking_lot::Mutex;
 use postcard_rpc::server::WireRxErrorKind;
-use probe_rs::probe::list::Lister;
+use probe_rs::probe::{DebugProbeInfo, list::Lister};
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
@@ -114,9 +114,54 @@ fn no_probes() -> ProbeAccess {
 struct ServerState {
     config: ServerConfig,
     probe_broker: Arc<ProbeBroker>,
+    probes: ProbeList,
 }
 
-async fn server_info() -> Html<String> {
+/// The probes of the status page, from a scan at most 2 s old.
+#[derive(Default)]
+struct ProbeList(Arc<tokio::sync::Mutex<Scan>>);
+
+struct Scan {
+    expires: Instant,
+    probes: Vec<DebugProbeInfo>,
+}
+
+impl Default for Scan {
+    fn default() -> Self {
+        Self {
+            expires: Instant::now(),
+            probes: Vec::new(),
+        }
+    }
+}
+
+impl ProbeList {
+    async fn get(&self) -> Vec<DebugProbeInfo> {
+        let mut cached = self.0.clone().lock_owned().await;
+        if Instant::now() < cached.expires {
+            return cached.probes.clone();
+        }
+
+        // The scan holds the lock until it stores its result, also when the request is dropped,
+        // so that requests at the same time wait for one scan.
+        tokio::task::spawn_blocking(move || {
+            let probes = Lister::new().list_all();
+            *cached = Scan {
+                expires: Instant::now() + Duration::from_secs(2),
+                probes: probes.clone(),
+            };
+            probes
+        })
+        .await
+        .expect("the probe scan panicked")
+    }
+}
+
+async fn server_info(State(state): State<Arc<ServerState>>) -> Html<String> {
+    Html(status_page(&state.probes.get().await))
+}
+
+fn status_page(probes: &[DebugProbeInfo]) -> String {
     let mut body = String::new();
     body.push_str("<!DOCTYPE html>");
     body.push_str("<html>");
@@ -126,13 +171,12 @@ async fn server_info() -> Html<String> {
     body.push_str("<body>");
     body.push_str("<h1>probe-rs status</h1>");
 
-    let probes = Lister::new().list_all();
     if probes.is_empty() {
         body.push_str("<p>No probes connected</p>");
     } else {
         body.push_str("<ul>");
         for probe in probes {
-            write!(body, "<li>{probe}</li>").unwrap();
+            write!(body, "<li>{}</li>", escape_html(&probe.to_string())).unwrap();
         }
         body.push_str("</ul>");
     }
@@ -142,7 +186,21 @@ async fn server_info() -> Html<String> {
     body.push_str("</body>");
     body.push_str("</html>");
 
-    Html(body)
+    body
+}
+
+/// Escapes `text` for the content of an HTML element.
+fn escape_html(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            _ => escaped.push(c),
+        }
+    }
+    escaped
 }
 
 #[derive(clap::Parser, Serialize, Deserialize)]
@@ -253,6 +311,7 @@ async fn serve_websockets(
     let state = Arc::new(ServerState {
         config,
         probe_broker,
+        probes: ProbeList::default(),
     });
 
     let app = Router::new()
@@ -568,12 +627,35 @@ mod tests {
         Figment,
         providers::{Format as _, Toml},
     };
+    use probe_rs::integration::FakeProbeFactory;
     use probe_rs_rpc::{
         Key, memory::ReadRanges, rtt_client::ScanRegion, rtt_config::RttChannelConfig,
     };
     use probe_rs_rpc_client::{RpcClient, SessionInterface};
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
+
+    #[test]
+    fn the_status_page_shows_probe_names_as_text() {
+        let probe = DebugProbeInfo::new(
+            "<script>&",
+            0x12,
+            0x23,
+            Some("<b>".to_owned()),
+            &FakeProbeFactory,
+            None,
+            false,
+        );
+
+        let page = status_page(&[probe]);
+
+        assert!(page.contains("&lt;script&gt;&amp;"), "{page}");
+        assert!(page.contains("&lt;b&gt;"), "{page}");
+        assert!(
+            !page.contains("<script>") && !page.contains("<b>"),
+            "{page}"
+        );
+    }
 
     #[test]
     fn users_access_only_the_probes_in_the_config() {
