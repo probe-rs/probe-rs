@@ -1,11 +1,13 @@
-use std::{ops::Range, sync::Arc};
+use std::{ops::Range, path::Path, sync::Arc};
 
+use object::{CompressionFormat, Object as _, ObjectSection as _};
 use postcard_rpc::header::VarHeader;
 use probe_rs::{Core, CoreInterface, CoreType, Error};
 use probe_rs_debug::{
     DebugInfo, DebugRegisters, StackFrame, StackFrameInfo, VariableCache,
     exception_handler_for_core,
 };
+use probe_rs_rpc::memory::ReadLimit;
 use probe_rs_rpc::stack_trace::{
     LoadDebugInfoRequest, LoadDebugInfoResponse, RichStackTrace, RichStackTraceFrame,
     RichStackTraces, SourceLocation, StackTrace, StackTraceFrame, StackTraces,
@@ -28,12 +30,37 @@ pub async fn load_debug_info(
     request: LoadDebugInfoRequest,
 ) -> LoadDebugInfoResponse {
     let path = request.path.checked(ctx)?;
+    check_decompressed_size(path, ctx)?;
     let debug_info = DebugInfo::from_file(path).map_err(|e| e.to_string())?;
     ctx.with_server_debug_state_mut(request.sessid, |state| {
         state.replace_debug_info(debug_info);
     })
     .await;
     Ok(())
+}
+
+/// Checks the size that the sections of an uploaded file take once loaded against the read limit.
+/// The file declares that size itself, so the check comes before [`DebugInfo::from_file`].
+fn check_decompressed_size(path: &Path, limit: &impl ReadLimit) -> probe_rs_rpc::RpcResult<()> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    limit.check_read_size(decompressed_size(&data))
+}
+
+/// The size that the sections of an object file take once loaded, as the file declares it, not
+/// counting the sections that are loaded from the file as they are. A file that does not parse has
+/// none: it fails later, in [`DebugInfo::from_file`].
+fn decompressed_size(file: &[u8]) -> u64 {
+    let Ok(file) = object::File::parse(file) else {
+        return 0;
+    };
+    file.sections()
+        .map(|section| match section.compressed_data() {
+            Ok(compressed) if compressed.format == CompressionFormat::None => 0,
+            Ok(compressed) => compressed.uncompressed_size,
+            // GOFF sections are collected from records, up to the size that the file declares.
+            Err(_) => section.size(),
+        })
+        .fold(0, u64::saturating_add)
 }
 
 /// Shared per-core unwind loop used by [`take_stack_trace`]. Returns
@@ -46,6 +73,7 @@ async fn unwind_all_cores(
     let path = request.path.checked(ctx)?;
     let mut session = ctx.session(request.sessid).await;
 
+    check_decompressed_size(path, ctx)?;
     let Some(debug_info) = DebugInfo::from_file(path).ok() else {
         Err("No debug info found.")?
     };
@@ -376,5 +404,97 @@ pub(crate) mod convert {
             dwarf_id: r.dwarf_id,
             value: r.value.map(to_wire_register_value),
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// An ELF file with one compressed section, which says that it decompresses to `size` bytes.
+    pub(crate) fn elf_with_compressed_section(size: u32) -> Vec<u8> {
+        elf_with_compression(ELFCOMPRESS_ZLIB, size)
+    }
+
+    const ELFCOMPRESS_ZLIB: u32 = 1;
+
+    /// An ELF file with one section of 12 bytes that says it is compressed with `compression` to
+    /// `size` bytes.
+    fn elf_with_compression(compression: u32, size: u32) -> Vec<u8> {
+        const HEADER_SIZE: u32 = 52;
+        const SECTION_HEADER_SIZE: u16 = 40;
+        const SHF_COMPRESSED: u32 = 0x800;
+
+        let words = |words: &[u32]| {
+            words
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect::<Vec<_>>()
+        };
+        let section = words(&[compression, size, 1]);
+        let names = b"\0.debug_info\0.shstrtab\0";
+        let names_offset = HEADER_SIZE + section.len() as u32;
+        let section_headers = names_offset + names.len() as u32;
+
+        let mut elf = vec![0x7f, b'E', b'L', b'F', 1, 1, 1];
+        elf.resize(16, 0);
+        elf.extend(1u16.to_le_bytes()); // e_type: relocatable
+        elf.extend(0xf3u16.to_le_bytes()); // e_machine: RISC-V
+        elf.extend(words(&[1, 0, 0, section_headers, 0])); // version, entry, phoff, shoff, flags
+        for half in [HEADER_SIZE as u16, 0, 0, SECTION_HEADER_SIZE, 3, 2] {
+            elf.extend(half.to_le_bytes()); // ehsize, phentsize, phnum, shentsize, shnum, shstrndx
+        }
+        elf.extend(&section);
+        elf.extend(names);
+        // name, type, flags, address, offset, size, link, info, alignment, entry size
+        elf.extend(words(&[0; 10]));
+        elf.extend(words(&[
+            1,
+            1,
+            SHF_COMPRESSED,
+            0,
+            HEADER_SIZE,
+            section.len() as u32,
+            0,
+            0,
+            1,
+            0,
+        ]));
+        elf.extend(words(&[
+            13,
+            3,
+            0,
+            0,
+            names_offset,
+            names.len() as u32,
+            0,
+            0,
+            1,
+            0,
+        ]));
+        elf
+    }
+
+    #[test]
+    fn a_compressed_section_counts_with_its_decompressed_size() {
+        assert_eq!(
+            decompressed_size(&elf_with_compressed_section(0x4000_0000)),
+            0x4000_0000
+        );
+    }
+
+    #[test]
+    fn a_section_without_contiguous_data_counts_with_its_size() {
+        const UNKNOWN_COMPRESSION: u32 = 0x1234;
+
+        assert_eq!(
+            decompressed_size(&elf_with_compression(UNKNOWN_COMPRESSION, 0x4000_0000)),
+            12
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_elf_has_no_compressed_sections() {
+        assert_eq!(decompressed_size(b"not an ELF file"), 0);
     }
 }
