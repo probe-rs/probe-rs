@@ -27,7 +27,7 @@ use crate::{
     },
     core::{
         BreakpointCause, CoreRegisters, MemoryMappedRegister, RegisterId, RegisterValue,
-        VectorCatchCondition,
+        VectorCatchCondition, hw_breakpoint_units_at, step_instruction_without,
     },
     error::Error,
     memory::{MemoryNotAlignedError, Operation, OperationKind, valid_32bit_address},
@@ -493,7 +493,7 @@ impl<'probe> Armv7ar<'probe> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, &mut self.common.status, new_status);
+        super::update_core_status(&mut self.memory, self.common, new_status);
     }
 
     fn set_vector_catch(
@@ -546,16 +546,23 @@ impl<'probe> Armv7ar<'probe> {
         let address = Dbgvcr::get_mmio_address_from_base(self.base_address)?;
         let dbgvcr = Dbgvcr(self.memory.read_word_32(address)?);
 
-        // The catch may match the vector address, so step over the vector with it disabled.
+        // The catch and a breakpoint may match the vector address, so step over the vector with
+        // them disabled.
         let mut stepping = dbgvcr;
         stepping.set_su(false);
         self.memory.write_word_32(address, stepping.into())?;
-        let stepped = self.step();
+        let stepped = self.step_over_vector();
         self.memory.write_word_32(address, dbgvcr.into())?;
         stepped?;
 
         self.update_status()?;
-        self.run()
+        self.restart()
+    }
+
+    fn step_over_vector(&mut self) -> Result<CoreInformation, Error> {
+        let pc: u64 = self.read_core_reg(self.program_counter().id)?.try_into()?;
+        let units = hw_breakpoint_units_at(self, pc)?;
+        step_instruction_without(self, pc, &units)
     }
 
     /// Reads the core status. Unlike [`CoreInterface::status`], it never resumes the core.
@@ -613,7 +620,7 @@ impl<'probe> Armv7ar<'probe> {
         let result = op(self);
 
         if was_running {
-            self.run()?
+            self.restart()?
         }
 
         result
@@ -943,7 +950,11 @@ impl CoreInterface for Armv7ar<'_> {
     }
 
     fn core_halted(&mut self) -> Result<bool, Error> {
-        core_halted(&mut *self.memory, self.base_address).map_err(|e| e.into())
+        let halted = core_halted(&mut *self.memory, self.base_address)?;
+        if !halted {
+            self.common.pc_written = false;
+        }
+        Ok(halted)
     }
 
     fn status(&mut self) -> Result<crate::core::CoreStatus, Error> {
@@ -977,23 +988,63 @@ impl CoreInterface for Armv7ar<'_> {
         })
     }
 
-    fn run(&mut self) -> Result<(), Error> {
+    fn restart(&mut self) -> Result<(), Error> {
         if matches!(self.common.status, CoreStatus::Running) {
             return Ok(());
         }
 
-        // A breakpoint at the PC matches again when the core restarts there, so the core would
-        // halt on it without executing an instruction. Step past it first.
-        if self.state.semihosting_command.is_none() {
-            let pc: u32 = self
-                .read_core_reg(self.program_counter().into())?
-                .try_into()?;
-            if self.hw_breakpoints()?.contains(&Some(pc.into())) {
-                self.step()?;
-            }
+        if self.state.semihosting_command.is_some() {
+            // We're in an exception mode after vector catch (SVC mode for
+            // SVC vector catch, or Undefined mode for HLT/UNDEF vector catch).
+            // Need to:
+            // 1. Restore CPSR from SPSR (to return to original mode)
+            // 2. Set PC to LR (return address)
+
+            // Read LR (r14) - this is the banked LR for the current exception mode
+            let lr: u32 = self.read_core_reg(RegisterId(14))?.try_into()?;
+
+            // Save r0 in case it was modified by semihosting result
+            self.prepare_for_clobber(0)?;
+
+            // Read SPSR into r0: mrs r0, spsr
+            let mrs_spsr = build_mrs_spsr(0);
+            self.execute_instruction(mrs_spsr)?;
+
+            // Write r0 to CPSR: msr cpsr_fsxc, r0
+            let msr_cpsr = build_msr(0);
+            self.execute_instruction(msr_cpsr)?;
+
+            // Set PC to LR (return address)
+            self.write_core_reg(self.program_counter().into(), lr.into())?;
+
+            tracing::debug!(
+                "Semihosting resume: restoring CPSR from SPSR, setting PC to LR={:#x}",
+                lr
+            );
         }
 
-        self.restart()
+        // Clear cached semihosting command
+        self.state.semihosting_command = None;
+
+        // set writeback values
+        self.writeback_registers()?;
+
+        // Disable ITRen before sending RRQ (per ARM C5.7)
+        if self.itr_enabled {
+            let address = Dbgdscr::get_mmio_address_from_base(self.base_address)?;
+            let mut dbgdscr = Dbgdscr(self.memory.read_word_32(address)?);
+            dbgdscr.set_itren(false);
+            self.memory.write_word_32(address, dbgdscr.into())?;
+            self.itr_enabled = false;
+        }
+
+        run(&mut *self.memory, self.base_address)?;
+
+        // Recompute / verify current state
+        self.set_core_status(CoreStatus::Running);
+        let _ = self.update_status()?;
+
+        Ok(())
     }
 
     fn reset(&mut self) -> Result<(), Error> {
@@ -1042,6 +1093,7 @@ impl CoreInterface for Armv7ar<'_> {
         self.wait_for_core_halted(timeout)?;
 
         self.reset_register_cache();
+        self.common.pc_written = false;
 
         // Clear any cached semihosting command from before reset
         self.state.semihosting_command = None;
@@ -1057,14 +1109,9 @@ impl CoreInterface for Armv7ar<'_> {
         })
     }
 
-    fn step(&mut self) -> Result<CoreInformation, Error> {
+    fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
         // Save current breakpoint
         let bp_unit_index = (self.available_breakpoint_units()? - 1) as usize;
-        let current_pc: u32 = self
-            .read_core_reg(self.program_counter().into())?
-            .try_into()?;
-        // A breakpoint at the PC would halt the core again before the instruction runs.
-        let disabled = self.disable_breakpoints_at(current_pc.into(), bp_unit_index)?;
         let bp_value_addr = Dbgbvr::get_mmio_address_from_base(self.base_address)?
             + (bp_unit_index * size_of::<u32>()) as u64;
         let saved_bp_value = self.memory.read_word_32(bp_value_addr)?;
@@ -1074,6 +1121,9 @@ impl CoreInterface for Armv7ar<'_> {
         let saved_bp_control = self.memory.read_word_32(bp_control_addr)?;
 
         // Set breakpoint for any change
+        let current_pc: u32 = self
+            .read_core_reg(self.program_counter().into())?
+            .try_into()?;
         let mut bp_control = Dbgbcr(0);
 
         // Breakpoint type - address mismatch
@@ -1095,13 +1145,10 @@ impl CoreInterface for Armv7ar<'_> {
             .restart()
             .and_then(|()| self.wait_for_core_halted(Duration::from_millis(100)));
 
-        // Reset breakpoints
+        // Reset breakpoint
         self.memory.write_word_32(bp_value_addr, saved_bp_value)?;
         self.memory
             .write_word_32(bp_control_addr, saved_bp_control)?;
-        for (address, control) in disabled {
-            self.memory.write_word_32(address, control)?;
-        }
         stepped?;
 
         // try to read the program counter
@@ -1111,6 +1158,10 @@ impl CoreInterface for Armv7ar<'_> {
         Ok(CoreInformation {
             pc: pc_value.try_into()?,
         })
+    }
+
+    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+        Ok(None)
     }
 
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
@@ -1246,6 +1297,9 @@ impl CoreInterface for Armv7ar<'_> {
             ));
         }
         self.state.register_cache[reg_num as usize] = Some((value, true));
+        if address == self.program_counter().id() && self.common.status.is_halted() {
+            self.common.pc_written = true;
+        }
 
         Ok(())
     }
@@ -1418,91 +1472,6 @@ impl CoreInterface for Armv7ar<'_> {
 
     fn disable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
         self.set_vector_catch(condition, false)
-    }
-}
-
-impl Armv7ar<'_> {
-    /// Restart the halted core where it is.
-    fn restart(&mut self) -> Result<(), Error> {
-        if matches!(self.common.status, CoreStatus::Running) {
-            return Ok(());
-        }
-
-        if self.state.semihosting_command.is_some() {
-            // We're in an exception mode after vector catch (SVC mode for
-            // SVC vector catch, or Undefined mode for HLT/UNDEF vector catch).
-            // Need to:
-            // 1. Restore CPSR from SPSR (to return to original mode)
-            // 2. Set PC to LR (return address)
-
-            // Read LR (r14) - this is the banked LR for the current exception mode
-            let lr: u32 = self.read_core_reg(RegisterId(14))?.try_into()?;
-
-            // Save r0 in case it was modified by semihosting result
-            self.prepare_for_clobber(0)?;
-
-            // Read SPSR into r0: mrs r0, spsr
-            let mrs_spsr = build_mrs_spsr(0);
-            self.execute_instruction(mrs_spsr)?;
-
-            // Write r0 to CPSR: msr cpsr_fsxc, r0
-            let msr_cpsr = build_msr(0);
-            self.execute_instruction(msr_cpsr)?;
-
-            // Set PC to LR (return address)
-            self.write_core_reg(self.program_counter().into(), lr.into())?;
-
-            tracing::debug!(
-                "Semihosting resume: restoring CPSR from SPSR, setting PC to LR={:#x}",
-                lr
-            );
-        }
-
-        // Clear cached semihosting command
-        self.state.semihosting_command = None;
-
-        // set writeback values
-        self.writeback_registers()?;
-
-        // Disable ITRen before sending RRQ (per ARM C5.7)
-        if self.itr_enabled {
-            let address = Dbgdscr::get_mmio_address_from_base(self.base_address)?;
-            let mut dbgdscr = Dbgdscr(self.memory.read_word_32(address)?);
-            dbgdscr.set_itren(false);
-            self.memory.write_word_32(address, dbgdscr.into())?;
-            self.itr_enabled = false;
-        }
-
-        run(&mut *self.memory, self.base_address)?;
-
-        // Recompute / verify current state
-        self.set_core_status(CoreStatus::Running);
-        let _ = self.update_status()?;
-
-        Ok(())
-    }
-
-    /// Turn off the enabled breakpoints at `address`, except unit `except`. Returns the address
-    /// and value of each one's control register, to restore it.
-    fn disable_breakpoints_at(
-        &mut self,
-        address: u64,
-        except: usize,
-    ) -> Result<Vec<(u64, u32)>, Error> {
-        let mut disabled = Vec::new();
-        for (unit, breakpoint) in self.hw_breakpoints()?.into_iter().enumerate() {
-            if unit == except || breakpoint != Some(address) {
-                continue;
-            }
-            let control_address = Dbgbcr::get_mmio_address_from_base(self.base_address)?
-                + (unit * size_of::<u32>()) as u64;
-            let control = self.memory.read_word_32(control_address)?;
-            let mut off = Dbgbcr(control);
-            off.set_e(false);
-            self.memory.write_word_32(control_address, off.into())?;
-            disabled.push((control_address, control));
-        }
-        Ok(disabled)
     }
 }
 
@@ -2686,7 +2655,7 @@ mod test {
     }
 
     #[test]
-    fn armv7a_run() {
+    fn armv7a_restart() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
         let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
@@ -2697,18 +2666,6 @@ mod test {
         add_enable_itr_expectations(&mut probe);
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_fp_count_expectations(&mut probe);
-
-        // No breakpoint at the PC to step past
-        add_read_pc_expectations(&mut probe, 0x2000);
-        add_idr_expectations(&mut probe, 1);
-        probe.expected_read(
-            Dbgbvr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
-            0,
-        );
-        probe.expected_read(
-            Dbgbcr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
-            0,
-        );
 
         // Writeback r0
         add_set_r0_expectation(&mut probe, 0);
@@ -2752,7 +2709,7 @@ mod test {
         )
         .unwrap();
 
-        armv7ar.run().unwrap();
+        armv7ar.restart().unwrap();
     }
 
     #[test]

@@ -46,8 +46,9 @@ pub trait CoreInterface: MemoryInterface {
     /// returns a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) otherwise.
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error>;
 
-    /// Continue to execute instructions.
-    fn run(&mut self) -> Result<(), Error>;
+    /// Restarts the halted core at its program counter. A breakpoint on that instruction halts the
+    /// core again before the instruction executes. [`Core::run`] steps past it first.
+    fn restart(&mut self) -> Result<(), Error>;
 
     /// Reset the core, and then continue to execute instructions. If the core
     /// should be halted after reset, use the [`reset_and_halt`] function.
@@ -61,8 +62,14 @@ pub trait CoreInterface: MemoryInterface {
     /// [`reset`]: Core::reset
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error>;
 
-    /// Steps one instruction and then enters halted state again.
-    fn step(&mut self) -> Result<CoreInformation, Error>;
+    /// Executes one instruction and then enters halted state again. A hardware breakpoint on the
+    /// instruction can halt the core before the instruction executes. [`Core::step`] turns those
+    /// breakpoints off first.
+    fn step_instruction(&mut self) -> Result<CoreInformation, Error>;
+
+    /// If the core halted on a breakpoint instruction at its program counter, moves the program
+    /// counter past that instruction without executing it, and returns the new program counter.
+    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error>;
 
     /// Read the value of a core register.
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error>;
@@ -190,6 +197,12 @@ pub struct CommonCoreState {
 
     /// The status of the core when it was last read or changed.
     pub(crate) status: CoreStatus,
+
+    /// Whether the program counter was written since the core last halted. The halt reason then
+    /// no longer describes the instruction at the program counter. The architecture code sets it
+    /// when it writes the program counter of the halted core, and clears it when the core steps,
+    /// runs or resets.
+    pub(crate) pc_written: bool,
 }
 
 impl CommonCoreState {
@@ -198,13 +211,33 @@ impl CommonCoreState {
         Self {
             id,
             status: CoreStatus::Unknown,
+            pc_written: false,
         }
+    }
+
+    /// Records the status of the core. A core that is not halted left debug mode, and with it the
+    /// program counter that was written.
+    pub(crate) fn set_status(&mut self, status: CoreStatus) {
+        if !status.is_halted() {
+            self.pc_written = false;
+        }
+        self.status = status;
+    }
+
+    /// Records a halt whose reason was not read. The status is unknown until the next read, and a
+    /// written program counter stays written.
+    pub(crate) fn set_halt_reason_unread(&mut self) {
+        self.status = CoreStatus::Unknown;
     }
 
     /// A common state for an architecture's unit tests.
     #[cfg(test)]
     pub(crate) fn for_test(status: CoreStatus) -> Self {
-        Self { id: 0, status }
+        Self {
+            id: 0,
+            status,
+            pc_written: false,
+        }
     }
 }
 
@@ -278,10 +311,14 @@ impl<'probe> Core<'probe> {
         self.inner.halt(timeout)
     }
 
-    /// Continue to execute instructions.
+    /// Continue to execute instructions. A halted core first executes the instruction of a
+    /// breakpoint at its program counter, unless the program counter was written since the halt.
     #[tracing::instrument(skip(self))]
     pub fn run(&mut self) -> Result<(), Error> {
-        self.inner.run()
+        if self.core_halted()? && !self.pc_written() {
+            self.step_past_breakpoint()?;
+        }
+        self.inner.restart()
     }
 
     /// Reset the core, and then continue to execute instructions. If the core
@@ -302,10 +339,38 @@ impl<'probe> Core<'probe> {
         self.inner.reset_and_halt(timeout)
     }
 
-    /// Steps one instruction and then enters halted state again.
+    /// Steps one instruction and then enters halted state again. A breakpoint instruction that
+    /// halted the core is skipped, and a hardware breakpoint at the program counter does not stop
+    /// the step.
     #[tracing::instrument(skip(self))]
     pub fn step(&mut self) -> Result<CoreInformation, Error> {
-        self.inner.step()
+        if !self.pc_written()
+            && let Some(info) = self.inner.skip_breakpoint_instruction()?
+        {
+            return Ok(info);
+        }
+        let pc = self.read_core_reg(self.program_counter())?;
+        let units = hw_breakpoint_units_at(self.inner.as_mut(), pc)?;
+        step_instruction_without(self.inner.as_mut(), pc, &units)
+    }
+
+    /// Whether the program counter was written since the core last halted.
+    fn pc_written(&self) -> bool {
+        self.inner.common_state().pc_written
+    }
+
+    /// Executes the instruction of a breakpoint at the program counter, or skips a breakpoint
+    /// instruction, so that a restart does not halt on the same breakpoint again.
+    fn step_past_breakpoint(&mut self) -> Result<(), Error> {
+        if self.inner.skip_breakpoint_instruction()?.is_some() {
+            return Ok(());
+        }
+        let pc = self.read_core_reg(self.program_counter())?;
+        let units = hw_breakpoint_units_at(self.inner.as_mut(), pc)?;
+        if !units.is_empty() {
+            step_instruction_without(self.inner.as_mut(), pc, &units)?;
+        }
+        Ok(())
     }
 
     /// Returns the current status of the core.
@@ -556,6 +621,38 @@ impl<'probe> Core<'probe> {
     }
 }
 
+/// Returns the hardware breakpoint units of `core` that are set to `address`.
+pub(crate) fn hw_breakpoint_units_at(
+    core: &mut dyn CoreInterface,
+    address: u64,
+) -> Result<Vec<usize>, Error> {
+    let breakpoints = core.hw_breakpoints()?;
+    let units = breakpoints
+        .iter()
+        .enumerate()
+        .filter(|(_, breakpoint)| **breakpoint == Some(address))
+        .map(|(unit, _)| unit)
+        .collect();
+    Ok(units)
+}
+
+/// Steps one instruction of `core` with the hardware breakpoint `units`, which are set to `pc`,
+/// turned off.
+pub(crate) fn step_instruction_without(
+    core: &mut dyn CoreInterface,
+    pc: u64,
+    units: &[usize],
+) -> Result<CoreInformation, Error> {
+    for &unit in units {
+        core.clear_hw_breakpoint(unit)?;
+    }
+    let stepped = core.step_instruction();
+    for &unit in units {
+        core.set_hw_breakpoint(unit, pc)?;
+    }
+    stepped
+}
+
 impl CoreInterface for Core<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.inner.common_state()
@@ -577,8 +674,8 @@ impl CoreInterface for Core<'_> {
         self.halt(timeout)
     }
 
-    fn run(&mut self) -> Result<(), Error> {
-        self.run()
+    fn restart(&mut self) -> Result<(), Error> {
+        self.inner.restart()
     }
 
     fn reset(&mut self) -> Result<(), Error> {
@@ -589,8 +686,12 @@ impl CoreInterface for Core<'_> {
         self.reset_and_halt(timeout)
     }
 
-    fn step(&mut self) -> Result<CoreInformation, Error> {
-        self.step()
+    fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
+        self.inner.step_instruction()
+    }
+
+    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+        self.inner.skip_breakpoint_instruction()
     }
 
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
