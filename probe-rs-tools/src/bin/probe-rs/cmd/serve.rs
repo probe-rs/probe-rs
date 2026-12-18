@@ -6,11 +6,11 @@
 use axum::{
     Router,
     extract::{
-        State, WebSocketUpgrade,
+        ConnectInfo, State, WebSocketUpgrade,
         ws::{self, WebSocket},
     },
-    http::HeaderValue,
-    response::{Html, IntoResponse},
+    http::{HeaderMap, HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Response},
     routing::{any, get},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -26,13 +26,16 @@ use tokio_util::bytes::Bytes;
 
 #[cfg(unix)]
 use std::path::PathBuf;
-use std::{fmt::Write, sync::Arc, thread, time::Duration};
+use std::{fmt::Write, net::IpAddr, sync::Arc, thread, time::Duration};
 
+use self::login::{LoginListener, PendingLogin};
 use crate::{
     rpc::functions::{HostFiles, LimitedLister, ProbeAccess, RpcApp, RpcContext},
     rpc::probe_broker::ProbeBroker,
     util::{probe_config::ProbeConfigs, pwr},
 };
+
+mod login;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,11 +54,21 @@ pub(crate) struct ServerConfig {
     /// The most uploaded files that one connection has on the server at a time. A changed file
     /// needs a free place, because its old version is removed only after the new one is uploaded.
     pub max_uploads: Option<usize>,
+    /// The most connections from one client address that wait to log in at a time. IPv6 addresses
+    /// count by their /64 prefix. Connections from the loopback interface, such as those of
+    /// `ssh://` clients, count only toward the total.
+    pub max_waiting_logins_per_ip: Option<usize>,
+    /// The addresses of reverse proxies. A connection from one of them counts for the last address
+    /// in its `X-Forwarded-For` header, or only toward the total without the header. Every
+    /// process that can connect from such an address can set the header.
+    #[serde(default)]
+    pub trusted_proxies: Vec<IpAddr>,
 }
 
 const DEFAULT_MAX_READ_SIZE: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_UPLOAD_SIZE: u64 = 1024 * 1024 * 1024;
 const DEFAULT_MAX_UPLOADS: usize = 256;
+const DEFAULT_MAX_WAITING_LOGINS_PER_IP: usize = 4;
 
 impl ServerConfig {
     #[cfg(unix)]
@@ -230,6 +243,13 @@ async fn serve_websockets(
     config: ServerConfig,
     probe_broker: Arc<ProbeBroker>,
 ) {
+    let listener = LoginListener::new(
+        listener,
+        config.trusted_proxies.clone(),
+        config
+            .max_waiting_logins_per_ip
+            .unwrap_or(DEFAULT_MAX_WAITING_LOGINS_PER_IP),
+    );
     let state = Arc::new(ServerState {
         config,
         probe_broker,
@@ -240,6 +260,7 @@ async fn serve_websockets(
         .route("/worker", any(ws_handler))
         .with_state(state);
 
+    let app = app.into_make_service_with_connect_info::<PendingLogin>();
     axum::serve(listener, app).await.unwrap();
 }
 
@@ -260,7 +281,13 @@ fn spawn_connection(connection: impl AsyncFnOnce() + Send + 'static) {
 async fn ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<ServerState>>,
-) -> impl IntoResponse {
+    ConnectInfo(login): ConnectInfo<PendingLogin>,
+    headers: HeaderMap,
+) -> Response {
+    if !login.admit_forwarded(&headers) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+
     // Generate a random challenge that the client needs to hash together with their token.
     // We don't need a cryptographically secure random number here, just something to make
     // replays harder.
@@ -273,7 +300,7 @@ async fn ws_handler(
     let mut response = ws.on_upgrade({
         let challenge = challenge.clone();
         async move |socket| {
-            handle_socket(socket, challenge, state).await;
+            handle_socket(socket, challenge, login, state).await;
         }
     });
 
@@ -308,7 +335,12 @@ const REPLY_PIECE_LEN: usize = if cfg!(test) {
 type UnansweredPing = Arc<Mutex<Option<Instant>>>;
 
 /// Logs the client in, and starts its connection.
-async fn handle_socket(socket: WebSocket, challenge: String, state: Arc<ServerState>) {
+async fn handle_socket(
+    socket: WebSocket,
+    challenge: String,
+    login: PendingLogin,
+    state: Arc<ServerState>,
+) {
     let (mut writer, reader) = socket.split();
 
     let unanswered_ping = UnansweredPing::default();
@@ -327,9 +359,14 @@ async fn handle_socket(socket: WebSocket, challenge: String, state: Arc<ServerSt
     );
 
     let Some(user) = log_in(&mut reader, &challenge, &state).await else {
-        close(writer).await;
+        close(writer, login.deadline).await;
+        drop(reader);
+        // The place stays taken until the deadline, so that a client cannot guess tokens faster
+        // than its places allow.
+        tokio::time::sleep_until(login.deadline).await;
         return;
     };
+    login.logged_in();
 
     tracing::info!("User {} connected", user.name);
     reader.set_max_len(MAX_REQUEST_LEN);
@@ -337,30 +374,32 @@ async fn handle_socket(socket: WebSocket, challenge: String, state: Arc<ServerSt
     let access = user.access.clone();
     spawn_connection(async move || {
         if serve_client(&mut writer, reader, unanswered_ping, access, &state).await {
-            close(writer).await;
+            close(writer, Instant::now() + CLIENT_TIMEOUT).await;
         }
     });
 }
 
 /// Sends a close frame, so that the client can tell a clean exit from a lost connection.
-async fn close(mut writer: SplitSink<WebSocket, ws::Message>) {
-    _ = tokio::time::timeout(CLIENT_TIMEOUT, writer.close()).await;
+async fn close(mut writer: SplitSink<WebSocket, ws::Message>, deadline: Instant) {
+    _ = tokio::time::timeout_at(deadline, writer.close()).await;
 }
 
 /// Waits for the reply to `challenge`. Returns `None` if it matches no user.
+///
+/// The read fails when the login deadline of the connection passes.
 async fn log_in<'a>(
     reader: &mut (impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin),
     challenge: &str,
     state: &'a ServerState,
 ) -> Option<&'a ServerUser> {
-    let challenge_response = match tokio::time::timeout(CLIENT_TIMEOUT, reader.next()).await {
-        Ok(Some(Ok(challenge_response))) => challenge_response,
-        Ok(_) => {
-            tracing::warn!("Client disconnected before sending challenge response");
+    let challenge_response = match reader.next().await {
+        Some(Ok(challenge_response)) => challenge_response,
+        Some(Err(error)) => {
+            tracing::warn!("Client did not log in: {error}");
             return None;
         }
-        Err(_) => {
-            tracing::warn!("Client did not send challenge response in time");
+        None => {
+            tracing::warn!("Client disconnected before sending challenge response");
             return None;
         }
     };
@@ -759,6 +798,9 @@ mod tests {
                 token: TOKEN.to_owned(),
                 access: ProbeAccess::All,
             }],
+            // Without `X-Forwarded-For`, the test clients count only toward the total.
+            trusted_proxies: vec![IpAddr::from([127, 0, 0, 1])],
+            max_waiting_logins_per_ip: Some(1),
             ..ServerConfig::default()
         };
         serve_websockets(listener, config, Arc::new(ProbeBroker::new())).await
@@ -783,6 +825,17 @@ mod tests {
                 Some(Ok(_)) => {}
                 _ => panic!("the login failed"),
             }
+        }
+    }
+
+    /// Runs a server, and runs `client` with its address.
+    async fn with_server<R>(client: impl AsyncFnOnce(std::net::SocketAddr) -> R) -> R {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+
+        tokio::select! {
+            _ = serve(listener) => panic!("the server stopped"),
+            result = client(address) => result,
         }
     }
 
@@ -828,6 +881,126 @@ mod tests {
         .await;
 
         assert!(ended.is_err(), "the server dropped an idle client");
+    }
+
+    /// A websocket that does not log in must not hold a place on the server past its login
+    /// deadline.
+    #[tokio::test]
+    async fn a_websocket_ends_at_the_login_deadline() {
+        let ended = with_server(async |address| {
+            let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/worker"))
+                .await
+                .unwrap();
+            // The client timeout would end the websocket only after `CLIENT_TIMEOUT`.
+            tokio::time::timeout(CLIENT_TIMEOUT * 3 / 4, async {
+                while ws.next().await.is_some() {}
+            })
+            .await
+        })
+        .await;
+
+        assert!(ended.is_ok(), "the websocket outlived its login deadline");
+    }
+
+    /// The server refuses a connection while too many wait to log in.
+    #[tokio::test]
+    async fn the_server_refuses_connections_over_the_waiting_limit() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let response = with_server(async |address| {
+            let mut waiting = vec![];
+            for _ in 0..login::MAX_WAITING_LOGINS {
+                waiting.push(tokio::net::TcpStream::connect(address).await.unwrap());
+            }
+            let mut refused = tokio::net::TcpStream::connect(address).await.unwrap();
+            refused
+                .write_all(b"GET /none HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            let mut response = vec![];
+            _ = refused.read_to_end(&mut response).await;
+            response
+        })
+        .await;
+
+        assert!(
+            response.is_empty(),
+            "the server answered: {}",
+            String::from_utf8_lossy(&response)
+        );
+    }
+
+    /// A client that sends requests and never reads their answers must not keep its place past
+    /// the login deadline.
+    #[tokio::test]
+    async fn a_client_that_does_not_read_loses_its_place_at_the_deadline() {
+        use tokio::io::AsyncWriteExt;
+
+        let logged_in = with_server(async |address| {
+            let past_deadline = tokio::time::Instant::now() + login::LOGIN_TIMEOUT * 2;
+            let mut stalled = tokio::net::TcpStream::connect(address).await.unwrap();
+            let requests = b"GET /none HTTP/1.1\r\nHost: x\r\n\r\n".repeat(100_000);
+            // The server stops reading when its answers fill the socket buffers.
+            _ = tokio::time::timeout_at(past_deadline, stalled.write_all(&requests)).await;
+            tokio::time::sleep_until(past_deadline).await;
+
+            let mut waiting = vec![];
+            for _ in 1..login::MAX_WAITING_LOGINS {
+                waiting.push(tokio::net::TcpStream::connect(address).await.unwrap());
+            }
+            // There is a free place only if the server dropped the stalled connection.
+            tokio::time::timeout(CLIENT_TIMEOUT, log_in(address)).await
+        })
+        .await;
+
+        assert!(logged_in.is_ok(), "the login did not finish");
+    }
+
+    /// Behind a trusted proxy, the client in `X-Forwarded-For` has a limited number of places. A
+    /// failed login keeps its place until the deadline.
+    #[tokio::test]
+    async fn each_forwarded_client_has_a_limited_number_of_places() {
+        use tokio_tungstenite::tungstenite::{
+            Error, client::IntoClientRequest, http::HeaderValue as ClientHeader,
+        };
+
+        with_server(async |address| {
+            let connect = async |forwarded_for: &str| {
+                let mut request = format!("ws://{address}/worker")
+                    .into_client_request()
+                    .unwrap();
+                request.headers_mut().insert(
+                    "X-Forwarded-For",
+                    ClientHeader::from_str(forwarded_for).unwrap(),
+                );
+                match tokio_tungstenite::connect_async(request).await {
+                    Ok((ws, _)) => Some(ws),
+                    Err(Error::Http(response)) if response.status() == 429 => None,
+                    Err(error) => panic!("the connection failed: {error}"),
+                }
+            };
+
+            let first = connect("10.0.0.1")
+                .await
+                .expect("the first client was refused");
+            // The proxy adds the client address last. The client can forge the others.
+            assert!(connect("10.0.0.2, 10.0.0.1").await.is_none());
+            assert!(connect("10.0.0.1, 10.0.0.2").await.is_some());
+            drop(first);
+
+            let start = tokio::time::Instant::now();
+            let mut failed = connect("10.0.0.3").await.unwrap();
+            failed
+                .send(Message::Binary(frame(b"wrong").freeze()))
+                .await
+                .unwrap();
+            while failed.next().await.is_some() {}
+            assert!(connect("10.0.0.3").await.is_none());
+
+            tokio::time::sleep_until(start + login::LOGIN_TIMEOUT * 2).await;
+            assert!(connect("10.0.0.3").await.is_some());
+        })
+        .await;
     }
 
     /// Runs a server, and blocks the thread of its timers and sockets for `stall` right after its
