@@ -343,6 +343,35 @@ impl RttClient {
             .map_or(&[], |target| &target.poll_buffer[..read]))
     }
 
+    /// Reads up to a full channel, so that the last poll at the end of a run shows all that the
+    /// firmware wrote before it stopped. Each poll reads at most
+    /// [`MAX_POLL_SIZE`](crate::util::rtt::MAX_POLL_SIZE) bytes, and
+    /// `output` gets the data of each poll. Returns whether any data came.
+    pub(crate) fn drain_channel<E: From<Error>>(
+        &mut self,
+        core: &mut impl MemoryInterface,
+        channel: u32,
+        mut output: impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        self.try_attach(core)?;
+        // A poll that loses the control block detaches the channels.
+        let polls = self
+            .target
+            .as_ref()
+            .map_or(1, |target| target.polls_to_empty(channel));
+
+        let mut received = false;
+        for _ in 0..polls {
+            let data = self.poll_channel(core, channel)?;
+            if data.is_empty() {
+                break;
+            }
+            received = true;
+            output(data)?;
+        }
+        Ok(received)
+    }
+
     /// Writes as much of `input` as the target accepts, returning that count.
     /// Returns 0 if RTT is not attached yet, in which case nothing was sent.
     pub(crate) fn write_down_channel(
@@ -484,6 +513,7 @@ impl RttClient {
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::util::rtt::MAX_POLL_SIZE;
     use probe_rs::{config::Registry, test::MockMemory};
 
     const CONTROL_BLOCK: u64 = 0x2000_0000;
@@ -577,6 +607,43 @@ mod test {
         let mut header = [0xff; 24];
         memory.read_8(CONTROL_BLOCK, &mut header).unwrap();
         assert_eq!(header, [0; 24]);
+    }
+
+    #[test]
+    fn a_channel_larger_than_one_poll_is_drained_whole() {
+        const BUFFER: u32 = 0x2000_1000;
+        let size = MAX_POLL_SIZE + 16;
+        let written = MAX_POLL_SIZE + 8;
+
+        let mut memory = MockMemory::new();
+        let mut control_block = Rtt::RTT_ID.to_vec();
+        // One up channel without a name: buffer, size, write and read offsets, flags.
+        for word in [1, 0, 0, BUFFER, size as u32, written as u32, 0, 0] {
+            control_block.extend_from_slice(&u32::to_le_bytes(word));
+        }
+        memory.add_range(CONTROL_BLOCK, control_block);
+        let data = (0..size).map(|i| i as u8).collect::<Vec<_>>();
+        memory.add_range(BUFFER.into(), data.clone());
+
+        let mut client = client(&target());
+        // Without memory regions, as on a target without a memory map, nothing checks the size.
+        client.attach_target = Some(RttTarget {
+            is_64_bit: false,
+            memory_regions: vec![],
+        });
+
+        let mut received = Vec::new();
+        let any = client
+            .drain_channel(&mut memory, 0, |polled| {
+                assert!(polled.len() <= MAX_POLL_SIZE);
+                received.extend_from_slice(polled);
+                Ok::<_, Error>(())
+            })
+            .unwrap();
+
+        assert!(any);
+        assert_eq!(received.len(), written);
+        assert!(received == data[..written]);
     }
 
     #[test]

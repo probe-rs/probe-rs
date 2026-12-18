@@ -306,15 +306,16 @@ where
 
         let mut next_poll = Duration::from_millis(100);
         for channel in 0..rtt_client.up_channels().len() {
-            let bytes = rtt_client.poll_channel(core, channel as u32)?;
-            if !bytes.is_empty() {
-                next_poll = Duration::ZERO;
-
-                (self.sender)(RttEvent::Output {
+            let sender = &mut self.sender;
+            let received = rtt_client.drain_channel(core, channel as u32, |bytes| {
+                sender(RttEvent::Output {
                     channel: channel as u32,
                     bytes: bytes.to_vec(),
                 })
-                .with_context(|| "Failed to send RTT output")?;
+                .with_context(|| "Failed to send RTT output")
+            })?;
+            if received {
+                next_poll = Duration::ZERO;
             }
         }
 
