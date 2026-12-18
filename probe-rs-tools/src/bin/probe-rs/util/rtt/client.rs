@@ -310,34 +310,37 @@ impl RttClient {
     ) -> Result<&[u8], Error> {
         self.try_attach(core)?;
 
-        if let Some(ref mut target) = self.target {
-            match target.poll_channel(core, channel) {
-                Ok(()) => self.polled_data = true,
+        let Some(target) = &mut self.target else {
+            return Ok(&[]);
+        };
+        let read = match target.poll_channel(core, channel).map(<[u8]>::len) {
+            Ok(read) => read,
 
-                Err(Error::ControlBlockCorrupted(error)) => {
-                    if self.polled_data {
-                        tracing::warn!("RTT control block corrupted ({error}), re-attaching");
-                    }
-                    self.target = None;
-                    self.polled_data = false;
+            Err(Error::ControlBlockCorrupted(error)) => {
+                if self.polled_data {
+                    tracing::warn!("RTT control block corrupted ({error}), re-attaching");
                 }
-                Err(Error::ReadPointerChanged) => {
-                    if self.polled_data {
-                        tracing::warn!("RTT read pointer changed, re-attaching");
-                    }
-                    self.target = None;
-                    self.polled_data = false;
-                }
-
-                Err(other) => return Err(other),
+                self.target = None;
+                self.polled_data = false;
+                return Ok(&[]);
             }
-        }
+            Err(Error::ReadPointerChanged) => {
+                if self.polled_data {
+                    tracing::warn!("RTT read pointer changed, re-attaching");
+                }
+                self.target = None;
+                self.polled_data = false;
+                return Ok(&[]);
+            }
 
-        if let Some(ref target) = self.target {
-            return target.channel_data(channel);
-        }
+            Err(other) => return Err(other),
+        };
+        self.polled_data = true;
 
-        Ok(&[])
+        Ok(self
+            .target
+            .as_ref()
+            .map_or(&[], |target| &target.poll_buffer[..read]))
     }
 
     /// Writes as much of `input` as the target accepts, returning that count.
