@@ -3,10 +3,10 @@ manufacturer:
   id: 0x12
   cc: 0xc
 chip_detection:
-- !Espressif
-  idcode: 0x20c25 # TAP1
-  magic_address: 0x2F801000
-  variants: {} # IDCODE is unique to ESP32-S31
+- !IdRegister
+  architecture: !Jtag
+    idcode: 0x20c25 # TAP1
+  target: esp32s31 # IDCODE is unique to ESP32-S31
 variants:
 - name: esp32s31
   cores:

@@ -3,10 +3,10 @@ manufacturer:
   id: 0x12
   cc: 0xc
 chip_detection:
-- !Espressif
-  idcode: 0x10c25
-  magic_address: 0x40001000
-  variants: {} # IDCODE is unique to ESP32-H2
+- !IdRegister
+  architecture: !Jtag
+    idcode: 0x10c25
+  target: esp32h2 # IDCODE is unique to ESP32-H2
 variants:
 - name: esp32h2
   cores:

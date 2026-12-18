@@ -9,7 +9,7 @@ use parking_lot::{RecursiveRwLock, RecursiveRwLockReadGuard};
 use probe_rs_target::Chip;
 
 use crate::{
-    Error, Target,
+    Error, MemoryInterface, Target,
     architecture::{
         arm::{
             ArmChipInfo, ArmDebugInterface,
@@ -17,10 +17,7 @@ use crate::{
             dp::DpAddress,
             sequences::{ArmDebugSequence, DefaultArmSequence},
         },
-        riscv::communication_interface::RiscvCommunicationInterface,
-        xtensa::communication_interface::{
-            XtensaCommunicationInterface, XtensaDebugInterfaceState,
-        },
+        xtensa::communication_interface::XtensaDebugInterfaceState,
     },
     config::{ChipInfo, DebugSequence, Registry},
     probe::Probe,
@@ -32,6 +29,7 @@ pub mod bouffalolab;
 pub mod gigadevice;
 pub mod hisilicon;
 pub mod holtek;
+mod id_register;
 pub mod infineon;
 pub mod maxim;
 pub mod microchip;
@@ -82,26 +80,6 @@ pub trait Vendor: Send + Sync + std::fmt::Display {
         &self,
         _registry: &Registry,
         _interface: &mut dyn ArmDebugInterface,
-    ) -> Result<Option<String>, Error> {
-        Ok(None)
-    }
-
-    /// Tries to identify a RISC-V chip. Returns `Some(target name)` on success.
-    fn try_detect_riscv_chip(
-        &self,
-        _registry: &Registry,
-        _probe: &mut RiscvCommunicationInterface,
-        _idcode: u32,
-    ) -> Result<Option<String>, Error> {
-        Ok(None)
-    }
-
-    /// Tries to identify an Xtensa chip. Returns `Some(target name)` on success.
-    fn try_detect_xtensa_chip(
-        &self,
-        _registry: &Registry,
-        _probe: &mut XtensaCommunicationInterface,
-        _idcode: u32,
     ) -> Result<Option<String>, Error> {
         Ok(None)
     }
@@ -269,6 +247,10 @@ fn identify_arm_chip_from_rom_table(
     interface: &mut dyn ArmDebugInterface,
     chip_info: ArmChipInfo,
 ) -> Result<Target, Error> {
+    if let Some(target_name) = id_register::identify_arm(registry, interface, &chip_info) {
+        return Ok(registry.get_target_by_name(&target_name)?);
+    }
+
     for vendor in vendors().iter() {
         // TODO: only consider families with matching JEP106.
         if let Some(target_name) = vendor.try_detect_arm_chip(registry, interface, &chip_info)? {
@@ -305,15 +287,14 @@ fn try_detect_riscv_chip(registry: &Registry, probe: &mut Probe) -> Result<Optio
             match interface.read_idcode() {
                 Ok(Some(idcode)) => {
                     tracing::debug!("ID code read over JTAG: {idcode:#x}");
-                    let vendors = vendors();
-                    for vendor in vendors.iter() {
-                        // TODO: only consider families with matching JEP106.
-                        if let Some(target_name) =
-                            vendor.try_detect_riscv_chip(registry, &mut interface, idcode)?
-                        {
-                            found_target = Some(registry.get_target_by_name(target_name)?);
-                            break;
-                        }
+                    let target_name = id_register::identify_jtag(registry, idcode, |address| {
+                        interface
+                            .halted_access(|interface| Ok(interface.read_word_32(address).ok()))
+                            .ok()
+                            .flatten()
+                    });
+                    if let Some(target_name) = target_name {
+                        found_target = Some(registry.get_target_by_name(target_name)?);
                     }
                 }
                 Ok(_) => tracing::debug!("No RISC-V ID code returned."),
@@ -354,15 +335,11 @@ fn try_detect_xtensa_chip(registry: &Registry, probe: &mut Probe) -> Result<Opti
             match interface.read_idcode() {
                 Ok(Some(idcode)) => {
                     tracing::debug!("ID code read over JTAG: {idcode:#x}");
-                    let vendors = vendors();
-                    for vendor in vendors.iter() {
-                        // TODO: only consider families with matching JEP106.
-                        if let Some(target_name) =
-                            vendor.try_detect_xtensa_chip(registry, &mut interface, idcode)?
-                        {
-                            found_target = Some(registry.get_target_by_name(target_name)?);
-                            break;
-                        }
+                    let target_name = id_register::identify_jtag(registry, idcode, |address| {
+                        interface.read_word_32(address).ok()
+                    });
+                    if let Some(target_name) = target_name {
+                        found_target = Some(registry.get_target_by_name(target_name)?);
                     }
                 }
                 Ok(_) => tracing::debug!("No Xtensa ID code returned."),
@@ -381,6 +358,10 @@ fn try_detect_xtensa_chip(registry: &Registry, probe: &mut Probe) -> Result<Opti
 }
 
 fn try_detect_from_probe(registry: &Registry, probe: &mut Probe) -> Result<Option<Target>, Error> {
+    if let Some(target_name) = id_register::identify_jtag_chain(registry, probe)? {
+        return Ok(Some(registry.get_target_by_name(target_name)?));
+    }
+
     for vendor in vendors().iter() {
         if let Some(target_name) = vendor.try_detect_chip_from_probe(registry, probe)? {
             return Ok(Some(registry.get_target_by_name(target_name)?));
