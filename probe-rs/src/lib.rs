@@ -97,8 +97,8 @@ pub use crate::core::registers::RegisterDataType;
 pub use crate::core::registers::UnwindRule;
 pub use crate::core::{
     Architecture, BreakpointCause, CommonCoreState, Core, CoreInformation, CoreInterface,
-    CoreRegister, CoreRegisters, CoreState, CoreStatus, HaltReason, MemoryMappedRegister,
-    RegisterId, RegisterRole, RegisterValue, SpecificCoreState, VectorCatchCondition,
+    CoreRegister, CoreRegisters, CoreStatus, HaltReason, MemoryMappedRegister, RegisterId,
+    RegisterRole, RegisterValue, VectorCatchCondition,
 };
 pub use crate::error::{BreakpointError, Error};
 pub use crate::memory::{MemoryInterface, Operation, OperationKind};
