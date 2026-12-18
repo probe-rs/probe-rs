@@ -91,11 +91,6 @@ impl RttConfig {
     }
 }
 
-/// The most bytes that one poll reads from an up channel. The size of a channel's buffer comes from
-/// target memory, and on a target without a memory map nothing checks it, so the host does not
-/// allocate a buffer of that size. A fuller channel drains over several polls.
-const MAX_POLL_SIZE: usize = 1024 * 1024;
-
 #[derive(Debug)]
 pub struct RttActiveUpChannel {
     pub up_channel: UpChannel,
@@ -198,14 +193,15 @@ pub struct RttConnection {
     control_block_size: u64,
     pub active_up_channels: Vec<RttActiveUpChannel>,
     pub active_down_channels: Vec<RttActiveDownChannel>,
-    /// The data of the last poll of any up channel, as large as the largest up channel, up to
-    /// [`MAX_POLL_SIZE`].
+    /// The data of the last poll of any up channel, as large as the largest up channel, up to the
+    /// read limit. The sizes come from target memory, and on a target without a memory map nothing
+    /// checks them. A fuller channel drains over several polls.
     poll_buffer: Box<[u8]>,
 }
 
 impl RttConnection {
     /// RttActiveTarget collects references to all the `RttActiveChannel`s, for latter polling/pushing of data.
-    pub fn new(rtt: Rtt) -> Result<Self, Error> {
+    pub fn new(rtt: Rtt, max_read_size: usize) -> Result<Self, Error> {
         let control_block_addr = rtt.ptr();
         let control_block_size = rtt.size() as u64;
 
@@ -226,7 +222,7 @@ impl RttConnection {
             .map(RttActiveUpChannel::buffer_size)
             .max()
             .unwrap_or_default()
-            .min(MAX_POLL_SIZE);
+            .min(max_read_size);
 
         Ok(Self {
             control_block_addr,
@@ -269,7 +265,7 @@ impl RttConnection {
             })
     }
 
-    /// Reads the available data of an up channel, at most [`MAX_POLL_SIZE`] bytes.
+    /// Reads the available data of an up channel, at most the size of the poll buffer.
     pub fn poll_channel(
         &mut self,
         core: &mut impl MemoryInterface,
@@ -343,7 +339,7 @@ mod tests {
             memory_regions: vec![],
         };
         let rtt = Rtt::attach_at(&mut memory, &target, CONTROL_BLOCK).unwrap();
-        let mut connection = RttConnection::new(rtt).unwrap();
+        let mut connection = RttConnection::new(rtt, usize::MAX).unwrap();
 
         assert_eq!(connection.poll_channel(&mut memory, 1).unwrap(), [1; 40]);
         assert_eq!(connection.poll_channel(&mut memory, 0).unwrap(), [2; 3]);

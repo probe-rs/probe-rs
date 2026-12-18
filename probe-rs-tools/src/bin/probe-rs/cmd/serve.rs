@@ -46,7 +46,7 @@ pub(crate) struct ServerConfig {
     pub cycle_power: bool,
     /// The most memory that the server uses for the data that one request reads, in bytes. A
     /// disassembled instruction takes much more than its size on the target. An RTT scan of all RAM
-    /// has no limit. A client does not accept a reply larger than 256 MiB.
+    /// reads it in pieces of this size. A client does not accept a reply larger than 256 MiB.
     pub max_read_size: Option<u64>,
     /// The most disk space that the uploaded files of one connection use at a time, in bytes. The
     /// old and the new version of a changed file are both on the server for a short time.

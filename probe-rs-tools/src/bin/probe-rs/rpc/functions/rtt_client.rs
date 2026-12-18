@@ -34,6 +34,7 @@ pub async fn create_rtt_client(
         ScanRegion::Exact(addr) => rtt::ScanRegion::Exact(addr),
     };
 
+    let max_read_size = usize::try_from(ctx.max_read_size()).unwrap_or(usize::MAX);
     let session = ctx.session(request.sessid).await;
 
     let client = crate::util::rtt::client::RttClient::new(
@@ -44,6 +45,7 @@ pub async fn create_rtt_client(
         },
         rtt_scan_regions,
         session.target(),
+        max_read_size,
     );
 
     let core_id = client.core_id() as u32;
