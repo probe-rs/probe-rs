@@ -3,7 +3,7 @@ use std::time::Instant;
 use anyhow::Context;
 use linkme::distributed_slice;
 use probe_rs::{
-    Architecture, Core, CoreInterface, MemoryInterface, Session,
+    Architecture, Core, MemoryInterface, Session,
     config::{MemoryRegion, Registry},
     flashing::{DownloadOptions, FlashProgress, download_file_with_options, image_format},
 };
@@ -251,9 +251,9 @@ fn test_hw_breakpoints(_definition: &DutDefinition, core: &mut Core) -> TestResu
             .map(|i| initial_breakpoint_addr + 4 * i)
             .collect::<Vec<_>>();
 
-        // Test CoreInterface
+        // Test the methods that take a unit index
         for (i, address) in breakpoint_addresses.iter().enumerate() {
-            CoreInterface::set_hw_breakpoint(core, i, *address)?;
+            core.set_hw_breakpoint_unit(i, *address)?;
         }
 
         let breakpoints = core.hw_breakpoints()?;
@@ -266,7 +266,7 @@ fn test_hw_breakpoints(_definition: &DutDefinition, core: &mut Core) -> TestResu
         }
 
         // Now check that breakpoints can be overwritten.
-        CoreInterface::set_hw_breakpoint(core, 0, breakpoint_addresses[0] + 4)?;
+        core.set_hw_breakpoint_unit(0, breakpoint_addresses[0] + 4)?;
         let breakpoints = core.hw_breakpoints()?;
         assert_eq!(
             breakpoints[0],
@@ -276,7 +276,7 @@ fn test_hw_breakpoints(_definition: &DutDefinition, core: &mut Core) -> TestResu
 
         // Clear all breakpoints again
         for i in 0..num_breakpoints {
-            CoreInterface::clear_hw_breakpoint(core, i as usize)?;
+            core.clear_hw_breakpoint_unit(i as usize)?;
         }
 
         // Test inherent methods

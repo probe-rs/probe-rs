@@ -1,0 +1,1 @@
+Changed `CoreInterface` to cover only a core's registers, memory and description, so running, stepping, halting, resetting and breakpoints are only available as `Core` methods; `SteppingMode::step` takes a `Core`, and `Core::inner_mut` was removed.

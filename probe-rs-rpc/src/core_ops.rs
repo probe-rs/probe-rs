@@ -146,11 +146,8 @@ pub enum WireBreakpointCause {
 /// * [`Self::ExitSuccess`] / [`Self::ExitError`] reproduce the user-visible
 ///   "Application has exited with …" message.
 /// * [`Self::GetCommandLine`] carries the target address of the command-line
-///   block so the client can reconstruct a real
-///   `probe_rs::semihosting::GetCommandLineRequest` (via
-///   `Buffer::from_block_at` in `probe_rs::semihosting::Buffer`)
-///   and drive the `write_command_line_to_target` handshake through the
-///   regular `probe_rs::CoreInterface` / memory RPCs.
+///   block. The `core/handle_semihosting` endpoint answers the request on the
+///   server, from the live core.
 ///
 /// Everything else is surfaced as [`Self::Other`]; the server still handles
 /// its target-memory interactions locally.
