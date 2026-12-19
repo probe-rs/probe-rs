@@ -5,7 +5,7 @@ use super::{
     cortex_m::{clear_dfsr_if_set, clear_step_before_reset, exit_halt, read_debug_status},
     registers::cortex_m::*,
 };
-use crate::core::CommonCoreState;
+use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
     Architecture, BreakpointCause, CoreInformation, CoreInterface, CoreRegister, CoreStatus,
     CoreType, HaltReason, InstructionSet, MemoryInterface, MemoryMappedRegister,
@@ -584,6 +584,69 @@ impl<'probe> Armv6m<'probe> {
 }
 
 impl CoreInterface for Armv6m<'_> {
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
+        if self.common.status.is_halted() {
+            let val = super::cortex_m::read_core_reg(&mut *self.memory, address)?;
+            Ok(val.into())
+        } else {
+            Err(Error::Arm(ArmError::CoreNotHalted))
+        }
+    }
+
+    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
+        if self.common.status.is_halted() {
+            super::cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
+            if address == self.program_counter().id() {
+                self.state.pc_written = true;
+            }
+            Ok(())
+        } else {
+            Err(Error::Arm(ArmError::CoreNotHalted))
+        }
+    }
+
+    fn registers(&self) -> &'static CoreRegisters {
+        &CORTEX_M_CORE_REGISTERS
+    }
+
+    fn program_counter(&self) -> &'static CoreRegister {
+        &PC
+    }
+
+    fn frame_pointer(&self) -> &'static CoreRegister {
+        &FP
+    }
+
+    fn stack_pointer(&self) -> &'static CoreRegister {
+        &SP
+    }
+
+    fn return_address(&self) -> &'static CoreRegister {
+        &RA
+    }
+
+    fn architecture(&self) -> Architecture {
+        Architecture::Arm
+    }
+
+    fn core_type(&self) -> CoreType {
+        CoreType::Armv6m
+    }
+
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
+        Ok(InstructionSet::Thumb2)
+    }
+
+    fn fpu_support(&mut self) -> Result<bool, Error> {
+        Ok(false)
+    }
+
+    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
+        Ok(0)
+    }
+}
+
+impl CoreDriver for Armv6m<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -787,27 +850,6 @@ impl CoreInterface for Armv6m<'_> {
         })
     }
 
-    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        if self.common.status.is_halted() {
-            let val = super::cortex_m::read_core_reg(&mut *self.memory, address)?;
-            Ok(val.into())
-        } else {
-            Err(Error::Arm(ArmError::CoreNotHalted))
-        }
-    }
-
-    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
-        if self.common.status.is_halted() {
-            super::cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
-            if address == self.program_counter().id() {
-                self.state.pc_written = true;
-            }
-            Ok(())
-        } else {
-            Err(Error::Arm(ArmError::CoreNotHalted))
-        }
-    }
-
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
         let result = self.memory.read_word_32(BpCtrl::get_mmio_address())?;
 
@@ -816,7 +858,7 @@ impl CoreInterface for Armv6m<'_> {
         Ok(register.num_code())
     }
 
-    /// See docs on the [`CoreInterface::hw_breakpoints`] trait
+    /// See docs on the [`CoreDriver::hw_breakpoints`] trait
     fn hw_breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error> {
         let mut breakpoints = vec![];
         let num_hw_breakpoints = self.available_breakpoint_units()? as usize;
@@ -892,48 +934,8 @@ impl CoreInterface for Armv6m<'_> {
         Ok(())
     }
 
-    fn registers(&self) -> &'static CoreRegisters {
-        &CORTEX_M_CORE_REGISTERS
-    }
-
-    fn program_counter(&self) -> &'static CoreRegister {
-        &PC
-    }
-
-    fn frame_pointer(&self) -> &'static CoreRegister {
-        &FP
-    }
-
-    fn stack_pointer(&self) -> &'static CoreRegister {
-        &SP
-    }
-
-    fn return_address(&self) -> &'static CoreRegister {
-        &RA
-    }
-
     fn hw_breakpoints_enabled(&self) -> bool {
         self.state.hw_breakpoints_enabled
-    }
-
-    fn architecture(&self) -> Architecture {
-        Architecture::Arm
-    }
-
-    fn core_type(&self) -> CoreType {
-        CoreType::Armv6m
-    }
-
-    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
-        Ok(InstructionSet::Thumb2)
-    }
-
-    fn fpu_support(&mut self) -> Result<bool, Error> {
-        Ok(false)
-    }
-
-    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
-        Ok(0)
     }
 
     #[tracing::instrument(skip(self))]
@@ -989,7 +991,7 @@ mod tests {
     use super::{Armv6m, Demcr, Dfsr, Dhcsr};
     use crate::architecture::arm::core::{CortexMState, mock::MockProbe};
     use crate::architecture::arm::sequences::DefaultArmSequence;
-    use crate::{CoreInterface, CoreStatus, HaltReason, MemoryMappedRegister};
+    use crate::{CoreStatus, HaltReason, MemoryMappedRegister, core::CoreDriver};
 
     #[test]
     fn a_status_read_restores_the_catches_after_a_debug_reset() {
