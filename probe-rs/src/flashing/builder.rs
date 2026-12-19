@@ -617,6 +617,15 @@ impl FlashBuilder {
             layout.pages.push(page);
         }
 
+        // Do not erase a sector when the page over it was skipped: nothing would program it.
+        let pages = &layout.pages;
+        layout.sectors.retain(|sector| {
+            let end = sector.address + sector.size;
+            let first =
+                pages.partition_point(|p| p.address + p.data.len() as u64 <= sector.address);
+            pages.get(first).is_some_and(|p| p.address < end)
+        });
+
         for (address, data) in self.data_in_range(&region.range) {
             layout.data_blocks.push(FlashDataBlockSpan {
                 address,
@@ -1633,6 +1642,27 @@ mod tests {
 
         assert_eq!(props.sector_info(0x1500), algo.sector_info(0x1500));
         assert_eq!(props.page_info(0x1500), algo.page_info(0x1500));
+    }
+
+    #[test]
+    fn sector_of_a_skipped_page_is_not_erased() {
+        // Like EFM32GG11B: the last page crosses the end of the region.
+        let props = uniform_props(0x0000, 0x10000, 0x3000, 0x1000);
+        let region = NvmRegion {
+            name: None,
+            range: 0x0000..0x10000,
+            cores: vec!["main".into()],
+            memory_ports: vec![],
+            is_alias: false,
+            access: None,
+        };
+
+        let mut builder = FlashBuilder::new();
+        builder.add_data(0xFFFF, &[1]).unwrap();
+        let layout = builder.build_layout(&region, &props, false).unwrap();
+
+        assert!(layout.pages.is_empty());
+        assert!(layout.sectors.is_empty());
     }
 }
 
