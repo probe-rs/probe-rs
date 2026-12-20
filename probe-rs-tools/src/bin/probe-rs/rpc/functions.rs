@@ -270,13 +270,6 @@ pub(crate) enum ProbeAccess {
     Allow(Vec<AllowEntry>),
 }
 
-/// No probes.
-impl Default for ProbeAccess {
-    fn default() -> Self {
-        ProbeAccess::Allow(Vec::new())
-    }
-}
-
 impl ProbeAccess {
     /// Whether the access list lets clients use the probe that `selector` selects. An entry
     /// covers a probe as a selector would select it: `VID:PID` every serial number of that
