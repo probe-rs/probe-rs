@@ -123,6 +123,7 @@ pub async fn attach_request(
         }
     };
 
+    let mut wait_for_probe = probe_options.attach_timeout;
     if probe_options.cycle_power {
         power_reset(
             from_wire_debug_probe_selector(probe.selector()),
@@ -133,6 +134,8 @@ pub async fn attach_request(
         if let probe_rs_rpc::probe::ProbeTransport::Usb(usb) = &mut probe.transport {
             usb.usb_location = None;
         }
+        // The probe is gone until it enumerates again and udev gives access to it.
+        wait_for_probe = wait_for_probe.max(Some(Duration::from_secs(10)));
     }
 
     Ok(AttachRequest {
@@ -144,7 +147,7 @@ pub async fn attach_request(
         connect_under_reset: probe_options.connect_under_reset,
         allow_erase_all: probe_options.allow_erase_all,
         resume_target,
-        wait_for_probe: probe_options.attach_timeout,
+        wait_for_probe,
         target_serial: probe_options.target_serial,
     })
 }
