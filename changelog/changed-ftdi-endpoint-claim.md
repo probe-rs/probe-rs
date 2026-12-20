@@ -1,1 +1,1 @@
-The FTDI probe now claims its bulk endpoints once, and it sends a command batch in one USB transfer.
+Improved FTDI probe speed, most of all for JTAG.

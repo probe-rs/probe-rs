@@ -1,1 +1,1 @@
-fix cmsis-dap to properly report fault and recovery
+Fixed CMSIS-DAP probes failing every access after an access port FAULT.

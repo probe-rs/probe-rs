@@ -1,1 +1,1 @@
-Fixed Zynq7000 memory layout
+Fixed the Zynq-7000 memory map.
