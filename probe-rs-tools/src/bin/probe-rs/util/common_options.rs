@@ -141,7 +141,8 @@ pub struct ProbeOptions {
     #[arg(long, env = "PROBE_RS_PROTOCOL", help_heading = "PROBE CONFIGURATION")]
     pub protocol: Option<WireProtocol>,
 
-    /// Whether to cycle usb power before run.
+    /// Whether to cycle usb power before run. The attach then waits for the probe for at least
+    /// 10 seconds.
     #[arg(
         long,
         env = "PROBE_RS_CYCLE_POWER",
