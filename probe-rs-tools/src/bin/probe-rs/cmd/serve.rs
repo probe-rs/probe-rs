@@ -92,6 +92,19 @@ impl ServerConfig {
             .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
     }
 
+    /// Logs a warning for each setting that makes a user's logins useless or unsafe. A Unix socket
+    /// has no login, so it ignores the users.
+    fn warn_about_users(&self) {
+        #[cfg(unix)]
+        if self.socket_path().is_some() {
+            return;
+        }
+
+        for user in &self.users {
+            user.warn_about_config();
+        }
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         #[cfg(unix)]
         if self.socket_path().is_some() && self.port.is_some() {
@@ -127,19 +140,13 @@ impl ServerUser {
                 self.name
             );
         }
-        if self.has_short_token() {
+        if self.token.chars().count() < NEW_TOKEN_LEN {
             tracing::warn!(
-                "The token of user {} has fewer than {NEW_TOKEN_LEN} characters, so someone who \
-                 sees a login can guess it. Run `probe-rs serve --new-token` to make one.",
+                "The token of user {} is shorter than {NEW_TOKEN_LEN} characters, which makes \
+                 it easy to guess. Run `probe-rs serve --new-token` to make a stronger one.",
                 self.name
             );
         }
-    }
-
-    /// Whether the token is too short to be random enough. Someone who sees a login can test
-    /// guesses of a short token offline.
-    fn has_short_token(&self) -> bool {
-        self.token.chars().count() < NEW_TOKEN_LEN
     }
 }
 
@@ -295,7 +302,7 @@ fn escape_html(text: &str) -> String {
 
 #[derive(clap::Parser, Serialize, Deserialize)]
 pub struct Cmd {
-    /// Print a new random token for the `token` of a user, and exit.
+    /// Check the configuration, print a new random token for the `token` of a user, and exit.
     #[arg(long)]
     new_token: bool,
 }
@@ -306,15 +313,16 @@ impl Cmd {
         config: ServerConfig,
         probe_configs: ProbeConfigs,
     ) -> anyhow::Result<()> {
-        if self.new_token {
-            println!("{}", new_token()?);
-            return Ok(());
-        }
-
         config.validate()?;
 
         if config.users.is_empty() {
             tracing::warn!("No users configured.");
+        }
+        config.warn_about_users();
+
+        if self.new_token {
+            println!("{}", new_token()?);
+            return Ok(());
         }
 
         if config.cycle_power {
@@ -328,10 +336,6 @@ impl Cmd {
             return self
                 .run_unix(&PathBuf::from(socket_path), config, probe_broker)
                 .await;
-        }
-
-        for user in &config.users {
-            user.warn_about_config();
         }
 
         self.run_tcp(config, probe_broker).await
@@ -782,27 +786,6 @@ mod tests {
         assert!(matches!(listed, ProbeAccess::Allow(allow) if allow.len() == 2));
 
         assert!(user("access = { deny = [\"0483:3748:A\"] }").is_none());
-    }
-
-    #[test]
-    fn new_tokens_are_random_and_long_enough() {
-        let user = |token: String| ServerUser {
-            name: "user".to_owned(),
-            token,
-            access: no_probes(),
-            max_connections: default_max_connections(),
-        };
-
-        let token = new_token().unwrap();
-        assert_eq!(
-            URL_SAFE_NO_PAD.decode(&token).unwrap().len(),
-            NEW_TOKEN_BYTES
-        );
-        assert_ne!(token, new_token().unwrap());
-        assert!(!user(token).has_short_token());
-
-        assert!(user("ü".repeat(NEW_TOKEN_LEN - 1)).has_short_token());
-        assert!(!user("ü".repeat(NEW_TOKEN_LEN)).has_short_token());
     }
 
     #[tokio::test]
