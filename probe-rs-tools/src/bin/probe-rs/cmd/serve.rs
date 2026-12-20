@@ -13,7 +13,10 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::{any, get},
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitSink};
 use parking_lot::Mutex;
 use postcard_rpc::server::WireRxErrorKind;
@@ -103,6 +106,8 @@ impl ServerConfig {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerUser {
     pub name: String,
+    /// The secret that the client proves it knows. `probe-rs serve --new-token` prints a random
+    /// one.
     pub token: String,
     /// The probes that the user may use: none, unless the config names them.
     #[serde(default = "no_probes")]
@@ -111,6 +116,44 @@ pub(crate) struct ServerUser {
     /// counts until the server stops getting answers to its pings.
     #[serde(default = "default_max_connections")]
     pub max_connections: usize,
+}
+
+impl ServerUser {
+    /// Logs a warning for each setting that makes the user's logins useless or unsafe.
+    fn warn_about_config(&self) {
+        if matches!(&self.access, ProbeAccess::Allow(allow) if allow.is_empty()) {
+            tracing::warn!(
+                "User {} can't use any probes. List the probes in `access`, or set it to \"all\".",
+                self.name
+            );
+        }
+        if self.has_short_token() {
+            tracing::warn!(
+                "The token of user {} has fewer than {NEW_TOKEN_LEN} characters, so someone who \
+                 sees a login can guess it. Run `probe-rs serve --new-token` to make one.",
+                self.name
+            );
+        }
+    }
+
+    /// Whether the token is too short to be random enough. Someone who sees a login can test
+    /// guesses of a short token offline.
+    fn has_short_token(&self) -> bool {
+        self.token.chars().count() < NEW_TOKEN_LEN
+    }
+}
+
+/// The number of random bytes in a token from `probe-rs serve --new-token`.
+const NEW_TOKEN_BYTES: usize = 32;
+
+/// The length of a token from `probe-rs serve --new-token`: its bytes in unpadded base64url.
+const NEW_TOKEN_LEN: usize = base64::encoded_len(NEW_TOKEN_BYTES, false).unwrap();
+
+/// Returns a random token in unpadded base64url.
+fn new_token() -> Result<String, getrandom::Error> {
+    let mut token = [0; NEW_TOKEN_BYTES];
+    getrandom::fill(&mut token)?;
+    Ok(URL_SAFE_NO_PAD.encode(token))
 }
 
 fn no_probes() -> ProbeAccess {
@@ -251,7 +294,11 @@ fn escape_html(text: &str) -> String {
 }
 
 #[derive(clap::Parser, Serialize, Deserialize)]
-pub struct Cmd {}
+pub struct Cmd {
+    /// Print a new random token for the `token` of a user, and exit.
+    #[arg(long)]
+    new_token: bool,
+}
 
 impl Cmd {
     pub async fn run(
@@ -259,6 +306,11 @@ impl Cmd {
         config: ServerConfig,
         probe_configs: ProbeConfigs,
     ) -> anyhow::Result<()> {
+        if self.new_token {
+            println!("{}", new_token()?);
+            return Ok(());
+        }
+
         config.validate()?;
 
         if config.users.is_empty() {
@@ -279,12 +331,7 @@ impl Cmd {
         }
 
         for user in &config.users {
-            if matches!(&user.access, ProbeAccess::Allow(allow) if allow.is_empty()) {
-                tracing::warn!(
-                    "User {} can't use any probes. List the probes in `access`, or set it to \"all\".",
-                    user.name
-                );
-            }
+            user.warn_about_config();
         }
 
         self.run_tcp(config, probe_broker).await
@@ -395,11 +442,13 @@ async fn ws_handler(
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
 
-    // Generate a random challenge that the client needs to hash together with their token.
-    // We don't need a cryptographically secure random number here, just something to make
-    // replays harder.
+    // Generate a random challenge that the client needs to hash together with their token. A
+    // predictable challenge would let an attacker get the replies to future challenges in advance.
     let mut challenge = [0; 64];
-    fastrand::fill(&mut challenge);
+    if let Err(error) = getrandom::fill(&mut challenge) {
+        tracing::error!("Failed to generate a login challenge: {error}");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let challenge = STANDARD.encode(challenge);
 
     // finalize the upgrade process by returning upgrade callback.
@@ -733,6 +782,27 @@ mod tests {
         assert!(matches!(listed, ProbeAccess::Allow(allow) if allow.len() == 2));
 
         assert!(user("access = { deny = [\"0483:3748:A\"] }").is_none());
+    }
+
+    #[test]
+    fn new_tokens_are_random_and_long_enough() {
+        let user = |token: String| ServerUser {
+            name: "user".to_owned(),
+            token,
+            access: no_probes(),
+            max_connections: default_max_connections(),
+        };
+
+        let token = new_token().unwrap();
+        assert_eq!(
+            URL_SAFE_NO_PAD.decode(&token).unwrap().len(),
+            NEW_TOKEN_BYTES
+        );
+        assert_ne!(token, new_token().unwrap());
+        assert!(!user(token).has_short_token());
+
+        assert!(user("ü".repeat(NEW_TOKEN_LEN - 1)).has_short_token());
+        assert!(!user("ü".repeat(NEW_TOKEN_LEN)).has_short_token());
     }
 
     #[tokio::test]
