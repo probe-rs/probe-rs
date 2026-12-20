@@ -19,11 +19,11 @@ The filename should start with one of the following categories:
 - fixed
 - removed
 
-For example, `added-ultra-fast-flashing.md` would lead to an entry in the `## Added` section of the changelog. The content of the file should be a single line or paragraph describing your changes.
+For example, `added-ultra-fast-flashing.md` would lead to an entry in the `## Added` section of the changelog. The content of the file should be a single line describing your changes.
 
-Non-visible changes, as well as fixes that address unreleased defects should not be included in the
-changelog. Avoid essaying in changelog entries: describe what changed, not why it changed. The PR
-description should contain the story around the change.
+Changelog entries are for users, so describe what they will notice: the chip, probe, command or option you added, or the problem you fixed. Keep it to a single sentence, and leave the details of how it works to the PR description. For a new chip, `Added support for the ASR6601 series.` is enough, there's no need to list the flash algorithm and debug sequence that come with it.
+
+Non-visible changes, as well as fixes that address unreleased defects, should not be included in the changelog. If your PR fixes or extends something that hasn't been released yet, update its existing entry instead of adding a new one.
 
 ## How to build cargo-embed/ cargo-flash from source
 
