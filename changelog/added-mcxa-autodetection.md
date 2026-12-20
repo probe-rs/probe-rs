@@ -1,1 +1,1 @@
-Enable autodetection for MCXA parts.
+Added auto-detection of MCXA parts.

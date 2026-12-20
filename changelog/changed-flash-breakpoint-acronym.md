@@ -1,1 +1,1 @@
-Update references to "Flash Patch and Breakpoint Unit" to use the acronym FPB instead of FBP.
+Renamed `PeripheralType::Fbp` to `PeripheralType::Fpb`.

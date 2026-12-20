@@ -1,1 +1,1 @@
-Added the `probes` table to the configuration file. It sets the default `speed` and `protocol` for each probe. Added `DebugProbeSelector::matches_selector`.
+Added the `probes` table to the configuration file. It sets the `speed`, `protocol`, `reset_line_connected`, serial port and driver settings of each probe, such as the CH347 reset pin. With `reset_line_connected`, the WCH-LinkE and WCH-LinkW reset the target through their RST pin. Added `DebugProbeSelector::matches_selector`.

@@ -1,1 +1,1 @@
-Added initial GD32H737VG support.
+Added support for the GD32H737VG.

@@ -1,1 +1,1 @@
-MSPM0 targets now keep the debug connection alive in low-power modes. Previously the device could enter STOP or STANDBY while a debugger was attached, which powers down the AHB-AP and drops the session — including on blank devices, which park themselves in STANDBY after a few seconds. probe-rs now programs the PWR-AP to inhibit sleep while attached, and restores normal low-power behaviour on disconnect.
+Fixed MSPM0 debug sessions that ended when the device entered a low-power mode, also on blank devices.
