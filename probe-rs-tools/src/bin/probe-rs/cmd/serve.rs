@@ -1,7 +1,7 @@
 //! Remote server
 //!
 //! The server listens for incoming websocket connections and executes commands on behalf of the
-//! client. The server also provides a status webpage that shows the available probes.
+//! client. The server also provides a status webpage that shows the probes that its `access` allows.
 
 use axum::{
     Router,
@@ -20,7 +20,7 @@ use base64::{
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitSink};
 use parking_lot::Mutex;
 use postcard_rpc::server::WireRxErrorKind;
-use probe_rs::probe::{DebugProbeInfo, list::Lister};
+use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, list::Lister};
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
@@ -44,6 +44,9 @@ mod login;
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerConfig {
     pub users: Vec<ServerUser>,
+    /// The probes of the users without their own `access`, and of the status page: none, unless
+    /// the config names them. A Unix socket client can use every probe.
+    pub access: Option<ProbeAccess>,
     pub address: Option<String>,
     pub port: Option<u16>,
     pub cycle_power: bool,
@@ -74,6 +77,7 @@ const DEFAULT_MAX_READ_SIZE: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_UPLOAD_SIZE: u64 = 1024 * 1024 * 1024;
 const DEFAULT_MAX_UPLOADS: usize = 256;
 const DEFAULT_MAX_WAITING_LOGINS_PER_IP: usize = 4;
+static NO_PROBES: ProbeAccess = ProbeAccess::Allow(Vec::new());
 
 impl ServerConfig {
     #[cfg(unix)]
@@ -92,6 +96,18 @@ impl ServerConfig {
             .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
     }
 
+    /// The probes of the users without their own `access`, and of the status page.
+    fn default_access(&self) -> &ProbeAccess {
+        self.access.as_ref().unwrap_or(&NO_PROBES)
+    }
+
+    /// The probes that `user` may use.
+    fn access_of<'a>(&'a self, user: &'a ServerUser) -> &'a ProbeAccess {
+        user.access
+            .as_ref()
+            .unwrap_or_else(|| self.default_access())
+    }
+
     /// Logs a warning for each setting that makes a user's logins useless or unsafe. A Unix socket
     /// has no login, so it ignores the users.
     fn warn_about_users(&self) {
@@ -101,7 +117,14 @@ impl ServerConfig {
         }
 
         for user in &self.users {
-            user.warn_about_config();
+            if matches!(self.access_of(user), ProbeAccess::Allow(allow) if allow.is_empty()) {
+                tracing::warn!(
+                    "User {} can't use any probes. List the probes in the `access` of the server \
+                     or of the user, or set it to \"all\".",
+                    user.name
+                );
+            }
+            user.warn_about_token();
         }
     }
 
@@ -122,9 +145,8 @@ pub(crate) struct ServerUser {
     /// The secret that the client proves it knows. `probe-rs serve --new-token` prints a random
     /// one.
     pub token: String,
-    /// The probes that the user may use: none, unless the config names them.
-    #[serde(default = "no_probes")]
-    pub access: ProbeAccess,
+    /// The probes that the user may use, in place of the `access` of the server.
+    pub access: Option<ProbeAccess>,
     /// The most connections that the user has open at a time. A connection that the client lost
     /// counts until the server stops getting answers to its pings.
     #[serde(default = "default_max_connections")]
@@ -132,14 +154,8 @@ pub(crate) struct ServerUser {
 }
 
 impl ServerUser {
-    /// Logs a warning for each setting that makes the user's logins useless or unsafe.
-    fn warn_about_config(&self) {
-        if matches!(&self.access, ProbeAccess::Allow(allow) if allow.is_empty()) {
-            tracing::warn!(
-                "User {} can't use any probes. List the probes in `access`, or set it to \"all\".",
-                self.name
-            );
-        }
+    /// Logs a warning if the token is easy to guess.
+    fn warn_about_token(&self) {
         if self.token.chars().count() < NEW_TOKEN_LEN {
             tracing::warn!(
                 "The token of user {} is shorter than {NEW_TOKEN_LEN} characters, which makes \
@@ -161,10 +177,6 @@ fn new_token() -> Result<String, getrandom::Error> {
     let mut token = [0; NEW_TOKEN_BYTES];
     getrandom::fill(&mut token)?;
     Ok(URL_SAFE_NO_PAD.encode(token))
-}
-
-fn no_probes() -> ProbeAccess {
-    ProbeAccess::Allow(Vec::new())
 }
 
 fn default_max_connections() -> usize {
@@ -255,10 +267,19 @@ impl ProbeList {
 }
 
 async fn server_info(State(state): State<Arc<ServerState>>) -> Html<String> {
-    Html(status_page(&state.probes.get().await))
+    Html(status_page(
+        &state.probes.get().await,
+        state.config.default_access(),
+    ))
 }
 
-fn status_page(probes: &[DebugProbeInfo]) -> String {
+/// Renders the status page with the probes that `access` allows.
+fn status_page(probes: &[DebugProbeInfo], access: &ProbeAccess) -> String {
+    let probes = probes
+        .iter()
+        .filter(|probe| access.allows(&DebugProbeSelector::from(*probe)))
+        .collect::<Vec<_>>();
+
     let mut body = String::new();
     body.push_str("<!DOCTYPE html>");
     body.push_str("<html>");
@@ -269,7 +290,7 @@ fn status_page(probes: &[DebugProbeInfo]) -> String {
     body.push_str("<h1>probe-rs status</h1>");
 
     if probes.is_empty() {
-        body.push_str("<p>No probes connected</p>");
+        body.push_str("<p>No probes available</p>");
     } else {
         body.push_str("<ul>");
         for probe in probes {
@@ -537,7 +558,7 @@ async fn handle_socket(
     tracing::info!("User {} connected", user.name);
     reader.set_max_len(MAX_REQUEST_LEN);
 
-    let access = user.access.clone();
+    let access = state.config.access_of(user).clone();
     spawn_connection(async move || {
         let _connection = connection;
         if serve_client(&mut writer, reader, unanswered_ping, access, &state).await {
@@ -731,9 +752,10 @@ async fn handle_unix_rpc(stream: tokio::net::UnixStream, context: RpcContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rpc::functions::AllowEntry;
     use figment2::{
         Figment,
-        providers::{Format as _, Toml},
+        providers::{Data, Format as _, Json, Toml},
     };
     use probe_rs::integration::FakeProbeFactory;
     use probe_rs_rpc::{
@@ -755,7 +777,7 @@ mod tests {
             false,
         );
 
-        let page = status_page(&[probe]);
+        let page = status_page(&[probe], &ProbeAccess::All);
 
         assert!(page.contains("&lt;script&gt;&amp;"), "{page}");
         assert!(page.contains("&lt;b&gt;"), "{page}");
@@ -766,26 +788,80 @@ mod tests {
     }
 
     #[test]
-    fn users_access_only_the_probes_in_the_config() {
-        let user = |access: &str| {
-            let toml = format!("name = \"user\"\ntoken = \"secret\"\n{access}");
-            Figment::from(Toml::string(&toml))
-                .extract::<ServerUser>()
+    fn the_status_page_lists_only_the_probes_of_the_server_access() {
+        let probe = |name, product_id| {
+            DebugProbeInfo::new(
+                name,
+                0x0483,
+                product_id,
+                None,
+                &FakeProbeFactory,
+                None,
+                false,
+            )
+        };
+        let access =
+            ProbeAccess::Allow(vec![AllowEntry::try_from("0483:3748".to_owned()).unwrap()]);
+
+        let page = status_page(&[probe("Shared", 0x3748), probe("Hidden", 0x374b)], &access);
+
+        assert!(
+            page.contains("Shared") && !page.contains("Hidden"),
+            "{page}"
+        );
+    }
+
+    #[test]
+    fn users_without_access_get_the_access_of_the_server() {
+        // The config file is merged into the default config, as `load_config` does.
+        let config = |toml: &str| {
+            let default = serde_json::to_string(&ServerConfig::default()).unwrap();
+            Figment::from(Data::<Json>::string(&default))
+                .merge(Toml::string(toml))
+                .extract::<ServerConfig>()
                 .ok()
         };
+        let users = r#"
+            [[users]]
+            name = "inherits"
+            token = "secret"
 
-        let default = user("").unwrap().access;
-        assert!(matches!(default, ProbeAccess::Allow(allow) if allow.is_empty()));
+            [[users]]
+            name = "all"
+            token = "secret"
+            access = "all"
 
-        let all = user("access = \"all\"").unwrap().access;
-        assert!(matches!(all, ProbeAccess::All));
+            [[users]]
+            name = "none"
+            token = "secret"
+            access = { allow = [] }
+        "#;
+        let access = |config: &ServerConfig| {
+            config
+                .users
+                .iter()
+                .map(|user| config.access_of(user).clone())
+                .collect::<Vec<_>>()
+        };
+        let none = ProbeAccess::Allow(Vec::new());
+        let usb = ProbeAccess::Allow(vec![AllowEntry::AnyUsb]);
 
-        let listed = user("access = { allow = [\"usb://*\", \"dev://sifli@A\"] }")
-            .unwrap()
-            .access;
-        assert!(matches!(listed, ProbeAccess::Allow(allow) if allow.len() == 2));
+        let without_default = config(users).unwrap();
+        assert_eq!(
+            access(&without_default),
+            [none.clone(), ProbeAccess::All, none.clone()]
+        );
 
-        assert!(user("access = { deny = [\"0483:3748:A\"] }").is_none());
+        let with_list = config(&format!("access = {{ allow = [\"usb://*\"] }}\n{users}")).unwrap();
+        assert_eq!(access(&with_list), [usb, ProbeAccess::All, none.clone()]);
+
+        let with_all = config(&format!("access = \"all\"\n{users}")).unwrap();
+        assert_eq!(
+            access(&with_all),
+            [ProbeAccess::All, ProbeAccess::All, none]
+        );
+
+        assert!(config("access = { deny = [\"0483:3748:A\"] }").is_none());
     }
 
     #[tokio::test]
@@ -986,7 +1062,7 @@ mod tests {
             users: vec![ServerUser {
                 name: "user".to_owned(),
                 token: TOKEN.to_owned(),
-                access: ProbeAccess::All,
+                access: Some(ProbeAccess::All),
                 max_connections: 1,
             }],
             // Without `X-Forwarded-For`, the test clients count only toward the total.

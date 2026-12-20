@@ -236,22 +236,11 @@ impl LimitedLister {
             probe_access,
         }
     }
-
-    /// Whether the access list lets clients use the probe that `selector` selects. An entry
-    /// covers a probe as a selector would select it: `VID:PID` every serial number of that
-    /// probe, and each other selector the one probe that it names. `SCHEME://*` covers every
-    /// selector of the scheme.
-    fn is_allowed(&self, selector: &DebugProbeSelector) -> bool {
-        match &self.probe_access {
-            ProbeAccess::All => true,
-            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.covers(selector)),
-        }
-    }
 }
 
 impl ProbeLister for LimitedLister {
     fn open(&self, selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
-        if !self.is_allowed(selector) {
+        if !self.probe_access.allows(selector) {
             return Err(DebugProbeError::ProbeCouldNotBeCreated(
                 ProbeCreationError::CouldNotOpen,
             ));
@@ -263,7 +252,10 @@ impl ProbeLister for LimitedLister {
         self.all_probes
             .list_with_access(selector)
             .into_iter()
-            .filter(|item| self.is_allowed(&DebugProbeSelector::from(&item.info)))
+            .filter(|item| {
+                self.probe_access
+                    .allows(&DebugProbeSelector::from(&item.info))
+            })
             .collect()
     }
 }
@@ -276,6 +268,19 @@ pub(crate) enum ProbeAccess {
     All,
     /// Only the probes that these entries cover.
     Allow(Vec<AllowEntry>),
+}
+
+impl ProbeAccess {
+    /// Whether the access list lets clients use the probe that `selector` selects. An entry
+    /// covers a probe as a selector would select it: `VID:PID` every serial number of that
+    /// probe, and each other selector the one probe that it names. `SCHEME://*` covers every
+    /// selector of the scheme.
+    pub(crate) fn allows(&self, selector: &DebugProbeSelector) -> bool {
+        match self {
+            ProbeAccess::All => true,
+            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.covers(selector)),
+        }
+    }
 }
 
 /// An entry of an `allow` list: a probe selector, or `SCHEME://*` for every selector of a scheme.
@@ -874,20 +879,20 @@ mod tests {
     fn access_lists_cover_probes_as_selectors_do() {
         let selector = |s: &str| s.parse::<DebugProbeSelector>().unwrap();
 
-        let allow = LimitedLister::new(ProbeAccess::Allow(vec![
+        let allow = ProbeAccess::Allow(vec![
             AllowEntry::Selector(selector("0483:3748")),
             AllowEntry::Selector(selector("tcp://cmsis-dap@host:4441")),
             AllowEntry::Selector(selector("dev://spidev@/dev/spidev0.0")),
             AllowEntry::Selector(selector("0403:6010-1")),
-        ]));
-        assert!(allow.is_allowed(&selector("0483:3748:ABC")));
-        assert!(!allow.is_allowed(&selector("0483:374b:ABC")));
-        assert!(allow.is_allowed(&selector("tcp://cmsis-dap@host:4441")));
-        assert!(!allow.is_allowed(&selector("tcp://xvc@host:4441")));
-        assert!(allow.is_allowed(&selector("dev://spidev@/dev/spidev0.0")));
-        assert!(!allow.is_allowed(&selector("dev://spidev@/dev/spidev0.1")));
-        assert!(allow.is_allowed(&selector("0403:6010-1:A")));
-        assert!(!allow.is_allowed(&selector("0403:6010:A")));
+        ]);
+        assert!(allow.allows(&selector("0483:3748:ABC")));
+        assert!(!allow.allows(&selector("0483:374b:ABC")));
+        assert!(allow.allows(&selector("tcp://cmsis-dap@host:4441")));
+        assert!(!allow.allows(&selector("tcp://xvc@host:4441")));
+        assert!(allow.allows(&selector("dev://spidev@/dev/spidev0.0")));
+        assert!(!allow.allows(&selector("dev://spidev@/dev/spidev0.1")));
+        assert!(allow.allows(&selector("0403:6010-1:A")));
+        assert!(!allow.allows(&selector("0403:6010:A")));
     }
 
     #[test]
@@ -903,9 +908,9 @@ mod tests {
             let entry = AllowEntry::try_from(wildcard.to_owned()).unwrap();
             assert_eq!(String::from(entry.clone()), wildcard);
 
-            let lister = LimitedLister::new(ProbeAccess::Allow(vec![entry]));
+            let access = ProbeAccess::Allow(vec![entry]);
             for (scheme, selector) in schemes {
-                let allowed = lister.is_allowed(&selector.parse().unwrap());
+                let allowed = access.allows(&selector.parse().unwrap());
                 assert_eq!(allowed, scheme == wildcard, "{wildcard} and {selector}");
             }
         }
