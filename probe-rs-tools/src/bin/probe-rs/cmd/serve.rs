@@ -46,10 +46,7 @@ pub(crate) struct ServerConfig {
     pub users: Vec<ServerUser>,
     /// The probes of the users without their own `access`, and of the status page: none, unless
     /// the config names them. A Unix socket client can use every probe.
-    // The config files merge into the serialized defaults, so a default `allow` list would make a
-    // `deny` list read as that `allow` list.
-    #[serde(default, skip_serializing)]
-    pub access: ProbeAccess,
+    pub access: Option<ProbeAccess>,
     pub address: Option<String>,
     pub port: Option<u16>,
     pub cycle_power: bool,
@@ -98,9 +95,14 @@ impl ServerConfig {
             .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
     }
 
+    /// The probes of the users without their own `access`, and of the status page.
+    fn default_access(&self) -> ProbeAccess {
+        self.access.clone().unwrap_or_default()
+    }
+
     /// The probes that `user` may use.
-    fn access_of<'a>(&'a self, user: &'a ServerUser) -> &'a ProbeAccess {
-        user.access.as_ref().unwrap_or(&self.access)
+    fn access_of(&self, user: &ServerUser) -> ProbeAccess {
+        user.access.clone().unwrap_or_else(|| self.default_access())
     }
 
     /// Logs a warning for each setting that makes a user's logins useless or unsafe. A Unix socket
@@ -262,7 +264,10 @@ impl ProbeList {
 }
 
 async fn server_info(State(state): State<Arc<ServerState>>) -> Html<String> {
-    Html(status_page(&state.probes.get().await, &state.config.access))
+    Html(status_page(
+        &state.probes.get().await,
+        &state.config.default_access(),
+    ))
 }
 
 /// Renders the status page with the probes that `access` allows.
@@ -550,7 +555,7 @@ async fn handle_socket(
     tracing::info!("User {} connected", user.name);
     reader.set_max_len(MAX_REQUEST_LEN);
 
-    let access = state.config.access_of(user).clone();
+    let access = state.config.access_of(user);
     spawn_connection(async move || {
         let _connection = connection;
         if serve_client(&mut writer, reader, unanswered_ping, access, &state).await {
@@ -832,7 +837,7 @@ mod tests {
             config
                 .users
                 .iter()
-                .map(|user| config.access_of(user).clone())
+                .map(|user| config.access_of(user))
                 .collect::<Vec<_>>()
         };
         let none = ProbeAccess::Allow(Vec::new());
