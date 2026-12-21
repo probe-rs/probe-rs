@@ -1,7 +1,8 @@
 //! Remote server
 //!
 //! The server listens for incoming websocket connections and executes commands on behalf of the
-//! client. The server also provides a status webpage that shows the probes that its `access` allows.
+//! client. The server also provides a status webpage that shows the probes that
+//! `user_defaults.access` allows.
 
 use axum::{
     Router,
@@ -44,9 +45,8 @@ mod login;
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerConfig {
     pub users: Vec<ServerUser>,
-    /// The probes of the users without their own `access`, and of the status page: none, unless
-    /// the config names them. A Unix socket client can use every probe.
-    pub access: Option<ProbeAccess>,
+    #[serde(default)]
+    pub user_defaults: UserDefaults,
     pub address: Option<String>,
     pub port: Option<u16>,
     pub cycle_power: bool,
@@ -77,6 +77,7 @@ const DEFAULT_MAX_READ_SIZE: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_UPLOAD_SIZE: u64 = 1024 * 1024 * 1024;
 const DEFAULT_MAX_UPLOADS: usize = 256;
 const DEFAULT_MAX_WAITING_LOGINS_PER_IP: usize = 4;
+const DEFAULT_MAX_CONNECTIONS: usize = 8;
 static NO_PROBES: ProbeAccess = ProbeAccess::Allow(Vec::new());
 
 impl ServerConfig {
@@ -98,7 +99,7 @@ impl ServerConfig {
 
     /// The probes of the users without their own `access`, and of the status page.
     fn default_access(&self) -> &ProbeAccess {
-        self.access.as_ref().unwrap_or(&NO_PROBES)
+        self.user_defaults.access.as_ref().unwrap_or(&NO_PROBES)
     }
 
     /// The probes that `user` may use.
@@ -106,6 +107,13 @@ impl ServerConfig {
         user.access
             .as_ref()
             .unwrap_or_else(|| self.default_access())
+    }
+
+    /// The most connections that `user` may have open.
+    fn max_connections_of(&self, user: &ServerUser) -> usize {
+        user.max_connections
+            .or(self.user_defaults.max_connections)
+            .unwrap_or(DEFAULT_MAX_CONNECTIONS)
     }
 
     /// Logs a warning for each setting that makes a user's logins useless or unsafe. A Unix socket
@@ -119,8 +127,8 @@ impl ServerConfig {
         for user in &self.users {
             if matches!(self.access_of(user), ProbeAccess::Allow(allow) if allow.is_empty()) {
                 tracing::warn!(
-                    "User {} can't use any probes. List the probes in the `access` of the server \
-                     or of the user, or set it to \"all\".",
+                    "User {} can't use any probes. List the probes in the `access` of the user or \
+                     of `user_defaults`, or set it to \"all\".",
                     user.name
                 );
             }
@@ -138,6 +146,19 @@ impl ServerConfig {
     }
 }
 
+/// The settings of the users that do not set their own. A user's setting replaces the default as a
+/// whole.
+// The fields have no default value, because `load_config` would merge it into the value of a file.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UserDefaults {
+    /// The probes of these users, and of the status page: none, unless set. A Unix socket client
+    /// can use every probe.
+    pub access: Option<ProbeAccess>,
+    /// The most connections that each of these users has open at a time: 8, unless set.
+    pub max_connections: Option<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerUser {
@@ -145,12 +166,11 @@ pub(crate) struct ServerUser {
     /// The secret that the client proves it knows. `probe-rs serve --new-token` prints a random
     /// one.
     pub token: String,
-    /// The probes that the user may use, in place of the `access` of the server.
+    /// The probes that the user may use, in place of the `access` of `user_defaults`.
     pub access: Option<ProbeAccess>,
     /// The most connections that the user has open at a time. A connection that the client lost
     /// counts until the server stops getting answers to its pings.
-    #[serde(default = "default_max_connections")]
-    pub max_connections: usize,
+    pub max_connections: Option<usize>,
 }
 
 impl ServerUser {
@@ -179,10 +199,6 @@ fn new_token() -> Result<String, getrandom::Error> {
     Ok(URL_SAFE_NO_PAD.encode(token))
 }
 
-fn default_max_connections() -> usize {
-    8
-}
-
 struct ServerState {
     config: ServerConfig,
     probe_broker: Arc<ProbeBroker>,
@@ -197,7 +213,7 @@ impl ServerState {
     fn connect(self: &Arc<Self>, user: &ServerUser) -> Option<UserConnection> {
         let mut connections = self.connections.lock();
         let open = connections.entry(user.clone()).or_default();
-        if *open >= user.max_connections {
+        if *open >= self.config.max_connections_of(user) {
             return None;
         }
         *open += 1;
@@ -812,7 +828,7 @@ mod tests {
     }
 
     #[test]
-    fn users_without_access_get_the_access_of_the_server() {
+    fn users_without_access_get_the_default_access() {
         // The config file is merged into the default config, as `load_config` does.
         let config = |toml: &str| {
             let default = serde_json::to_string(&ServerConfig::default()).unwrap();
@@ -847,21 +863,41 @@ mod tests {
         let usb = ProbeAccess::Allow(vec![AllowEntry::AnyUsb]);
 
         let without_default = config(users).unwrap();
+        assert!(without_default.user_defaults.access.is_none());
+        assert!(without_default.user_defaults.max_connections.is_none());
         assert_eq!(
             access(&without_default),
             [none.clone(), ProbeAccess::All, none.clone()]
         );
 
-        let with_list = config(&format!("access = {{ allow = [\"usb://*\"] }}\n{users}")).unwrap();
+        let with_defaults =
+            |access: &str| config(&format!("{users}\n[user_defaults]\naccess = {access}"));
+        let with_list = with_defaults("{ allow = [\"usb://*\"] }").unwrap();
         assert_eq!(access(&with_list), [usb, ProbeAccess::All, none.clone()]);
 
-        let with_all = config(&format!("access = \"all\"\n{users}")).unwrap();
+        let with_all = with_defaults("\"all\"").unwrap();
         assert_eq!(
             access(&with_all),
             [ProbeAccess::All, ProbeAccess::All, none]
         );
 
-        assert!(config("access = { deny = [\"0483:3748:A\"] }").is_none());
+        assert!(with_defaults("{ deny = [\"0483:3748:A\"] }").is_none());
+    }
+
+    #[test]
+    fn users_without_max_connections_get_the_default_limit() {
+        let user = |max_connections| ServerUser {
+            name: "user".to_owned(),
+            token: TOKEN.to_owned(),
+            access: None,
+            max_connections,
+        };
+        let mut config = ServerConfig::default();
+        assert_eq!(config.max_connections_of(&user(None)), 8);
+
+        config.user_defaults.max_connections = Some(2);
+        assert_eq!(config.max_connections_of(&user(None)), 2);
+        assert_eq!(config.max_connections_of(&user(Some(3))), 3);
     }
 
     #[tokio::test]
@@ -1063,7 +1099,7 @@ mod tests {
                 name: "user".to_owned(),
                 token: TOKEN.to_owned(),
                 access: Some(ProbeAccess::All),
-                max_connections: 1,
+                max_connections: Some(1),
             }],
             // Without `X-Forwarded-For`, the test clients count only toward the total.
             trusted_proxies: vec![IpAddr::from([127, 0, 0, 1])],
