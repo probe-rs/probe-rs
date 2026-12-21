@@ -3396,7 +3396,7 @@ dependencies = [
  "futures-util",
  "fxprof-processed-profile",
  "gdbstub",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "git-version",
  "ihex",
  "indexmap",
