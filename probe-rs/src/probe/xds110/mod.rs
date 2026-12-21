@@ -83,6 +83,10 @@ const CJTAG_DISCONNECT: u8 = 0x2c;
 const OCD_DAP_REQUEST: u8 = 0x3a;
 const OCD_SCAN_REQUEST: u8 = 0x3b;
 const OCD_PATHMOVE: u8 = 0x3c;
+const XDS_SET_PROPERTY: u8 = 0x49;
+
+/// `XDS_SET_PROPERTY` id: `SWD_CONNECT` pulses nRESET.
+const PROPERTY_PIN_RESET_DORMANT_WAKEUP: u32 = 1;
 
 /// `CJTAG_CONNECT` format for 4-pin JTAG.
 const MODE_JTAG: u32 = 1;
@@ -413,6 +417,13 @@ impl Xds110 {
         self.command(&payload)
     }
 
+    fn disable_connect_reset(&mut self) -> Result<(), DebugProbeError> {
+        let mut payload = vec![XDS_SET_PROPERTY];
+        payload.extend_from_slice(&PROPERTY_PIN_RESET_DORMANT_WAKEUP.to_le_bytes());
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        self.command(&payload)
+    }
+
     /// Puts the probe in SWD mode, unless it is already.
     fn swd_connect(&mut self) -> Result<(), DebugProbeError> {
         if !self.swd_connected {
@@ -516,6 +527,10 @@ impl DebugProbe for Xds110 {
         self.reset_lines()?;
         match self.protocol {
             WireProtocol::Swd => {
+                // Stop SWD_CONNECT from pulsing nRESET; the debug sequence drives it instead.
+                if let Err(error) = self.disable_connect_reset() {
+                    tracing::debug!("XDS110: connect reset not disabled: {error}");
+                }
                 self.swd_connect()?;
                 // Until a CMAPI connect ran since power-up, OCD_DAP_REQUEST hangs the firmware
                 // until the probe is replugged, whether the target answers or not. The connect
