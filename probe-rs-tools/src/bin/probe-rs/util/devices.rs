@@ -326,6 +326,32 @@ impl DeviceFinder {
         Ok(found)
     }
 
+    /// The error for a `query` that finds no device.
+    pub fn not_found(&self, query: &DeviceQuery) -> OperationError {
+        let Some(name) = query.name.clone() else {
+            return OperationError::NoProbesFound;
+        };
+        match self.with_unknown_usb_port(&name) {
+            Some(probe) => OperationError::UnknownUsbPort {
+                name,
+                probe: probe.to_string(),
+            },
+            None => OperationError::DeviceNotConnected { name },
+        }
+    }
+
+    /// Returns a connected probe that can be the one of the device `name`, but whose USB port is
+    /// not known.
+    fn with_unknown_usb_port(&self, name: &str) -> Option<DebugProbeInfo> {
+        let config = self.devices.0.get(name)?;
+        config.usb_port.as_ref()?;
+        let probes = self.lister.list_with_access(Some(&config.probe));
+        probes.into_iter().map(|item| item.info).find(|probe| {
+            let selector = DebugProbeSelector::from(probe);
+            usb_port_of(probe).is_none() && self.access.allows(Some(name), &selector)
+        })
+    }
+
     /// The names that `access` allows but that are not among `found`, the devices of an empty
     /// query.
     pub fn not_connected(&self, found: &[Device]) -> Vec<String> {
@@ -402,6 +428,7 @@ fn group_by_debug_port(probes: Vec<ProbeListItem>) -> Vec<(DebugPort, Vec<ProbeL
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::util::common_options::probe_may_become_available;
 
     use figment2::Figment;
     use figment2::providers::{Format as _, Toml};
@@ -504,6 +531,23 @@ pub(crate) mod tests {
         assert_eq!(find(&finder, ""), ["-", "shelf"]);
         let found = finder.find(&query("shelf"));
         assert_eq!(usb_port_of(found[0].probe()).as_deref(), Some("1-2"));
+    }
+
+    #[test]
+    fn the_error_names_a_probe_with_an_unknown_usb_port() {
+        let devices = "shelf = { probe = \"0012:0001\", usb_port = \"1-2\" }";
+        let unknown = probe(1, "", 1).with_usb_location(None);
+
+        let finder = finder(vec![unknown], devices);
+        // Not an error of `resolve`, so that `--attach-timeout` still waits for the probe.
+        assert!(finder.resolve(&query("shelf")).unwrap().is_empty());
+        let error = finder.not_found(&query("shelf"));
+        assert!(matches!(error, OperationError::UnknownUsbPort { .. }));
+        assert!(probe_may_become_available(&error));
+
+        let no_access = finder.with_access(ProbeAccess::Allow(Vec::new()));
+        let error = no_access.not_found(&query("shelf"));
+        assert!(matches!(error, OperationError::DeviceNotConnected { .. }));
     }
 
     #[test]

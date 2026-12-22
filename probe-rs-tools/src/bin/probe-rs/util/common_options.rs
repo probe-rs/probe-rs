@@ -32,7 +32,9 @@ pub fn probe_may_become_available(error: &OperationError) -> bool {
         // The probe is absent, or the caller must choose between several.
         return matches!(
             error,
-            OperationError::NoProbesFound | OperationError::DeviceNotConnected { .. }
+            OperationError::NoProbesFound
+                | OperationError::DeviceNotConnected { .. }
+                | OperationError::UnknownUsbPort { .. }
         );
     };
 
@@ -318,7 +320,8 @@ impl<'r> LoadedProbeOptions<'r> {
     /// Finds the device of the options. If there are several, the user chooses, unless started in
     /// non-interactive mode. Returns several only if probe-rs can take any of them.
     fn find_devices(&self, devices: &DeviceFinder) -> Result<Vec<Device>, OperationError> {
-        let found = match devices.resolve(&DeviceQuery::from(self.0.probe.clone())) {
+        let query = DeviceQuery::from(self.0.probe.clone());
+        let found = match devices.resolve(&query) {
             Err(OperationError::MultipleProbesFound { mut list }) if !self.0.non_interactive => {
                 let index = select_interactively(&list)?.ok_or(OperationError::NoProbesFound)?;
                 vec![list.swap_remove(index)]
@@ -326,12 +329,7 @@ impl<'r> LoadedProbeOptions<'r> {
             found => found?,
         };
         if found.is_empty() {
-            return Err(match &self.0.probe {
-                Some(ProbeQuery::Name(name)) => {
-                    OperationError::DeviceNotConnected { name: name.clone() }
-                }
-                _ => OperationError::NoProbesFound,
-            });
+            return Err(devices.not_found(&query));
         }
         Ok(found)
     }
@@ -635,6 +633,12 @@ pub enum OperationError {
         name: String,
         usb_ports: Vec<String>,
     },
+
+    #[error(
+        "The USB port of {probe} is not known, so the `usb_port` of the device '{name}' cannot \
+         select it. Set the serial number in its `probe` instead."
+    )]
+    UnknownUsbPort { name: String, probe: String },
 
     #[error("No connected device has the name '{name}'.")]
     DeviceNotConnected { name: String },

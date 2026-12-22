@@ -42,19 +42,12 @@ pub async fn select_probe(
     match ctx.devices().resolve(&query) {
         Ok(devices) => match convert::to_wire_probe_entries(&devices).into_iter().next() {
             Some(entry) => Ok(SelectProbeResult::Success(entry)),
-            None => Err(not_found(&query).into()),
+            None => Err(ctx.devices().not_found(&query).into()),
         },
         Err(OperationError::MultipleProbesFound { list }) => Ok(SelectProbeResult::MultipleProbes(
             convert::to_wire_probe_entries(&list),
         )),
         Err(error) => Err(error.into()),
-    }
-}
-
-fn not_found(query: &DeviceQuery) -> OperationError {
-    match &query.name {
-        Some(name) => OperationError::DeviceNotConnected { name: name.clone() },
-        None => OperationError::NoProbesFound,
     }
 }
 
