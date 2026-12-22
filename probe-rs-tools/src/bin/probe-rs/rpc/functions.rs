@@ -351,6 +351,7 @@ pub(crate) enum HostFiles {
     Allow,
     /// The server accepts connections from other processes. A client must not access its files.
     /// It can use only the files that it uploaded.
+    #[cfg(any(test, feature = "remote"))]
     Deny,
 }
 
@@ -366,12 +367,10 @@ pub struct RpcContext {
     probe_broker: Arc<ProbeBroker>,
     host_files: HostFiles,
     max_read_size: u64,
-    max_upload_size: u64,
-    max_uploads: usize,
 }
 
 fn check_file_access(state: &ConnectionState, host_files: HostFiles, path: &str) -> RpcResult<()> {
-    if host_files == HostFiles::Allow || state.is_upload(path) {
+    if host_files == HostFiles::Allow || state.uploads.contains(path) {
         Ok(())
     } else {
         Err(RpcError::from(format!(
@@ -458,29 +457,7 @@ impl RpcContext {
             probe_broker,
             host_files,
             max_read_size: u64::MAX,
-            max_upload_size: u64::MAX,
-            max_uploads: usize::MAX,
         }
-    }
-
-    /// Limits the memory that one request can read to `max_read_size` bytes.
-    pub fn with_max_read_size(mut self, max_read_size: u64) -> Self {
-        self.max_read_size = max_read_size;
-        self
-    }
-
-    /// Limits the uploaded files that the client can have on the server at a time to
-    /// `max_upload_size` bytes in total.
-    pub fn with_max_upload_size(mut self, max_upload_size: u64) -> Self {
-        self.max_upload_size = max_upload_size;
-        self
-    }
-
-    /// Limits the uploaded files that the client can have on the server at a time to
-    /// `max_uploads` files.
-    pub fn with_max_uploads(mut self, max_uploads: usize) -> Self {
-        self.max_uploads = max_uploads;
-        self
     }
 
     pub(crate) fn max_read_size(&self) -> u64 {
@@ -576,6 +553,34 @@ impl RpcContext {
         self.spawn_ctxt()
             .run_blocking::<T, F, REQ, RESP>(request, task)
             .await
+    }
+}
+
+/// The limits that a server sets for its clients.
+#[cfg(feature = "remote")]
+mod limits {
+    use super::RpcContext;
+
+    impl RpcContext {
+        /// Limits the memory that one request can read to `max_read_size` bytes.
+        pub fn with_max_read_size(mut self, max_read_size: u64) -> Self {
+            self.max_read_size = max_read_size;
+            self
+        }
+
+        /// Limits the uploaded files that the client can have on the server at a time to
+        /// `max_upload_size` bytes in total.
+        pub fn with_max_upload_size(mut self, max_upload_size: u64) -> Self {
+            self.state.uploads.max_size = max_upload_size;
+            self
+        }
+
+        /// Limits the uploaded files that the client can have on the server at a time to
+        /// `max_uploads` files.
+        pub fn with_max_uploads(mut self, max_uploads: usize) -> Self {
+            self.state.uploads.max_count = max_uploads;
+            self
+        }
     }
 }
 
@@ -967,35 +972,6 @@ mod tests {
         assert_eq!(frames.await.unwrap(), EVENTS);
     }
 
-    #[test]
-    fn remote_server_opens_only_uploads() {
-        let state = ConnectionState::new();
-        let file = tempfile::NamedTempFile::new().unwrap();
-        let path = file.path().display().to_string();
-        state.add_upload(file, 1).unwrap();
-
-        assert!(check_file_access(&state, HostFiles::Deny, &path).is_ok());
-        assert!(check_file_access(&state, HostFiles::Deny, "/etc/passwd").is_err());
-        assert!(check_file_access(&state, HostFiles::Allow, "/etc/passwd").is_ok());
-    }
-
-    #[test]
-    fn a_connection_has_a_limited_number_of_uploads() {
-        const MAX_UPLOADS: usize = 4;
-
-        let state = ConnectionState::new();
-        let upload = || state.add_upload(tempfile::NamedTempFile::new().unwrap(), MAX_UPLOADS);
-
-        let first = upload().unwrap();
-        for _ in 1..MAX_UPLOADS {
-            upload().unwrap();
-        }
-        assert!(upload().is_err());
-
-        state.remove_upload(first).unwrap();
-        assert!(upload().is_ok());
-    }
-
     #[cfg(feature = "remote")]
     mod uploads {
         use super::*;
@@ -1038,6 +1014,36 @@ mod tests {
                     .unwrap()
                     .path,
             )
+        }
+
+        #[test]
+        fn remote_server_opens_only_uploads() {
+            let state = ConnectionState::new();
+            let file = tempfile::NamedTempFile::new().unwrap();
+            let path = file.path().display().to_string();
+            state.uploads.add(file).unwrap();
+
+            assert!(check_file_access(&state, HostFiles::Deny, &path).is_ok());
+            assert!(check_file_access(&state, HostFiles::Deny, "/etc/passwd").is_err());
+            assert!(check_file_access(&state, HostFiles::Allow, "/etc/passwd").is_ok());
+        }
+
+        #[test]
+        fn a_connection_has_a_limited_number_of_uploads() {
+            const MAX_UPLOADS: usize = 4;
+
+            let mut state = ConnectionState::new();
+            state.uploads.max_count = MAX_UPLOADS;
+            let upload = || state.uploads.add(tempfile::NamedTempFile::new().unwrap());
+
+            let first = upload().unwrap();
+            for _ in 1..MAX_UPLOADS {
+                upload().unwrap();
+            }
+            assert!(upload().is_err());
+
+            state.uploads.remove(first).unwrap();
+            assert!(upload().is_ok());
         }
 
         fn load_debug_info_request(path: ServerPath) -> LoadDebugInfoRequest {

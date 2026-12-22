@@ -1,10 +1,8 @@
 use std::{
     any::Any,
     collections::HashMap,
-    io::Write,
     marker::PhantomData,
     ops::{Deref, DerefMut},
-    path::Path,
     sync::{
         Arc, Weak,
         atomic::{AtomicU64, Ordering},
@@ -12,16 +10,15 @@ use std::{
     },
 };
 
-use anyhow::Context as _;
 use probe_rs::config::Registry;
 use probe_rs_rpc::host_calls::HostReply;
-use tempfile::NamedTempFile;
 use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::rpc::functions::{rtt_client::RttDownStream, write_queue::Streams};
+use crate::rpc::uploads::Uploads;
 
-pub use probe_rs_rpc::{FlashLoader, Key, RttClient, Session, TempFileHandle};
+pub use probe_rs_rpc::{FlashLoader, Key, RttClient, Session};
 
 pub trait ObjectMarker: 'static {
     type Object: Any + Send;
@@ -69,6 +66,8 @@ pub mod debug_state;
 pub mod functions;
 pub mod probe_broker;
 pub mod svd;
+#[cfg_attr(not(feature = "remote"), path = "no_uploads.rs")]
+mod uploads;
 pub mod utils;
 
 #[cfg(test)]
@@ -150,12 +149,6 @@ impl Drop for HostReplies {
     }
 }
 
-/// A file that the client uploaded.
-struct Upload {
-    file: NamedTempFile,
-    size: u64,
-}
-
 /// State associated with a single connection.
 #[derive(Clone)]
 pub struct ConnectionState {
@@ -171,8 +164,7 @@ pub struct ConnectionState {
     target_serials: Arc<parking_lot::Mutex<HashMap<Key<Session>, WeakTargetSerial>>>,
     host_replies: HostReplySlot,
     next_host_call_id: Arc<AtomicU64>,
-    /// The files that the client uploaded and did not remove.
-    uploads: Arc<parking_lot::Mutex<HashMap<Key<TempFileHandle>, Upload>>>,
+    uploads: Uploads,
     /// The RTT down channels that run loops write, keyed by RTT client.
     rtt_down: Streams<Key<RttClient>, RttDownStream>,
     /// The write queues of the serial ports that run loops write, keyed by session.
@@ -189,7 +181,7 @@ impl ConnectionState {
             target_serials: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             host_replies: Arc::new(parking_lot::Mutex::new(None)),
             next_host_call_id: Arc::new(AtomicU64::new(0)),
-            uploads: Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            uploads: Uploads::new(),
             rtt_down: Streams::new(),
             serial_writes: Streams::new(),
             token: CancellationToken::new(),
@@ -277,73 +269,6 @@ impl ConnectionState {
         if let Some(sender) = &*self.host_replies.lock() {
             _ = sender.try_send(reply);
         }
-    }
-
-    /// Keeps `file` until the client removes it or disconnects, if the client has fewer than
-    /// `max_uploads` uploaded files.
-    pub fn add_upload(
-        &self,
-        file: NamedTempFile,
-        max_uploads: usize,
-    ) -> anyhow::Result<Key<TempFileHandle>> {
-        let mut uploads = self.uploads.lock();
-        if uploads.len() >= max_uploads {
-            anyhow::bail!(
-                "The client has as many uploaded files as the `max_uploads` of the server, which \
-                is {max_uploads}"
-            );
-        }
-        let key = Key::new();
-        uploads.insert(key, Upload { file, size: 0 });
-        Ok(key)
-    }
-
-    /// Appends `data` to an uploaded file, if all uploads together stay within `max_upload_size`
-    /// bytes.
-    pub fn append_to_upload(
-        &self,
-        key: Key<TempFileHandle>,
-        data: &[u8],
-        max_upload_size: u64,
-    ) -> anyhow::Result<()> {
-        let mut uploads = self.uploads.lock();
-        let used: u64 = uploads.values().map(|upload| upload.size).sum();
-        let upload = uploads
-            .get_mut(&key)
-            .context("The uploaded file does not exist")?;
-
-        let size = data.len() as u64;
-        if used + size > max_upload_size {
-            anyhow::bail!(
-                "The uploaded files need more than the `max_upload_size` of the server, which is \
-                {max_upload_size} bytes"
-            );
-        }
-
-        // A failed write can still use disk space.
-        upload.size += size;
-        upload
-            .file
-            .write_all(data)
-            .context("Failed to write temporary file")
-    }
-
-    /// Deletes an uploaded file. The server refuses its path from now on.
-    pub fn remove_upload(&self, key: Key<TempFileHandle>) -> anyhow::Result<()> {
-        let upload = self.uploads.lock().remove(&key);
-        upload
-            .context("The uploaded file does not exist")?
-            .file
-            .close()
-            .context("Failed to delete temporary file")
-    }
-
-    /// Returns `true` if the client uploaded the file at `path` and did not remove it.
-    pub fn is_upload(&self, path: &str) -> bool {
-        self.uploads
-            .lock()
-            .values()
-            .any(|upload| upload.file.path() == Path::new(path))
     }
 
     pub fn shared_session(&self, sid: Key<Session>) -> SessionState<'_> {
