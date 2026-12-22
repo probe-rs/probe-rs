@@ -3,7 +3,6 @@
 //! The information is passed as a stream of messages to the provided emitter.
 
 use std::any::Any;
-use std::time::Duration;
 
 use jep106::JEP106Code;
 use postcard_rpc::header::{VarHeader, VarSeq};
@@ -47,7 +46,7 @@ use probe_rs_target::ScanChainElement;
 use crate::rpc::functions::chip::convert::{sector_groups, to_wire_memory_region};
 use crate::rpc::functions::core_ops::convert::to_wire_core_type;
 use crate::rpc::functions::probe::convert::{from_wire_debug_probe_selector, from_wire_protocol};
-use crate::rpc::functions::probe::{OpenResult, open_probe, open_with_retry};
+use crate::rpc::functions::probe::{OpenOptions, OpenResult, open_probe, open_with_retry};
 use crate::{
     rpc::functions::{RpcContext, convert::lift},
     util::common_options::{OperationError, ProbeOptions},
@@ -154,7 +153,14 @@ pub async fn target_info(
             Ok(open_probe(&ctx.lister(), &loaded, probe))
         }
     };
-    let opened = open_with_retry(&spawn_ctx, &selector, Duration::ZERO, "info", attempt).await?;
+    let opened = open_with_retry(
+        &spawn_ctx,
+        selector,
+        OpenOptions::default(),
+        "info",
+        attempt,
+    )
+    .await?;
     let (probe, _lock) = match opened {
         OpenResult::Opened(probe, lock) => (probe, lock),
         OpenResult::InUse => return Err("Another client uses the probe".into()),

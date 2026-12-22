@@ -266,6 +266,15 @@ impl DebugPort {
             target_interface,
         }
     }
+
+    /// Returns the debug port of the probe without its target. It is the same for all targets of
+    /// the probe.
+    pub fn whole_probe(&self) -> DebugPort {
+        Self {
+            probe: self.probe.clone(),
+            target_interface: None,
+        }
+    }
 }
 
 /// Selects a USB probe by its vendor and product ID, and optionally its interface, serial number

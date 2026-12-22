@@ -120,6 +120,13 @@ impl ServerConfig {
             .unwrap_or(DEFAULT_MAX_CONNECTIONS)
     }
 
+    fn cycle_power_allowed_for(&self, user: &ServerUser) -> bool {
+        user.settings
+            .allow_cycle_power
+            .or(self.user_defaults.allow_cycle_power)
+            .unwrap_or(false)
+    }
+
     /// Logs a warning for each setting that makes a user's logins useless or unsafe. A Unix socket
     /// has no login, so it ignores the users.
     fn warn_about_users(&self) {
@@ -162,6 +169,10 @@ pub(crate) struct UserSettings {
     /// The most connections that the user has open at a time: 8, unless set. A connection that the
     /// client lost counts until the server stops getting answers to its pings.
     pub max_connections: Option<usize>,
+    /// Whether the user may cycle the USB power of a probe with `--cycle-power`: no, unless set.
+    /// This also cuts the power of the other targets of the probe, and with some USB hubs, of
+    /// other devices. A Unix socket client can always do it.
+    pub allow_cycle_power: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -588,9 +599,13 @@ async fn handle_socket(
     reader.set_max_len(MAX_REQUEST_LEN);
 
     let access = state.config.access_of(user).clone();
+    let context = state
+        .config
+        .rpc_context(access, &state.probes)
+        .with_cycle_power_allowed(state.config.cycle_power_allowed_for(user));
     spawn_connection(async move || {
         let _connection = connection;
-        if serve_client(&mut writer, reader, unanswered_ping, access, &state).await {
+        if serve_client(&mut writer, reader, unanswered_ping, context).await {
             close(writer, Instant::now() + CLIENT_TIMEOUT).await;
         }
     });
@@ -639,10 +654,8 @@ async fn serve_client(
     writer: &mut SplitSink<WebSocket, ws::Message>,
     mut reader: impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin,
     unanswered_ping: UnansweredPing,
-    access: ProbeAccess,
-    state: &ServerState,
+    context: RpcContext,
 ) -> bool {
-    let context = state.config.rpc_context(access, &state.probes);
     let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
 
     // Connect the server's channels to the websocket connection
@@ -781,7 +794,10 @@ async fn handle_unix_rpc(stream: tokio::net::UnixStream, context: RpcContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpc::functions::AllowEntry;
+    use crate::rpc::functions::{
+        AllowEntry,
+        probe::tests::{busy_lister, test_request},
+    };
     use figment2::{
         Figment,
         providers::{Data, Format as _, Json, Toml},
@@ -907,8 +923,8 @@ mod tests {
             name: "user".to_owned(),
             token: TOKEN.to_owned(),
             settings: UserSettings {
-                access: None,
                 max_connections,
+                ..UserSettings::default()
             },
         };
         let mut config = ServerConfig::default();
@@ -917,6 +933,50 @@ mod tests {
         config.user_defaults.max_connections = Some(2);
         assert_eq!(config.max_connections_of(&user(None)), 2);
         assert_eq!(config.max_connections_of(&user(Some(3))), 3);
+    }
+
+    #[test]
+    fn users_cycle_the_power_only_if_the_config_allows_it() {
+        let user = |allow_cycle_power| ServerUser {
+            name: "user".to_owned(),
+            token: TOKEN.to_owned(),
+            settings: UserSettings {
+                allow_cycle_power,
+                ..UserSettings::default()
+            },
+        };
+        let mut config = ServerConfig::default();
+        assert!(!config.cycle_power_allowed_for(&user(None)));
+        assert!(config.cycle_power_allowed_for(&user(Some(true))));
+
+        config.user_defaults.allow_cycle_power = Some(true);
+        assert!(config.cycle_power_allowed_for(&user(None)));
+        assert!(!config.cycle_power_allowed_for(&user(Some(false))));
+    }
+
+    #[tokio::test]
+    async fn a_user_cannot_cycle_the_power_by_default() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(serve(listener));
+        let client = probe_rs_rpc_client::connect(&format!("ws://{address}"), Some(TOKEN), "test")
+            .await
+            .unwrap();
+
+        let request = probe_rs_rpc::probe::AttachRequest {
+            cycle_power: true,
+            ..test_request(&busy_lister(0), None)
+        };
+        let error = client
+            .attach_probe(request)
+            .await
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.contains("does not allow you to cycle the power"),
+            "{error}"
+        );
     }
 
     #[tokio::test]
@@ -1112,6 +1172,7 @@ mod tests {
                 settings: UserSettings {
                     access: Some(ProbeAccess::All),
                     max_connections: Some(1),
+                    ..UserSettings::default()
                 },
             }],
             // Without `X-Forwarded-For`, the test clients count only toward the total.

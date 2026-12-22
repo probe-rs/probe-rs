@@ -87,9 +87,10 @@ impl ProbeFactory for JLinkFactory {
                 ""
             };
 
-            DebugProbeError::Usb(std::io::Error::other(format!(
-                "error while {while_}: {e}{help}",
-            )))
+            DebugProbeError::Usb(std::io::Error::new(
+                e.kind(),
+                format!("error while {while_}: {e}{help}"),
+            ))
         }
 
         let mut jlinks = match crate::probe::usb_util::list_usb_devices() {

@@ -362,6 +362,11 @@ async fn run() -> Result<()> {
 
     let args: Vec<_> = std::env::args_os().collect();
 
+    #[cfg(target_os = "linux")]
+    if let Some(args) = multicall_check(&args, util::pwr::POWER_CYCLE_PROCESS) {
+        return util::pwr::run_power_cycle_process(&args);
+    }
+
     let config = load_config().context("Failed to load configuration.")?;
 
     // Special-case `cargo-embed` and `cargo-flash`.
