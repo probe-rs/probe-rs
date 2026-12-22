@@ -21,10 +21,11 @@ use base64::{
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitSink};
 use parking_lot::Mutex;
 use postcard_rpc::server::WireRxErrorKind;
-use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, list::Lister};
+use probe_rs::probe::list::AllProbesLister;
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
+use tempfile::TempDir;
 use tokio::{runtime::Handle, time::Instant};
 use tokio_util::bytes::Bytes;
 
@@ -34,9 +35,12 @@ use std::{collections::HashMap, fmt::Write, net::IpAddr, sync::Arc, thread, time
 
 use self::login::{LoginListener, PendingLogin};
 use crate::{
-    rpc::functions::{HostFiles, LimitedLister, ProbeAccess, RpcApp, RpcContext},
-    rpc::probe_broker::ProbeBroker,
-    util::{probe_config::ProbeConfigs, pwr},
+    rpc::functions::{HostFiles, ProbeAccess, RpcApp, RpcContext},
+    rpc::probe_lock::ProbeLocks,
+    util::{
+        devices::{Device, DeviceFinder, DeviceQuery, Devices},
+        pwr,
+    },
 };
 
 mod login;
@@ -89,9 +93,11 @@ impl ServerConfig {
     }
 
     /// Creates the RPC context of a connection that can use the probes in `access`.
-    fn rpc_context(&self, access: ProbeAccess, probe_broker: Arc<ProbeBroker>) -> RpcContext {
-        let lister = Arc::new(LimitedLister::new(access));
-        RpcContext::with_lister(lister, probe_broker, HostFiles::Deny)
+    fn rpc_context(&self, access: ProbeAccess, probes: &SharedProbes) -> RpcContext {
+        let lister = Arc::new(AllProbesLister::new());
+        RpcContext::with_lister(lister, probes.devices.clone(), HostFiles::Deny)
+            .with_probe_locks(ProbeLocks::new(probes.lock_dir.path()))
+            .with_access(access)
             .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
             .with_max_upload_size(self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE))
             .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
@@ -116,6 +122,13 @@ impl ServerConfig {
             .max_connections
             .or(self.user_defaults.max_connections)
             .unwrap_or(DEFAULT_MAX_CONNECTIONS)
+    }
+
+    fn cycle_power_allowed_for(&self, user: &ServerUser) -> bool {
+        user.settings
+            .allow_cycle_power
+            .or(self.user_defaults.allow_cycle_power)
+            .unwrap_or(false)
     }
 
     /// Logs a warning for each setting that makes a user's logins useless or unsafe. A Unix socket
@@ -146,6 +159,18 @@ impl ServerConfig {
 
         Ok(())
     }
+
+    /// Fails if an access list has a name that is not one of `devices`.
+    fn check_device_names(&self, devices: &Devices) -> anyhow::Result<()> {
+        let users = self.users.iter().map(|user| &user.settings);
+        for settings in users.chain([&self.user_defaults]) {
+            let access = settings.access.as_ref();
+            if let Some(name) = access.and_then(|access| access.unknown_name(devices)) {
+                anyhow::bail!("`{name}` in an `access` list is not a device of the configuration");
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The settings that a user inherits from `user_defaults` when the user does not set them. A user's
@@ -154,12 +179,16 @@ impl ServerConfig {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UserSettings {
-    /// The probes that the user may use, and in `user_defaults` also the probes of the status
+    /// The devices that the user may use, and in `user_defaults` also the devices of the status
     /// page: none, unless set. A Unix socket client can use every probe.
     pub access: Option<ProbeAccess>,
     /// The most connections that the user has open at a time: 8, unless set. A connection that the
     /// client lost counts until the server stops getting answers to its pings.
     pub max_connections: Option<usize>,
+    /// Whether the user may cycle the USB power of a probe with `--cycle-power`: no, unless set.
+    /// This also cuts the power of the other targets of the probe, and with some USB hubs, of
+    /// other devices. A Unix socket client can always do it.
+    pub allow_cycle_power: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -199,10 +228,25 @@ fn new_token() -> Result<String, getrandom::Error> {
     Ok(URL_SAFE_NO_PAD.encode(token))
 }
 
+/// What the connections know about the probes.
+struct SharedProbes {
+    devices: Arc<Devices>,
+    lock_dir: TempDir,
+}
+
+impl SharedProbes {
+    fn new(devices: Devices) -> std::io::Result<Self> {
+        Ok(Self {
+            devices: Arc::new(devices),
+            lock_dir: tempfile::tempdir()?,
+        })
+    }
+}
+
 struct ServerState {
     config: ServerConfig,
-    probe_broker: Arc<ProbeBroker>,
-    probes: ProbeList,
+    probes: SharedProbes,
+    devices: StatusDevices,
     /// The open connections of each user that has any.
     connections: Mutex<HashMap<ServerUser, usize>>,
 }
@@ -242,58 +286,76 @@ impl Drop for UserConnection {
     }
 }
 
-/// The probes of the status page, from a scan at most 2 s old.
-#[derive(Default)]
-struct ProbeList(Arc<tokio::sync::Mutex<Scan>>);
+/// The devices of the status page, from a scan at most 2 s old.
+struct StatusDevices {
+    finder: DeviceFinder,
+    scan: Arc<tokio::sync::Mutex<Scan>>,
+}
 
 struct Scan {
     expires: Instant,
-    probes: Vec<DebugProbeInfo>,
+    devices: DeviceList,
 }
 
-impl Default for Scan {
-    fn default() -> Self {
-        Self {
+#[derive(Default, Clone)]
+struct DeviceList {
+    found: Vec<Device>,
+    not_connected: Vec<String>,
+}
+
+impl StatusDevices {
+    fn new(finder: DeviceFinder) -> Self {
+        let scan = Scan {
             expires: Instant::now(),
-            probes: Vec::new(),
+            devices: DeviceList::default(),
+        };
+        Self {
+            finder,
+            scan: Arc::new(tokio::sync::Mutex::new(scan)),
         }
     }
-}
 
-impl ProbeList {
-    async fn get(&self) -> Vec<DebugProbeInfo> {
-        let mut cached = self.0.clone().lock_owned().await;
+    async fn get(&self) -> DeviceList {
+        let mut cached = self.scan.clone().lock_owned().await;
         if Instant::now() < cached.expires {
-            return cached.probes.clone();
+            return cached.devices.clone();
         }
 
         // The scan holds the lock until it stores its result, also when the request is dropped,
         // so that requests at the same time wait for one scan.
+        let finder = self.finder.clone();
         tokio::task::spawn_blocking(move || {
-            let probes = Lister::new().list_all();
+            let devices = DeviceList::find(&finder);
             *cached = Scan {
                 expires: Instant::now() + Duration::from_secs(2),
-                probes: probes.clone(),
+                devices: devices.clone(),
             };
-            probes
+            devices
         })
         .await
         .expect("the probe scan panicked")
     }
 }
 
-async fn server_info(State(state): State<Arc<ServerState>>) -> Html<String> {
-    Html(status_page(
-        &state.probes.get().await,
-        state.config.default_access(),
-    ))
+impl DeviceList {
+    fn find(finder: &DeviceFinder) -> Self {
+        let found = finder.find(&DeviceQuery::default());
+        Self {
+            not_connected: finder.not_connected(&found),
+            found,
+        }
+    }
 }
 
-/// Renders the status page with the probes that `access` allows.
-fn status_page(probes: &[DebugProbeInfo], access: &ProbeAccess) -> String {
-    let probes = probes
-        .iter()
-        .filter(|probe| access.allows(&DebugProbeSelector::from(*probe)))
+async fn server_info(State(state): State<Arc<ServerState>>) -> Html<String> {
+    Html(status_page(&state.devices.get().await))
+}
+
+fn status_page(devices: &DeviceList) -> String {
+    let connected = devices.found.iter().map(ToString::to_string);
+    let not_connected = devices.not_connected.iter();
+    let items = connected
+        .chain(not_connected.map(|name| format!("{name}: not connected")))
         .collect::<Vec<_>>();
 
     let mut body = String::new();
@@ -305,12 +367,12 @@ fn status_page(probes: &[DebugProbeInfo], access: &ProbeAccess) -> String {
     body.push_str("<body>");
     body.push_str("<h1>probe-rs status</h1>");
 
-    if probes.is_empty() {
+    if items.is_empty() {
         body.push_str("<p>No probes available</p>");
     } else {
         body.push_str("<ul>");
-        for probe in probes {
-            write!(body, "<li>{}</li>", escape_html(&probe.to_string())).unwrap();
+        for item in items {
+            write!(body, "<li>{}</li>", escape_html(&item)).unwrap();
         }
         body.push_str("</ul>");
     }
@@ -345,12 +407,9 @@ pub struct Cmd {
 }
 
 impl Cmd {
-    pub async fn run(
-        self,
-        config: ServerConfig,
-        probe_configs: ProbeConfigs,
-    ) -> anyhow::Result<()> {
+    pub async fn run(self, config: ServerConfig, devices: Devices) -> anyhow::Result<()> {
         config.validate()?;
+        config.check_device_names(&devices)?;
 
         if config.users.is_empty() {
             tracing::warn!("No users configured.");
@@ -366,23 +425,19 @@ impl Cmd {
             pwr::power_enable().await?;
         }
 
-        let probe_broker = Arc::new(ProbeBroker::new_with_config(probe_configs));
+        let probes = SharedProbes::new(devices)?;
 
         #[cfg(unix)]
         if let Some(socket_path) = config.socket_path() {
             return self
-                .run_unix(&PathBuf::from(socket_path), config, probe_broker)
+                .run_unix(&PathBuf::from(socket_path), config, probes)
                 .await;
         }
 
-        self.run_tcp(config, probe_broker).await
+        self.run_tcp(config, probes).await
     }
 
-    async fn run_tcp(
-        self,
-        config: ServerConfig,
-        probe_broker: Arc<ProbeBroker>,
-    ) -> anyhow::Result<()> {
+    async fn run_tcp(self, config: ServerConfig, probes: SharedProbes) -> anyhow::Result<()> {
         let address = config.address.as_deref().unwrap_or("0.0.0.0");
         let port = config.port.unwrap_or(3000);
 
@@ -392,7 +447,7 @@ impl Cmd {
 
         tracing::info!("listening on {}", listener.local_addr().unwrap());
 
-        serve_websockets(listener, config, probe_broker).await;
+        serve_websockets(listener, config, probes).await;
 
         Ok(())
     }
@@ -402,7 +457,7 @@ impl Cmd {
         self,
         socket_path: &PathBuf,
         config: ServerConfig,
-        probe_broker: Arc<ProbeBroker>,
+        probes: SharedProbes,
     ) -> anyhow::Result<()> {
         use std::fs::{metadata, set_permissions};
         use std::os::unix::fs::PermissionsExt;
@@ -424,7 +479,7 @@ impl Cmd {
         loop {
             let (stream, _) = listener.accept().await?;
 
-            let context = config.rpc_context(ProbeAccess::All, probe_broker.clone());
+            let context = config.rpc_context(ProbeAccess::All, &probes);
             spawn_connection(async move || handle_unix_rpc(stream, context).await);
         }
     }
@@ -434,7 +489,7 @@ impl Cmd {
 async fn serve_websockets(
     listener: tokio::net::TcpListener,
     config: ServerConfig,
-    probe_broker: Arc<ProbeBroker>,
+    probes: SharedProbes,
 ) {
     let listener = LoginListener::new(
         listener,
@@ -443,11 +498,16 @@ async fn serve_websockets(
             .max_waiting_logins_per_ip
             .unwrap_or(DEFAULT_MAX_WAITING_LOGINS_PER_IP),
     );
+    let status_finder = DeviceFinder::new(
+        Arc::new(AllProbesLister::new()),
+        probes.devices.clone(),
+        config.default_access().clone(),
+    );
     let state = Arc::new(ServerState {
         connections: Mutex::default(),
         config,
-        probe_broker,
-        probes: ProbeList::default(),
+        probes,
+        devices: StatusDevices::new(status_finder),
     });
 
     let app = Router::new()
@@ -575,9 +635,13 @@ async fn handle_socket(
     reader.set_max_len(MAX_REQUEST_LEN);
 
     let access = state.config.access_of(user).clone();
+    let context = state
+        .config
+        .rpc_context(access, &state.probes)
+        .with_cycle_power_allowed(state.config.cycle_power_allowed_for(user));
     spawn_connection(async move || {
         let _connection = connection;
-        if serve_client(&mut writer, reader, unanswered_ping, access, &state).await {
+        if serve_client(&mut writer, reader, unanswered_ping, context).await {
             close(writer, Instant::now() + CLIENT_TIMEOUT).await;
         }
     });
@@ -626,10 +690,8 @@ async fn serve_client(
     writer: &mut SplitSink<WebSocket, ws::Message>,
     mut reader: impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin,
     unanswered_ping: UnansweredPing,
-    access: ProbeAccess,
-    state: &ServerState,
+    context: RpcContext,
 ) -> bool {
-    let context = state.config.rpc_context(access, state.probe_broker.clone());
     let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
 
     // Connect the server's channels to the websocket connection
@@ -768,12 +830,17 @@ async fn handle_unix_rpc(stream: tokio::net::UnixStream, context: RpcContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpc::functions::AllowEntry;
+    use crate::rpc::functions::{
+        AllowEntry,
+        probe::tests::{busy_lister, test_request},
+    };
+    use crate::util::devices::tests::ListLister;
     use figment2::{
         Figment,
         providers::{Data, Format as _, Json, Toml},
     };
     use probe_rs::integration::FakeProbeFactory;
+    use probe_rs::probe::DebugProbeInfo;
     use probe_rs_rpc::{
         Key, memory::ReadRanges, rtt_client::ScanRegion, rtt_config::RttChannelConfig,
     };
@@ -781,19 +848,31 @@ mod tests {
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
 
-    #[test]
-    fn the_status_page_shows_probe_names_as_text() {
+    fn no_devices() -> SharedProbes {
+        SharedProbes::new(Devices::default()).unwrap()
+    }
+
+    fn status_page_of(name: &str, serial_number: &str, devices: &str) -> String {
         let probe = DebugProbeInfo::new(
-            "<script>&",
+            name,
             0x12,
             0x23,
-            Some("<b>".to_owned()),
+            Some(serial_number.to_owned()),
             &FakeProbeFactory,
             None,
             false,
         );
+        let finder = DeviceFinder::new(
+            Arc::new(ListLister(vec![probe])),
+            Arc::new(Figment::from(Toml::string(devices)).extract().unwrap()),
+            ProbeAccess::All,
+        );
+        status_page(&DeviceList::find(&finder))
+    }
 
-        let page = status_page(&[probe], &ProbeAccess::All);
+    #[test]
+    fn the_status_page_shows_probe_names_as_text() {
+        let page = status_page_of("<script>&", "<b>", "");
 
         assert!(page.contains("&lt;script&gt;&amp;"), "{page}");
         assert!(page.contains("&lt;b&gt;"), "{page}");
@@ -804,27 +883,29 @@ mod tests {
     }
 
     #[test]
-    fn the_status_page_lists_only_the_probes_of_the_server_access() {
-        let probe = |name, product_id| {
-            DebugProbeInfo::new(
-                name,
-                0x0483,
-                product_id,
-                None,
-                &FakeProbeFactory,
-                None,
-                false,
-            )
+    fn the_status_page_shows_named_devices() {
+        let devices = "board.probe = \"0012:0023\"\nshelf.probe = \"0012:0024\"";
+        let page = status_page_of("Mock probe", "A", devices);
+
+        assert!(page.contains("<li>board: Mock probe"), "{page}");
+        assert!(page.contains("<li>shelf: not connected</li>"), "{page}");
+    }
+
+    #[test]
+    fn an_access_list_names_only_configured_devices() {
+        let config: ServerConfig = {
+            let default = serde_json::to_string(&ServerConfig::default()).unwrap();
+            let access = "user_defaults.access = { allow = [\"board\", \"0012:0023\"] }";
+            Figment::from(Data::<Json>::string(&default))
+                .merge(Toml::string(access))
+                .extract()
+                .unwrap()
         };
-        let access =
-            ProbeAccess::Allow(vec![AllowEntry::try_from("0483:3748".to_owned()).unwrap()]);
+        let devices = "board.probe = \"0012:0023\"";
+        let devices = Figment::from(Toml::string(devices)).extract().unwrap();
 
-        let page = status_page(&[probe("Shared", 0x3748), probe("Hidden", 0x374b)], &access);
-
-        assert!(
-            page.contains("Shared") && !page.contains("Hidden"),
-            "{page}"
-        );
+        assert!(config.check_device_names(&devices).is_ok());
+        assert!(config.check_device_names(&Devices::default()).is_err());
     }
 
     #[test]
@@ -890,8 +971,8 @@ mod tests {
             name: "user".to_owned(),
             token: TOKEN.to_owned(),
             settings: UserSettings {
-                access: None,
                 max_connections,
+                ..UserSettings::default()
             },
         };
         let mut config = ServerConfig::default();
@@ -902,13 +983,57 @@ mod tests {
         assert_eq!(config.max_connections_of(&user(Some(3))), 3);
     }
 
+    #[test]
+    fn users_cycle_the_power_only_if_the_config_allows_it() {
+        let user = |allow_cycle_power| ServerUser {
+            name: "user".to_owned(),
+            token: TOKEN.to_owned(),
+            settings: UserSettings {
+                allow_cycle_power,
+                ..UserSettings::default()
+            },
+        };
+        let mut config = ServerConfig::default();
+        assert!(!config.cycle_power_allowed_for(&user(None)));
+        assert!(config.cycle_power_allowed_for(&user(Some(true))));
+
+        config.user_defaults.allow_cycle_power = Some(true);
+        assert!(config.cycle_power_allowed_for(&user(None)));
+        assert!(!config.cycle_power_allowed_for(&user(Some(false))));
+    }
+
+    #[tokio::test]
+    async fn a_user_cannot_cycle_the_power_by_default() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(serve(listener));
+        let client = probe_rs_rpc_client::connect(&format!("ws://{address}"), Some(TOKEN), "test")
+            .await
+            .unwrap();
+
+        let request = probe_rs_rpc::probe::AttachRequest {
+            cycle_power: true,
+            ..test_request(&busy_lister(0), None)
+        };
+        let error = client
+            .attach_probe(request)
+            .await
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.contains("does not allow you to cycle the power"),
+            "{error}"
+        );
+    }
+
     #[tokio::test]
     async fn requests_over_the_configured_read_size_are_refused() {
         let config = ServerConfig {
             max_read_size: Some(1024),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let context = config.rpc_context(ProbeAccess::All, &no_devices());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
 
@@ -958,7 +1083,7 @@ mod tests {
             max_upload_size: Some(LIMIT as u64),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let context = config.rpc_context(ProbeAccess::All, &no_devices());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_from_wire(tx, rx);
@@ -990,7 +1115,7 @@ mod tests {
             max_uploads: Some(1),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let context = config.rpc_context(ProbeAccess::All, &no_devices());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_from_wire(tx, rx);
@@ -1017,11 +1142,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         // No users, so every login fails.
-        let server = serve_websockets(
-            listener,
-            ServerConfig::default(),
-            Arc::new(ProbeBroker::new()),
-        );
+        let server = serve_websockets(listener, ServerConfig::default(), no_devices());
 
         let client = async {
             let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/worker"))
@@ -1054,11 +1175,7 @@ mod tests {
     async fn a_too_long_login_closes_the_websocket() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = serve_websockets(
-            listener,
-            ServerConfig::default(),
-            Arc::new(ProbeBroker::new()),
-        );
+        let server = serve_websockets(listener, ServerConfig::default(), no_devices());
 
         let client = async {
             let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/worker"))
@@ -1103,6 +1220,7 @@ mod tests {
                 settings: UserSettings {
                     access: Some(ProbeAccess::All),
                     max_connections: Some(1),
+                    ..UserSettings::default()
                 },
             }],
             // Without `X-Forwarded-For`, the test clients count only toward the total.
@@ -1110,7 +1228,7 @@ mod tests {
             max_waiting_logins_per_ip: Some(1),
             ..ServerConfig::default()
         };
-        serve_websockets(listener, config, Arc::new(ProbeBroker::new())).await
+        serve_websockets(listener, config, no_devices()).await
     }
 
     async fn log_in(address: std::net::SocketAddr) -> ClientWebsocket {
