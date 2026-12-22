@@ -3,9 +3,9 @@
 use super::{CortexMState, Dfsr};
 use crate::memory::{Operation, OperationKind};
 use crate::{
-    CoreInterface, Error, MemoryMappedRegister,
+    Error, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface},
-    core::{CommonCoreState, RegisterId, VectorCatchCondition},
+    core::{CommonCoreState, CoreDriver, RegisterId, VectorCatchCondition},
     memory_mapped_bitfield_register,
 };
 use std::time::{Duration, Instant};
@@ -470,7 +470,7 @@ pub(crate) fn is_bkpt_instruction(instruction: u16) -> bool {
 /// Reads the halfword at `address` and checks if it is a `BKPT`.
 ///
 /// If the read fails we treat it as not a `BKPT`, so we never skip an instruction we couldn't read.
-pub(crate) fn is_bkpt_at(core: &mut dyn CoreInterface, address: u64) -> bool {
+pub(crate) fn is_bkpt_at(core: &mut dyn CoreDriver, address: u64) -> bool {
     let mut instruction = [0u8; 2];
     match core.read_8(address, &mut instruction) {
         Ok(()) => is_bkpt_instruction(u16::from_le_bytes(instruction)),

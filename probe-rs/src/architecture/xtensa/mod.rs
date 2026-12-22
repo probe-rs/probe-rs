@@ -6,8 +6,7 @@ use std::{sync::Arc, time::Duration};
 use probe_rs_target::{Architecture, CoreType, InstructionSet};
 
 use crate::{
-    CoreInformation, CoreInterface, CoreRegister, CoreStatus, Error, HaltReason, MemoryInterface,
-    RegisterRole,
+    CoreInformation, CoreRegister, CoreStatus, Error, HaltReason, MemoryInterface, RegisterRole,
     architecture::xtensa::{
         arch::{
             CpuRegister, Register, SpecialRegister,
@@ -95,7 +94,7 @@ impl XtensaCoreState {
 }
 
 /// An interface to operate an Xtensa core.
-pub struct Xtensa<'probe> {
+pub(crate) struct Xtensa<'probe> {
     interface: XtensaCommunicationInterface<'probe>,
     state: &'probe mut XtensaCoreState,
     /// The state of the core that is the same for every architecture.
@@ -369,7 +368,7 @@ impl CoreMemoryInterface for Xtensa<'_> {
     }
 }
 
-impl CoreInterface for Xtensa<'_> {
+impl CoreDriver for Xtensa<'_> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         self.halted_access(|this| {
             let register = Register::try_from(address)?;
@@ -446,9 +445,7 @@ impl CoreInterface for Xtensa<'_> {
     fn spill_registers(&mut self) -> Result<(), Error> {
         self.spill_registers()
     }
-}
 
-impl CoreDriver for Xtensa<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }

@@ -10,8 +10,8 @@ use super::{
     registers::cortex_m::{FP, PC, RA, SP, XPSR},
 };
 use crate::{
-    Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType, HaltReason,
-    InstructionSet, MemoryInterface, MemoryMappedRegister,
+    Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, HaltReason, InstructionSet,
+    MemoryInterface, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface, sequences::ArmDebugSequence},
     core::{
         CommonCoreState, CoreDriver, CoreRegisters, RegisterId, RegisterValue, VectorCatchCondition,
@@ -222,7 +222,7 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
     }
 }
 
-impl<V: CortexMVariant> CoreInterface for CortexM<'_, V> {
+impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         if self.common.status.is_halted() {
             let val = cortex_m::read_core_reg(&mut *self.memory, address)?;
@@ -283,9 +283,7 @@ impl<V: CortexMVariant> CoreInterface for CortexM<'_, V> {
     fn floating_point_register_count(&mut self) -> Result<usize, Error> {
         Ok(V::FLOATING_POINT_REGISTERS)
     }
-}
 
-impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }

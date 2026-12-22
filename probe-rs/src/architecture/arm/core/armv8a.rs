@@ -10,8 +10,8 @@ use super::{
 };
 use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
-    Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType,
-    InstructionSet, MemoryInterface,
+    Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, InstructionSet,
+    MemoryInterface,
     architecture::arm::{
         ArmError, DapAccess, FullyQualifiedApAddress,
         ap::{ApRegister, BD0, BD2, BD3, TAR, TAR2},
@@ -1162,7 +1162,7 @@ impl<'probe> Armv8a<'probe> {
     }
 }
 
-impl CoreInterface for Armv8a<'_> {
+impl CoreDriver for Armv8a<'_> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         let reg_num = address.0;
 
@@ -1280,9 +1280,7 @@ impl CoreInterface for Armv8a<'_> {
     fn is_64_bit(&self) -> bool {
         self.state.is_64_bit
     }
-}
 
-impl CoreDriver for Armv8a<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
