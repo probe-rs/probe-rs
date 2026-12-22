@@ -38,7 +38,7 @@ use crate::rpc::{
         test::{list_tests, run_test, test_kickoff},
     },
 };
-use crate::util::probe_config::{ConfiguredLister, ProbeConfigs};
+use crate::util::devices::{DeviceFinder, Devices, is_device_name};
 use probe_rs_rpc::host_calls::HostReply;
 use probe_rs_rpc::transport::{
     MAX_REQUEST_LEN,
@@ -56,11 +56,8 @@ use postcard_rpc::server::{
 use postcard_schema::Schema;
 use probe_rs::config::Registry;
 use probe_rs::integration::ProbeLister;
-use probe_rs::probe::list::Lister;
-use probe_rs::probe::list::{AllProbesLister, ProbeListItem};
-use probe_rs::probe::{
-    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError,
-};
+use probe_rs::probe::list::AllProbesLister;
+use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{
     Mutex,
@@ -91,9 +88,8 @@ pub mod write_queue;
 pub struct RpcSpawnContext {
     state: ConnectionState,
     sender: PostcardSender<WireTxImpl>,
-    probe_configs: ProbeConfigs,
+    devices: DeviceFinder,
     probe_locks: Option<ProbeLocks>,
-    lister: Arc<dyn ProbeLister + Send + Sync>,
     host_files: HostFiles,
     cycle_power_allowed: bool,
 }
@@ -188,9 +184,9 @@ impl RpcSpawnContext {
         self.state.registry.clone().lock_owned().await
     }
 
-    /// The probe table of the configuration file.
-    pub(crate) fn probe_configs(&self) -> &ProbeConfigs {
-        &self.probe_configs
+    /// The devices that the client may use.
+    pub(crate) fn devices(&self) -> &DeviceFinder {
+        &self.devices
     }
 
     /// Takes the probe. Returns `None` if another client uses it.
@@ -201,10 +197,6 @@ impl RpcSpawnContext {
         locks
             .try_lock(&probe.debug_port(), scope)
             .map_err(|error| format!("Failed to lock {probe}: {error}").into())
-    }
-
-    pub(crate) fn lister(&self) -> Lister {
-        Lister::with_lister(Box::new(ArcLister(self.lister.clone())))
     }
 
     /// Returns the replies to host calls, if the call uses them.
@@ -241,68 +233,45 @@ impl RpcSpawnContext {
     }
 }
 
-/// Struct to list all attached debug probes
-#[derive(Debug)]
-pub struct LimitedLister {
-    all_probes: AllProbesLister,
-    probe_access: ProbeAccess,
-}
-
-impl LimitedLister {
-    pub fn new(probe_access: ProbeAccess) -> Self {
-        Self {
-            all_probes: AllProbesLister::new(),
-            probe_access,
-        }
-    }
-}
-
-impl ProbeLister for LimitedLister {
-    fn open(&self, selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
-        if !self.probe_access.allows(selector) {
-            return Err(DebugProbeError::ProbeCouldNotBeCreated(
-                ProbeCreationError::CouldNotOpen,
-            ));
-        }
-        self.all_probes.open(selector)
-    }
-
-    fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
-        self.all_probes
-            .list_with_access(selector)
-            .into_iter()
-            .filter(|item| {
-                self.probe_access
-                    .allows(&DebugProbeSelector::from(&item.info))
-            })
-            .collect()
-    }
-}
-
-/// The probes that a client may use.
+/// The devices that a client may use.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ProbeAccess {
     /// Every probe, also probes at an address that the client chooses. Only for trusted clients.
     All,
-    /// Only the probes that these entries cover.
+    /// The named devices.
+    Devices,
+    /// Only the devices that these entries cover.
     Allow(Vec<AllowEntry>),
 }
 
 impl ProbeAccess {
-    /// Whether the access list lets clients use the probe that `selector` selects. An entry
-    /// covers a probe as a selector would select it: `VID:PID` every serial number of that
-    /// probe, and each other selector the one probe that it names. `SCHEME://*` covers every
-    /// selector of the scheme.
-    pub(crate) fn allows(&self, selector: &DebugProbeSelector) -> bool {
+    /// Whether clients can use the probe that `probe` selects as the device `name`, or as an
+    /// unknown device. A name covers its device. A selector covers the probe under every name, as
+    /// it would select it: `VID:PID` every serial number of that probe, and each other selector the
+    /// one probe that it names. `SCHEME://*` covers every selector of the scheme.
+    pub(crate) fn allows(&self, name: Option<&str>, probe: &DebugProbeSelector) -> bool {
         match self {
             ProbeAccess::All => true,
-            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.covers(selector)),
+            ProbeAccess::Devices => name.is_some(),
+            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.covers(name, probe)),
         }
+    }
+
+    /// Returns the first name in the list that is not one of `devices`.
+    #[cfg(feature = "remote")]
+    pub(crate) fn unknown_name(&self, devices: &Devices) -> Option<&str> {
+        let ProbeAccess::Allow(allow) = self else {
+            return None;
+        };
+        allow.iter().find_map(|entry| match entry {
+            AllowEntry::Name(name) if !devices.contains(name) => Some(name.as_str()),
+            _ => None,
+        })
     }
 }
 
-/// An entry of an `allow` list: a probe selector, or `SCHEME://*` for every selector of a scheme.
+/// An entry of an `allow` list: the name of a device, a probe selector, or `SCHEME://*` for every selector of a scheme.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub(crate) enum AllowEntry {
@@ -314,17 +283,18 @@ pub(crate) enum AllowEntry {
     AnyUnix,
     /// `dev://*`
     AnyDevice,
+    Name(String),
     Selector(DebugProbeSelector),
 }
 
 impl AllowEntry {
-    /// Whether the entry covers every probe that `selector` selects.
-    fn covers(&self, selector: &DebugProbeSelector) -> bool {
+    fn covers(&self, name: Option<&str>, selector: &DebugProbeSelector) -> bool {
         match self {
             AllowEntry::AnyUsb => matches!(selector, DebugProbeSelector::Usb(_)),
             AllowEntry::AnyTcp => matches!(selector, DebugProbeSelector::Tcp(_)),
             AllowEntry::AnyUnix => matches!(selector, DebugProbeSelector::Unix(_)),
             AllowEntry::AnyDevice => matches!(selector, DebugProbeSelector::Device(_)),
+            AllowEntry::Name(entry) => name == Some(entry),
             AllowEntry::Selector(entry) => entry.matches_selector(selector),
         }
     }
@@ -343,6 +313,7 @@ impl TryFrom<String> for AllowEntry {
             pattern if pattern.contains('*') => Err(format!(
                 "`{pattern}` is not supported: `*` can only stand for a whole scheme, as in `usb://*`"
             )),
+            name if is_device_name(name) => Ok(AllowEntry::Name(entry)),
             selector => match selector.parse() {
                 Ok(selector) => Ok(AllowEntry::Selector(selector)),
                 Err(error) => Err(format!("`{selector}`: {error}")),
@@ -358,6 +329,7 @@ impl From<AllowEntry> for String {
             AllowEntry::AnyTcp => "tcp://*".to_owned(),
             AllowEntry::AnyUnix => "unix://*".to_owned(),
             AllowEntry::AnyDevice => "dev://*".to_owned(),
+            AllowEntry::Name(name) => name,
             AllowEntry::Selector(selector) => selector.to_string(),
         }
     }
@@ -377,12 +349,7 @@ pub struct RpcContext {
     /// State associated with a single connection.
     state: ConnectionState,
     sender: Option<PostcardSender<WireTxImpl>>,
-    /// Probe lister shared with the dispatch handlers. Stored as
-    /// `Arc<dyn ProbeLister + Send + Sync>` so [`RpcContext`] stays
-    /// `Send + Sync` (the server future is driven via `tokio::spawn`).
-    /// [`RpcContext::lister`] repackages it as an owned [`Lister`] per call.
-    lister: Arc<dyn ProbeLister + Send + Sync>,
-    probe_configs: ProbeConfigs,
+    devices: DeviceFinder,
     /// `None` if there are no other clients.
     probe_locks: Option<ProbeLocks>,
     host_files: HostFiles,
@@ -427,20 +394,6 @@ impl FileAccess for RpcSpawnContext {
     }
 }
 
-/// Shim that lets a [`Lister`] own a reference to the shared
-/// `Arc<dyn ProbeLister + Send + Sync>` stored in [`RpcContext`].
-#[derive(Debug)]
-struct ArcLister(Arc<dyn ProbeLister + Send + Sync>);
-
-impl ProbeLister for ArcLister {
-    fn open(&self, selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
-        self.0.open(selector)
-    }
-    fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
-        self.0.list_with_access(selector)
-    }
-}
-
 impl SpawnContext for RpcContext {
     type SpawnCtxt = RpcSpawnContext;
 
@@ -448,9 +401,8 @@ impl SpawnContext for RpcContext {
         RpcSpawnContext {
             state: self.state.clone(),
             sender: self.sender.clone().unwrap(),
-            probe_configs: self.probe_configs.clone(),
             probe_locks: self.probe_locks.clone(),
-            lister: self.lister.clone(),
+            devices: self.devices.clone(),
             host_files: self.host_files,
             cycle_power_allowed: self.cycle_power_allowed,
         }
@@ -466,22 +418,16 @@ impl Drop for RpcContext {
 }
 
 impl RpcContext {
-    /// Build a context with a custom probe lister, bypassing the
-    /// [`ProbeAccess`] filtering applied by [`LimitedLister`]. Used by tests
-    /// that drive the in-process RPC server with a `FakeProbe`.
+    /// Builds a context whose client may use every device with a probe of `lister`.
     pub fn with_lister(
         lister: Arc<dyn ProbeLister + Send + Sync>,
-        probe_configs: ProbeConfigs,
+        devices: Arc<Devices>,
         host_files: HostFiles,
     ) -> Self {
         Self {
             state: ConnectionState::new(),
             sender: None,
-            lister: Arc::new(ConfiguredLister::new(
-                ArcLister(lister),
-                probe_configs.clone(),
-            )),
-            probe_configs,
+            devices: DeviceFinder::new(lister, devices, ProbeAccess::All),
             probe_locks: None,
             host_files,
             max_read_size: u64::MAX,
@@ -489,6 +435,12 @@ impl RpcContext {
             max_uploads: usize::MAX,
             cycle_power_allowed: true,
         }
+    }
+
+    /// Limits the client to the devices that `access` allows.
+    pub(crate) fn with_access(mut self, access: ProbeAccess) -> Self {
+        self.devices = self.devices.clone().with_access(access);
+        self
     }
 
     /// Keeps the client off the probes that another client with the same locks uses.
@@ -598,8 +550,9 @@ impl RpcContext {
         f(guard.entry(sessid).or_default())
     }
 
-    pub fn lister(&self) -> Lister {
-        Lister::with_lister(Box::new(ArcLister(self.lister.clone())))
+    /// The devices that the client may use.
+    pub(crate) fn devices(&self) -> &DeviceFinder {
+        &self.devices
     }
 
     pub async fn registry(&self) -> impl DerefMut<Target = Registry> + Send + use<> {
@@ -813,26 +766,24 @@ impl RpcApp {
     pub fn create_server(
         depth: usize,
         probe_access: ProbeAccess,
-        probe_configs: ProbeConfigs,
+        devices: Devices,
         host_files: HostFiles,
     ) -> (RpcServer, TxChannel, RxChannel) {
-        Self::create_server_with_lister(
-            depth,
-            Arc::new(LimitedLister::new(probe_access)),
-            probe_configs,
-            host_files,
-        )
+        let lister = Arc::new(AllProbesLister::new());
+        let context = RpcContext::with_lister(lister, Arc::new(devices), host_files);
+        Self::create_server_with_context(depth, context.with_access(probe_access))
     }
 
     /// Like [`RpcApp::create_server`] but with a custom probe lister. Used by
     /// tests that drive the in-process RPC server with a `FakeProbe`.
+    #[cfg(test)]
     pub fn create_server_with_lister(
         depth: usize,
         lister: Arc<dyn ProbeLister + Send + Sync>,
-        probe_configs: ProbeConfigs,
+        devices: Arc<Devices>,
         host_files: HostFiles,
     ) -> (RpcServer, TxChannel, RxChannel) {
-        let context = RpcContext::with_lister(lister, probe_configs, host_files);
+        let context = RpcContext::with_lister(lister, devices, host_files);
         Self::create_server_with_context(depth, context)
     }
 
@@ -927,14 +878,14 @@ mod tests {
             AllowEntry::Selector(selector("dev://spidev@/dev/spidev0.0")),
             AllowEntry::Selector(selector("0403:6010-1")),
         ]);
-        assert!(allow.allows(&selector("0483:3748:ABC")));
-        assert!(!allow.allows(&selector("0483:374b:ABC")));
-        assert!(allow.allows(&selector("tcp://cmsis-dap@host:4441")));
-        assert!(!allow.allows(&selector("tcp://xvc@host:4441")));
-        assert!(allow.allows(&selector("dev://spidev@/dev/spidev0.0")));
-        assert!(!allow.allows(&selector("dev://spidev@/dev/spidev0.1")));
-        assert!(allow.allows(&selector("0403:6010-1:A")));
-        assert!(!allow.allows(&selector("0403:6010:A")));
+        assert!(allow.allows(None, &selector("0483:3748:ABC")));
+        assert!(!allow.allows(None, &selector("0483:374b:ABC")));
+        assert!(allow.allows(None, &selector("tcp://cmsis-dap@host:4441")));
+        assert!(!allow.allows(None, &selector("tcp://xvc@host:4441")));
+        assert!(allow.allows(None, &selector("dev://spidev@/dev/spidev0.0")));
+        assert!(!allow.allows(None, &selector("dev://spidev@/dev/spidev0.1")));
+        assert!(allow.allows(None, &selector("0403:6010-1:A")));
+        assert!(!allow.allows(None, &selector("0403:6010:A")));
     }
 
     #[test]
@@ -952,7 +903,7 @@ mod tests {
 
             let access = ProbeAccess::Allow(vec![entry]);
             for (scheme, selector) in schemes {
-                let allowed = access.allows(&selector.parse().unwrap());
+                let allowed = access.allows(None, &selector.parse().unwrap());
                 assert_eq!(allowed, scheme == wildcard, "{wildcard} and {selector}");
             }
         }
@@ -989,9 +940,12 @@ mod tests {
         let mut ctx = RpcSpawnContext {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
-            probe_configs: ProbeConfigs::default(),
             probe_locks: None,
-            lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
+            devices: DeviceFinder::new(
+                Arc::new(AllProbesLister::new()),
+                Arc::default(),
+                ProbeAccess::All,
+            ),
             host_files: HostFiles::Allow,
             cycle_power_allowed: true,
         };
@@ -1058,8 +1012,8 @@ mod tests {
 
         fn remote_context() -> RpcContext {
             RpcContext::with_lister(
-                Arc::new(LimitedLister::new(ProbeAccess::All)),
-                ProbeConfigs::default(),
+                Arc::new(AllProbesLister::new()),
+                Arc::default(),
                 HostFiles::Deny,
             )
         }
@@ -1247,9 +1201,12 @@ mod tests {
         let mut ctx = RpcSpawnContext {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
-            probe_configs: ProbeConfigs::default(),
             probe_locks: None,
-            lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
+            devices: DeviceFinder::new(
+                Arc::new(AllProbesLister::new()),
+                Arc::default(),
+                ProbeAccess::All,
+            ),
             host_files: HostFiles::Allow,
             cycle_power_allowed: true,
         };
@@ -1284,9 +1241,12 @@ mod tests {
         let mut ctx = RpcSpawnContext {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
-            probe_configs: ProbeConfigs::default(),
             probe_locks: None,
-            lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
+            devices: DeviceFinder::new(
+                Arc::new(AllProbesLister::new()),
+                Arc::default(),
+                ProbeAccess::All,
+            ),
             host_files: HostFiles::Allow,
             cycle_power_allowed: true,
         };

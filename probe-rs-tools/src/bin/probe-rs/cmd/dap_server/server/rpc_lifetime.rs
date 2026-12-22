@@ -11,7 +11,7 @@ use anyhow::Result;
 use tokio::task::JoinHandle;
 
 use crate::rpc::functions::{HostFiles, ProbeAccess, RpcApp};
-use crate::util::probe_config::ProbeConfigs;
+use crate::util::devices::Devices;
 #[cfg(feature = "remote")]
 use probe_rs_rpc_client::connect;
 use probe_rs_rpc_client::{RemoteParams, RpcClient};
@@ -27,7 +27,7 @@ impl DapRpcConnection {
     /// Open a fresh RPC connection for one DAP client session.
     pub(crate) async fn open(
         #[cfg_attr(not(feature = "remote"), expect(unused))] remote: &RemoteParams,
-        probe_configs: &ProbeConfigs,
+        devices: &Devices,
     ) -> Result<Self> {
         #[cfg(feature = "remote")]
         if let Some((host, token)) = remote {
@@ -40,12 +40,8 @@ impl DapRpcConnection {
             });
         }
 
-        let (local_server, tx, rx) = RpcApp::create_server(
-            16,
-            ProbeAccess::All,
-            probe_configs.clone(),
-            HostFiles::Allow,
-        );
+        let (local_server, tx, rx) =
+            RpcApp::create_server(16, ProbeAccess::All, devices.clone(), HostFiles::Allow);
         let handle = tokio::spawn(local_server.run());
         let client = RpcClient::new_local_from_wire(tx, rx);
         Ok(Self {
@@ -81,10 +77,10 @@ impl DapRpcConnection {
 /// normal and error exits from `f`.
 pub(crate) async fn with_dap_rpc_connection<R>(
     remote: &RemoteParams,
-    probe_configs: &ProbeConfigs,
+    devices: &Devices,
     f: impl AsyncFnOnce(&RpcClient) -> Result<R>,
 ) -> Result<R> {
-    let conn = DapRpcConnection::open(remote, probe_configs).await?;
+    let conn = DapRpcConnection::open(remote, devices).await?;
     let result = f(conn.client()).await;
     conn.close().await;
     result
@@ -131,8 +127,9 @@ mod tests {
     async fn attach_once(client: &RpcClient, serial: &str) -> Result<()> {
         use crate::rpc::functions::probe::convert::from_wire_debug_probe_selector;
         use crate::util::cli::attach_probe;
+        use crate::util::devices::ProbeQuery;
 
-        let probes = client.list_probes().await?;
+        let probes = client.list_probes().await?.probes;
         let is_probe = |p: &probe_rs_rpc::probe::DebugProbeEntry| {
             let probe_rs_rpc::probe::ProbeTransport::Usb(usb) = &p.transport else {
                 return false;
@@ -150,7 +147,7 @@ mod tests {
             probe: probes
                 .into_iter()
                 .find(|p| is_probe(p))
-                .map(|p| from_wire_debug_probe_selector(p.selector())),
+                .map(|p| ProbeQuery::Selector(from_wire_debug_probe_selector(p.selector()))),
             speed: None,
             connect_under_reset: false,
             allow_erase_all: false,
@@ -231,7 +228,7 @@ mod tests {
         let local_remote: RemoteParams = None;
 
         let first_hash =
-            with_dap_rpc_connection(&local_remote, &ProbeConfigs::default(), async |client| {
+            with_dap_rpc_connection(&local_remote, &Devices::default(), async |client| {
                 let resolved = client.resolve_upload(&path).await?;
                 Ok(resolved.content_hash)
             })
@@ -239,7 +236,7 @@ mod tests {
             .unwrap();
 
         let second_hash =
-            with_dap_rpc_connection(&local_remote, &ProbeConfigs::default(), async |client| {
+            with_dap_rpc_connection(&local_remote, &Devices::default(), async |client| {
                 let resolved = client.resolve_upload(&path).await?;
                 Ok(resolved.content_hash)
             })

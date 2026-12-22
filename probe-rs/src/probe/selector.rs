@@ -315,6 +315,18 @@ impl UsbLocation {
     }
 }
 
+/// As Linux names the port: `1-1.4.2` is port 2 of the hub on port 4 of the hub on port 1 of bus 1.
+impl fmt::Display for UsbLocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}-", self.bus.trim_start_matches('0'))?;
+        for (i, port) in self.ports.iter().enumerate() {
+            let separator = if i == 0 { "" } else { "." };
+            write!(f, "{separator}{port}")?;
+        }
+        Ok(())
+    }
+}
+
 impl UsbSelector {
     /// Returns whether the given USB device info matches this selector.
     pub fn matches(&self, info: &DeviceInfo) -> bool {
