@@ -925,6 +925,9 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
         if was_running {
             self.resume_core()?;
+        } else {
+            // The caller can turn the debug module off next.
+            self.write_back_gprs()?;
         }
 
         Ok(HartIsa::from_misa(misa?))
@@ -1329,8 +1332,6 @@ impl<'state> RiscvCommunicationInterface<'state> {
         // The hart can run once the debug module is off.
         if let Err(e) = self.write_back_gprs() {
             tracing::warn!("disable_debug_module: could not restore registers: {e:?}");
-            // A later attempt would turn the debug module on again.
-            self.state.saved_gprs.clear();
         }
 
         // Clear any sticky DMI errors (dmistat=3) that may have accumulated
@@ -2097,6 +2098,10 @@ impl<'state> RiscvCommunicationInterface<'state> {
     fn cache_write(&mut self, address: u64, value: u32) {
         if address == Dmcontrol::ADDRESS_OFFSET {
             self.state.current_dmcontrol = Dmcontrol(value);
+            if !self.state.current_dmcontrol.dmactive() {
+                // A later write-back would turn the debug module on again.
+                self.state.saved_gprs.clear();
+            }
         }
     }
 
