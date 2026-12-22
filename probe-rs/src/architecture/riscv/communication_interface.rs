@@ -791,6 +791,16 @@ pub struct RiscvCommunicationInterface<'state> {
     state: &'state mut RiscvCommunicationInterfaceState,
 }
 
+impl Drop for RiscvCommunicationInterface<'_> {
+    fn drop(&mut self) {
+        // The debugger can go away before it uses this hart again. After a failure, the values stay
+        // in the state for the next interface.
+        if let Err(error) = self.write_back_gprs() {
+            tracing::warn!("Failed to restore the registers of the hart: {error}");
+        }
+    }
+}
+
 impl<'state> RiscvCommunicationInterface<'state> {
     /// Creates a new RISC-V communication interface with a given probe driver.
     pub fn new(
@@ -915,9 +925,6 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
         if was_running {
             self.resume_core()?;
-        } else {
-            // The caller can turn the debug module off next.
-            self.write_back_gprs()?;
         }
 
         Ok(HartIsa::from_misa(misa?))
@@ -1029,8 +1036,8 @@ impl<'state> RiscvCommunicationInterface<'state> {
     }
 
     /// Give the GPRs that debug access overwrote their old values back. Call it before the hart
-    /// runs, and before the interface state is dropped.
-    pub(crate) fn write_back_gprs(&mut self) -> Result<(), RiscvError> {
+    /// runs.
+    fn write_back_gprs(&mut self) -> Result<(), RiscvError> {
         self.forget_gprs_if_running()?;
 
         for regno in self.state.saved_gprs.dirty_registers() {
@@ -1322,6 +1329,8 @@ impl<'state> RiscvCommunicationInterface<'state> {
         // The hart can run once the debug module is off.
         if let Err(e) = self.write_back_gprs() {
             tracing::warn!("disable_debug_module: could not restore registers: {e:?}");
+            // A later attempt would turn the debug module on again.
+            self.state.saved_gprs.clear();
         }
 
         // Clear any sticky DMI errors (dmistat=3) that may have accumulated
