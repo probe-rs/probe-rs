@@ -9,6 +9,8 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::{io, time::Duration};
 
+use crate::probe::UsbLocation;
+
 thread_local! {
     /// The USB devices that the [`DeviceSnapshot`] of this thread holds.
     static USB_DEVICES: RefCell<Option<Vec<nusb::DeviceInfo>>> = const { RefCell::new(None) };
@@ -229,6 +231,23 @@ impl UsbSerialPort {
             })
             .filter_map(|device| device.serial_number());
         self.find_serial_number(serial_numbers).map(str::to_string)
+    }
+
+    /// Returns the USB port that the device of this serial port is plugged into. Returns `None` if
+    /// several devices look the same.
+    pub(crate) fn usb_location(&self) -> Option<UsbLocation> {
+        let mut devices = list_usb_devices().ok()?.collect::<Vec<_>>();
+        devices.retain(|device| {
+            (device.vendor_id(), device.product_id()) == (self.info.vid, self.info.pid)
+        });
+        if devices.len() > 1 {
+            let serial_number = self.device_serial_number(&devices)?;
+            devices.retain(|device| device.serial_number() == Some(&serial_number));
+        }
+        let [device] = devices.as_slice() else {
+            return None;
+        };
+        UsbLocation::of(device)
     }
 
     /// Returns the one of `serial_numbers`, read from USB devices, that this port reports.
