@@ -43,6 +43,10 @@ pub enum CmsisDapError {
         source: SendError,
     },
 
+    /// Several CMSIS-DAP v1 probes with the same serial number are connected, and probe-rs cannot tell them apart. Disconnect the other probes.
+    #[cfg(feature = "cmsisdap_v1")]
+    IdenticalV1Probes,
+
     /// CMSIS-DAP responded with an error.
     ErrorResponse(#[source] RequestError),
 

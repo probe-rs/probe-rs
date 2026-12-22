@@ -631,7 +631,7 @@ pub(crate) mod convert {
                     product_id: usb.product_id,
                     serial_number: usb.serial_number.unwrap_or_default(),
                     interface: usb.interface,
-                    usb_location: usb.usb_location,
+                    usb_location: usb.usb_location.map(to_wire_usb_location),
                 })
             }
             probe_rs::probe::ProbeTransport::Tcp(address) => {
@@ -724,6 +724,24 @@ pub(crate) mod convert {
         }
     }
 
+    fn to_wire_usb_location(
+        location: probe_rs::probe::UsbLocation,
+    ) -> probe_rs_rpc::probe::UsbLocation {
+        probe_rs_rpc::probe::UsbLocation {
+            bus: location.bus,
+            ports: location.ports,
+        }
+    }
+
+    fn from_wire_usb_location(
+        location: probe_rs_rpc::probe::UsbLocation,
+    ) -> probe_rs::probe::UsbLocation {
+        probe_rs::probe::UsbLocation {
+            bus: location.bus,
+            ports: location.ports,
+        }
+    }
+
     fn to_wire_usb_selector(
         selector: probe_rs::probe::UsbSelector,
     ) -> probe_rs_rpc::probe::UsbSelector {
@@ -732,7 +750,7 @@ pub(crate) mod convert {
             product_id: selector.product_id,
             serial_number: selector.serial_number,
             interface: selector.interface,
-            usb_location: selector.usb_location,
+            usb_location: selector.usb_location.map(to_wire_usb_location),
         }
     }
 
@@ -744,7 +762,7 @@ pub(crate) mod convert {
             product_id: selector.product_id,
             serial_number: selector.serial_number,
             interface: selector.interface,
-            usb_location: selector.usb_location,
+            usb_location: selector.usb_location.map(from_wire_usb_location),
         }
     }
 

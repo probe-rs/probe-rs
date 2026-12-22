@@ -12,6 +12,7 @@ use std::{
 
 use probe_rs::probe::{
     DebugProbeError, DebugProbeInfo, DebugProbeSelector, ProbeCreationError, ProbeError,
+    UsbLocation,
     list::{ProbeListItem, usb_probe_accessibility},
     usb_util::{BulkReadExt, UsbSerialFilter, list_usb_devices},
 };
@@ -800,7 +801,8 @@ pub(super) fn list_espjtag_devices() -> Vec<ProbeListItem> {
                     &EspUsbJtagFactory,
                     None,
                     false,
-                ),
+                )
+                .with_usb_location(UsbLocation::of(&device)),
             })
             .collect(),
         Err(e) => {

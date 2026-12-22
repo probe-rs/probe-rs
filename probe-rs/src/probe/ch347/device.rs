@@ -10,7 +10,7 @@ use nusb::{
 
 use crate::probe::{
     DebugProbeError, DebugProbeInfo, DebugProbeSelector, ProbeCreationError, ResetLine,
-    WireProtocol,
+    UsbLocation, WireProtocol,
     list::{ProbeListItem, usb_probe_accessibility},
 };
 
@@ -309,7 +309,8 @@ pub(super) fn list_ch347_devices() -> Vec<ProbeListItem> {
                     &Ch347Factory,
                     None,
                     false,
-                );
+                )
+                .with_usb_location(UsbLocation::of(&device));
                 ProbeListItem {
                     info,
                     accessibility: usb_probe_accessibility(&device),
