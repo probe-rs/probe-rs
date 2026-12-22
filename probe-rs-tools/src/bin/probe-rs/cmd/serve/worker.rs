@@ -25,17 +25,25 @@ use tokio::{
         oneshot,
     },
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     rpc::{
         functions::{HostFiles, ProbeAccess, RpcApp, RpcContext},
-        probe_lock::ProbeLocks,
+        probe_lock::{ProbeLocks, TimeLimit},
     },
     util::{devices::Devices, logging::setup_logging},
 };
 
 /// The name of a worker process.
 pub const WORKER_PROCESS: &str = "serve-worker";
+
+/// The exit code of a worker whose client kept a probe for too long.
+pub const TIME_LIMIT_EXIT_CODE: u8 = 3;
+
+#[derive(Debug, thiserror::Error)]
+#[error("The client reached the probe time limit")]
+pub struct TimeLimitReached;
 
 const REQUEST_DEPTH: usize = 16;
 
@@ -62,18 +70,29 @@ pub struct WorkerConfig {
     pub max_upload_size: u64,
     pub max_uploads: usize,
     pub allow_cycle_power: bool,
+    pub time_limit: Option<TimeLimit>,
 }
 
 impl WorkerConfig {
-    pub fn rpc_context(self) -> RpcContext {
+    /// The locks cancel `expired` at the time limit.
+    pub fn rpc_context(self, expired: CancellationToken) -> RpcContext {
         let lister = Arc::new(AllProbesLister::new());
+        let locks = self.probe_locks(expired);
         RpcContext::with_lister(lister, Arc::new(self.devices), HostFiles::Deny)
-            .with_probe_locks(ProbeLocks::new(self.lock_dir))
+            .with_probe_locks(locks)
             .with_access(self.access)
             .with_max_read_size(self.max_read_size)
             .with_max_upload_size(self.max_upload_size)
             .with_max_uploads(self.max_uploads)
             .with_cycle_power_allowed(self.allow_cycle_power)
+    }
+
+    fn probe_locks(&self, expired: CancellationToken) -> ProbeLocks {
+        let locks = ProbeLocks::new(&self.lock_dir);
+        match &self.time_limit {
+            Some(limit) => locks.with_time_limit(limit.clone(), expired),
+            None => locks,
+        }
     }
 }
 
@@ -113,13 +132,17 @@ impl Worker {
         })
     }
 
-    /// Tells the process that its client is gone, and waits until it ends.
-    pub async fn stop(mut self) {
+    /// Tells the process that its client is gone, and waits until it ends. Returns the reason if
+    /// the client reached a limit.
+    pub async fn stop(mut self) -> Option<&'static str> {
         drop((self.stdin, self.stdout));
 
         // The process ends itself after `STOP_TIMEOUT`, unless even that fails.
         match tokio::time::timeout(STOP_TIMEOUT * 2, self.process.wait()).await {
             Ok(Ok(status)) if status.success() => {}
+            Ok(Ok(status)) if status.code() == Some(TIME_LIMIT_EXIT_CODE.into()) => {
+                return Some("the probe time limit was reached");
+            }
             Ok(Ok(status)) => tracing::warn!("A worker process ended with {status}"),
             Ok(Err(error)) => tracing::error!("Failed to wait for a worker process: {error}"),
             Err(_) => {
@@ -129,6 +152,7 @@ impl Worker {
                 }
             }
         }
+        None
     }
 }
 
@@ -149,7 +173,9 @@ pub async fn run_worker(log_file: Option<&Path>) -> anyhow::Result<()> {
     run(WorkerConfig::rpc_context).await
 }
 
-async fn run(context: impl FnOnce(WorkerConfig) -> RpcContext) -> anyhow::Result<()> {
+async fn run(
+    context: impl FnOnce(WorkerConfig, CancellationToken) -> RpcContext,
+) -> anyhow::Result<()> {
     let print_panic = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         print_panic(info);
@@ -161,8 +187,10 @@ async fn run(context: impl FnOnce(WorkerConfig) -> RpcContext) -> anyhow::Result
     let config =
         serde_json::from_str(&config).context("Only `probe-rs serve` can start a worker")?;
 
+    let expired = CancellationToken::new();
+    let context = context(config, expired.clone());
     let (server, requests, mut replies) =
-        RpcApp::create_server_with_context(REQUEST_DEPTH, context(config));
+        RpcApp::create_server_with_context(REQUEST_DEPTH, context);
     // A request can block the thread of the server, so the other futures need another task.
     let mut server = tokio::spawn(server.run());
 
@@ -192,14 +220,16 @@ async fn run(context: impl FnOnce(WorkerConfig) -> RpcContext) -> anyhow::Result
         _ = &mut server => Ok(()),
         _ = send_replies => Ok(()),
         _ = forward_requests => Ok(()),
+        _ = expired.cancelled() => Err(TimeLimitReached.into()),
         Ok(result) = input_ended => result.context("Failed to receive a request"),
     };
 
     // This drops the context, which cancels the requests. The process ends when they stop.
     server.abort();
-    std::thread::spawn(|| {
+    let code = exit_code(&result);
+    std::thread::spawn(move || {
         std::thread::sleep(STOP_TIMEOUT);
-        std::process::exit(1);
+        std::process::exit(code.max(1).into());
     });
     result
 }
@@ -219,6 +249,15 @@ fn receive_requests(queue: UnboundedSender<Vec<u8>>) -> anyhow::Result<()> {
             queue.send(request)?;
         }
         anyhow::ensure!(!deframer.next_is_too_long(), "a request is too long");
+    }
+}
+
+/// The exit code of a worker with this result.
+pub fn exit_code(result: &anyhow::Result<()>) -> u8 {
+    match result {
+        Ok(()) => 0,
+        Err(error) if error.is::<TimeLimitReached>() => TIME_LIMIT_EXIT_CODE,
+        Err(_) => 1,
     }
 }
 
@@ -273,22 +312,23 @@ pub(super) mod tests {
 
         io::stdout().write_all(&[START]).unwrap();
         io::stdout().flush().unwrap();
-        let worker = run(|config| {
+        let worker = run(|config, expired| {
             let lister = if config.devices.contains(FREE_PROBE) {
                 busy_lister(0)
             } else if config.devices.contains(STUCK_PROBE) {
                 busy_lister(0).stuck()
             } else {
-                return config.rpc_context();
+                return config.rpc_context(expired);
             };
+            let locks = config.probe_locks(expired);
             RpcContext::with_lister(Arc::new(lister), Arc::new(config.devices), HostFiles::Deny)
-                .with_probe_locks(ProbeLocks::new(config.lock_dir))
+                .with_probe_locks(locks)
         });
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let result = runtime.block_on(worker);
         // Like in a real worker, this waits for the requests to stop.
         drop(runtime);
         // The test runner must not print its summary to the closed output.
-        std::process::exit(result.is_err().into());
+        std::process::exit(exit_code(&result).into());
     }
 }

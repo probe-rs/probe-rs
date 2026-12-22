@@ -8,7 +8,7 @@ use axum::{
     Router,
     extract::{
         ConnectInfo, State, WebSocketUpgrade,
-        ws::{self, WebSocket},
+        ws::{self, CloseFrame, WebSocket, close_code},
     },
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
@@ -38,7 +38,7 @@ use std::{
 use self::login::{LoginListener, PendingLogin};
 use self::worker::{Worker, WorkerConfig};
 use crate::{
-    rpc::functions::ProbeAccess,
+    rpc::{functions::ProbeAccess, probe_lock::TimeLimit},
     util::{
         devices::{Device, DeviceFinder, DeviceQuery, Devices},
         pwr,
@@ -100,6 +100,7 @@ impl ServerConfig {
         &self,
         access: ProbeAccess,
         allow_cycle_power: bool,
+        time_limit: Option<TimeLimit>,
         probes: &SharedProbes,
     ) -> WorkerConfig {
         WorkerConfig {
@@ -111,6 +112,7 @@ impl ServerConfig {
             max_upload_size: self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE),
             max_uploads: self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS),
             allow_cycle_power,
+            time_limit,
         }
     }
 
@@ -133,6 +135,18 @@ impl ServerConfig {
             .max_connections
             .or(self.user_defaults.max_connections)
             .unwrap_or(DEFAULT_MAX_CONNECTIONS)
+    }
+
+    /// How long `user` may keep a probe.
+    fn time_limit_of(&self, user: &ServerUser) -> Option<TimeLimit> {
+        let max = user
+            .settings
+            .max_probe_time
+            .or(self.user_defaults.max_probe_time)?;
+        Some(TimeLimit {
+            user: user.name.clone(),
+            max: Duration::from_secs(max),
+        })
     }
 
     fn cycle_power_allowed_for(&self, user: &ServerUser) -> bool {
@@ -196,6 +210,10 @@ pub(crate) struct UserSettings {
     /// The most connections that the user has open at a time: 8, unless set. A connection that the
     /// client lost counts until the server stops getting answers to its pings.
     pub max_connections: Option<usize>,
+    /// The time in seconds after which the user loses a probe: no limit, unless set. The server
+    /// then closes the connection, and the user can get the probe again after some seconds. A Unix
+    /// socket client has no limit.
+    pub max_probe_time: Option<u64>,
     /// Whether the user may cycle the USB power of a probe with `--cycle-power`: no, unless set.
     /// This also cuts the power of the other targets of the probe, and with some USB hubs, of
     /// other devices. A Unix socket client can always do it.
@@ -497,7 +515,7 @@ impl Cmd {
         loop {
             let (stream, _) = listener.accept().await?;
 
-            let config = config.worker_config(ProbeAccess::All, true, &probes);
+            let config = config.worker_config(ProbeAccess::All, true, None, &probes);
             tokio::spawn(async move {
                 if let Err(error) = handle_unix_rpc(stream, &config).await {
                     tracing::error!("Failed to serve a client: {error:#}");
@@ -642,9 +660,10 @@ async fn handle_socket(
 
     let access = state.config.access_of(user).clone();
     let allow_cycle_power = state.config.cycle_power_allowed_for(user);
+    let time_limit = state.config.time_limit_of(user);
     let config = state
         .config
-        .worker_config(access, allow_cycle_power, &state.probes);
+        .worker_config(access, allow_cycle_power, time_limit, &state.probes);
     let mut worker = match Worker::start(&config).await {
         Ok(worker) => worker,
         Err(error) => {
@@ -653,16 +672,39 @@ async fn handle_socket(
             return;
         }
     };
-    if serve_client(&mut writer, reader, unanswered_ping, &mut worker).await {
+    let client_reads = serve_client(&mut writer, &mut reader, unanswered_ping, &mut worker).await;
+    let limit = worker.stop().await;
+    if let Some(reason) = limit {
+        tracing::info!("User {} lost the connection: {reason}", user.name);
+        close_with_reason(writer, reader, reason).await;
+    } else if client_reads {
         close(writer, Instant::now() + CLIENT_TIMEOUT).await;
     }
-    worker.stop().await;
     drop(connection);
 }
 
 /// Sends a close frame, so that the client can tell a clean exit from a lost connection.
 async fn close(mut writer: SplitSink<WebSocket, ws::Message>, deadline: Instant) {
     _ = tokio::time::timeout_at(deadline, writer.close()).await;
+}
+
+/// Closes the websocket and tells the client why.
+async fn close_with_reason(
+    mut writer: SplitSink<WebSocket, ws::Message>,
+    mut reader: impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin,
+    reason: &'static str,
+) {
+    let message = ws::Message::Close(Some(CloseFrame {
+        code: close_code::POLICY,
+        reason: reason.into(),
+    }));
+    let handshake = async {
+        if writer.send(message).await.is_ok() {
+            // Unread data resets the TCP connection, and the client can lose the close frame.
+            while reader.next().await.is_some() {}
+        }
+    };
+    _ = tokio::time::timeout(CLIENT_TIMEOUT, handshake).await;
 }
 
 /// Waits for the reply to `challenge`. Returns `None` if it matches no user.
@@ -1004,19 +1046,21 @@ mod tests {
 
     fn local_context(config: &ServerConfig) -> RpcContext {
         config
-            .worker_config(ProbeAccess::All, true, &no_devices())
-            .rpc_context()
+            .worker_config(ProbeAccess::All, true, None, &no_devices())
+            .rpc_context(Default::default())
     }
 
     /// Starts a server for one connection, whose workers have `probe`, one of the probes in
     /// [`worker::tests`]. Returns its URL.
-    async fn start_server_with(probe: &str) -> String {
+    async fn start_server_with(probe: &str, max_probe_time: Option<u64>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let devices = format!("{probe}.probe = \"0012:0023\"");
         let devices = Figment::from(Toml::string(&devices)).extract().unwrap();
         let probes = SharedProbes::new(devices, None).unwrap();
-        tokio::spawn(serve_websockets(listener, one_connection(), probes));
+        let mut config = one_connection();
+        config.user_defaults.max_probe_time = max_probe_time;
+        tokio::spawn(serve_websockets(listener, config, probes));
         format!("ws://{address}")
     }
 
@@ -1038,7 +1082,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_client_can_attach_after_the_last_client() {
-        let url = start_server_with(FREE_PROBE).await;
+        let url = start_server_with(FREE_PROBE, None).await;
         for _ in 0..2 {
             let client = connect_after_the_last_client(&url).await;
             let request = test_request(&busy_lister(0), None);
@@ -1050,7 +1094,7 @@ mod tests {
     /// A request that never returns must not run on without its client.
     #[tokio::test]
     async fn a_stuck_request_ends_with_its_client() {
-        let url = start_server_with(STUCK_PROBE).await;
+        let url = start_server_with(STUCK_PROBE, None).await;
         let client = connect_after_the_last_client(&url).await;
         let request = test_request(&busy_lister(0), None);
         let attach = client.attach_probe(request);
@@ -1059,6 +1103,31 @@ mod tests {
         drop(client);
 
         connect_after_the_last_client(&url).await;
+    }
+
+    #[tokio::test]
+    async fn a_client_over_the_time_limit_is_told_why_it_is_disconnected() {
+        for probe in [FREE_PROBE, STUCK_PROBE] {
+            let url = start_server_with(probe, Some(1)).await;
+            let client = connect_after_the_last_client(&url).await;
+            let request = test_request(&busy_lister(0), None);
+            let attached = client.attach_probe(request).await;
+            assert_eq!(attached.is_ok(), probe == FREE_PROBE);
+
+            let error = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let Err(error) = client.list_probes().await {
+                        return error.to_string();
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            });
+            let error = error.await.expect("the client kept the probe");
+            assert!(
+                error.contains("the probe time limit was reached"),
+                "{error}"
+            );
+        }
     }
 
     #[tokio::test]

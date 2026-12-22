@@ -344,6 +344,10 @@ fn multicall_check(args: &[OsString], want: &str) -> Option<Vec<OsString>> {
 async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
+        #[cfg(feature = "remote")]
+        Err(error) if error.is::<cmd::serve::worker::TimeLimitReached>() => {
+            ExitCode::from(cmd::serve::worker::TIME_LIMIT_EXIT_CODE)
+        }
         Err(error) => {
             if let Some(error) = error.downcast_ref::<FirmwareExited>() {
                 // not a probe-rs error, don't print "Error:"
