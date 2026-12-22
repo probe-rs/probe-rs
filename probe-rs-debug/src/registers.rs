@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use probe_rs::{
-    CoreDump, CoreInterface, CoreRegister, CoreRegisters, Error, RegisterDataType, RegisterId,
-    RegisterRole, RegisterValue,
+    CoreInterface, CoreRegister, CoreRegisters, Error, RegisterDataType, RegisterId, RegisterRole,
+    RegisterValue,
 };
 use serde::Serialize;
 
@@ -114,17 +114,6 @@ impl DebugRegisters {
                     tracing::warn!("Failed to read value for register {register}: {error}")
                 })
                 .ok()
-        })
-    }
-
-    /// Read all registers captured in the given [`CoreDump`].
-    pub fn from_coredump(core: &CoreDump) -> Self {
-        Self::from_core_registers(core.registers(), |register_id| {
-            let value = core.registers.get(register_id).cloned();
-            if value.is_none() {
-                tracing::warn!("Failed to read value for register {:?}", register_id);
-            }
-            value
         })
     }
 

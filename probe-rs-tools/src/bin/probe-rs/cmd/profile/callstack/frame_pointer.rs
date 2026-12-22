@@ -320,7 +320,7 @@ mod test {
             _ => RegisterRole::FramePointer,
         };
 
-        let initial_registers = DebugRegisters::from_coredump(core_dump);
+        let initial_registers = DebugRegisters::from_core(core_dump);
         let frame_pointer = initial_registers
             .get_register_value_by_role(&fp_role)
             .unwrap();

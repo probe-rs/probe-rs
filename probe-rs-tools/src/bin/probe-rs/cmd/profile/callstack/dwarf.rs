@@ -96,7 +96,7 @@ mod test {
         core_dump: &mut CoreDump,
         debug_info: &probe_rs_debug::DebugInfo,
     ) -> Vec<FunctionAddress> {
-        let initial_registers = DebugRegisters::from_coredump(core_dump);
+        let initial_registers = DebugRegisters::from_core(core_dump);
         let core_type = core_dump.core_type();
         let instruction_set = core_dump.instruction_set();
 
