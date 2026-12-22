@@ -88,7 +88,7 @@ fn stack_frame_display_cache_is_invalidated_before_replacement() {
         target_name: String::new(),
         stack_frames: vec![frame(1)],
         breakpoints: vec![],
-        rtt_scan_ranges: WireScanRegion::Ranges(probe_rs_rpc::memory::ReadRanges::new(vec![])),
+        rtt_scan_ranges: WireScanRegion::Ranges(vec![]),
         rtt_connection: None,
         defmt_state: None,
         rtt_remote_handle: None,

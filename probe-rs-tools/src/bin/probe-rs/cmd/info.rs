@@ -16,7 +16,7 @@ use termtree::Tree;
 
 use crate::cmd::chip::print_chip_info;
 use crate::rpc::functions::chip::convert::from_wire_jep106_code;
-use crate::rpc::functions::probe::convert::{to_wire_debug_probe_selector, to_wire_protocol};
+use crate::rpc::functions::probe::convert::{to_wire_device_query, to_wire_protocol};
 use crate::util::{cli::select_probe, common_options::ProbeOptions};
 use probe_rs_rpc::info::{
     ApInfo, ComponentTreeNode, DebugPortInfo, DebugPortInfoNode, DebugPortVersion, InfoEvent,
@@ -80,7 +80,7 @@ impl Cmd {
 
             let probe = select_probe(
                 &client,
-                self.common.probe.map(to_wire_debug_probe_selector),
+                to_wire_device_query(self.common.probe.into()),
                 self.common.non_interactive,
             )
             .await?;

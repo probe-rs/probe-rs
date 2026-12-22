@@ -29,7 +29,6 @@ use probe_rs::{BreakpointCause, CoreStatus, HaltReason, rtt::find_rtt_control_bl
 use probe_rs_debug::SourceLocation;
 use probe_rs_rpc::breakpoints::SourceBreakpointLocation;
 use probe_rs_rpc::format::FormatKind;
-use probe_rs_rpc::memory::ReadRanges;
 use probe_rs_rpc::rtt_client::ScanRegion as WireScanRegion;
 use probe_rs_rpc_client::{ResolvedUpload, RpcClient, SessionInterface};
 use std::{any::Any, env::set_current_dir, path::Path};
@@ -248,10 +247,10 @@ impl SessionData {
                         WireScanRegion::Exact(addr)
                     } else {
                         // Do not scan the memory for the control block.
-                        WireScanRegion::Ranges(ReadRanges::new(vec![]))
+                        WireScanRegion::Ranges(vec![])
                     }
                 }
-                _ => WireScanRegion::Ranges(ReadRanges::new(vec![])),
+                _ => WireScanRegion::Ranges(vec![]),
             };
         }
 
@@ -991,7 +990,7 @@ fn build_core_data(
         target_name: format!("{}-{}", core_configuration.core_index, target_name),
         stack_frames: vec![],
         breakpoints: vec![],
-        rtt_scan_ranges: WireScanRegion::Ranges(ReadRanges::new(vec![])),
+        rtt_scan_ranges: WireScanRegion::Ranges(vec![]),
         rtt_connection: None,
         defmt_state: None,
         rtt_remote_handle: None,

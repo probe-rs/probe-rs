@@ -24,7 +24,7 @@ use std::{
 use time::UtcOffset;
 
 use crate::util::common_options::OperationError;
-use crate::util::probe_config::ProbeConfigs;
+use crate::util::devices::Devices;
 use probe_rs_rpc_client::RpcClient;
 
 #[derive(Debug, thiserror::Error)]
@@ -110,7 +110,7 @@ pub async fn run(
     cmd: Cmd,
     stdio_client: Option<RpcClient>,
     remote: probe_rs_rpc_client::RemoteParams,
-    probe_configs: ProbeConfigs,
+    devices: Devices,
     time_offset: UtcOffset,
     log_file: Option<&Path>,
 ) -> Result<()> {
@@ -120,7 +120,7 @@ pub async fn run(
             let addr = SocketAddr::new(ip, port);
             debug_tcp(
                 remote,
-                probe_configs,
+                devices,
                 addr,
                 cmd.single_session,
                 log_file,

@@ -20,6 +20,7 @@ use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::rpc::functions::{rtt_client::RttDownStream, write_queue::Streams};
+use crate::rpc::probe_lock::ProbeLock;
 
 pub use probe_rs_rpc::{FlashLoader, Key, RttClient, Session, TempFileHandle};
 
@@ -29,10 +30,10 @@ pub trait ObjectMarker: 'static {
 
 pub struct SessionEntry {
     pub session: probe_rs::Session,
-    // Fields drop in order. The serial port must close before the lease hands the probe to
-    // the next client, which opens the port again.
+    // Fields drop in order. The serial port must close before the lock is released, because
+    // the next client opens the port again.
     pub _target_serial: Option<SharedTargetSerial>,
-    pub _lease: probe_broker::ProbeLease,
+    pub _lock: ProbeLock,
 }
 
 /// A serial port to the target that more than one task uses.
@@ -67,7 +68,7 @@ impl ObjectMarker for RttClient {
 
 pub mod debug_state;
 pub mod functions;
-pub mod probe_broker;
+pub mod probe_lock;
 pub mod svd;
 pub mod utils;
 
@@ -234,13 +235,13 @@ impl ConnectionState {
         &self,
         session: probe_rs::Session,
         target_serial: Option<SharedTargetSerial>,
-        lease: probe_broker::ProbeLease,
+        lock: ProbeLock,
     ) -> Key<Session> {
         let weak_serial = target_serial.as_ref().map(Arc::downgrade);
         let sid = self.object_storage.lock().await.store_object(SessionEntry {
             session,
             _target_serial: target_serial,
-            _lease: lease,
+            _lock: lock,
         });
         if let Some(weak_serial) = weak_serial {
             self.target_serials.lock().insert(sid, weak_serial);

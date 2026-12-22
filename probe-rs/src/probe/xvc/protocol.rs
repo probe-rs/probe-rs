@@ -22,7 +22,7 @@ use bitvec::prelude::*;
 use crate::probe::{DebugProbeError, DebugProbeSelector, ProbeCreationError, ProbeError};
 
 /// Default TCP port used by XVC servers.
-const DEFAULT_PORT: u16 = 2542;
+pub(crate) const DEFAULT_PORT: u16 = 2542;
 
 /// Lower bound applied to the buffer size reported by `getinfo:`.
 const MIN_SHIFT_BITS: usize = 64;
