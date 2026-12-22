@@ -1511,7 +1511,7 @@ fn black_magic_debug_port_info(port: &UsbSerialPort) -> Option<DebugProbeInfo> {
             serial_number: info.serial_number.clone(),
             interface: port.interface(),
             is_hid_interface: false,
-            usb_location: None,
+            usb_location: port.usb_location(),
         }),
         probe_factory: &BlackMagicProbeFactory,
     })
@@ -1579,6 +1579,11 @@ impl ProbeFactory for BlackMagicProbeFactory {
                     "serial number {serial_number:?} doesn't match requested number {:?}",
                     selector.serial_number
                 );
+                continue;
+            }
+
+            if selector.usb_location.is_some() && selector.usb_location != info.usb_location {
+                tracing::trace!("the probe is on another USB port: {:?}", info.usb_location);
                 continue;
             }
 
