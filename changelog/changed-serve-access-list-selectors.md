@@ -1,1 +1,1 @@
-A `probe-rs serve` user can only use the probes that `access` allows: the user's own, or else the server's `access`, which also selects the probes of the status page. Without `access` there are none, and `deny` lists are no longer accepted. An `allow` list takes probe selectors, as in `--probe`, and `usb://*`, `tcp://*`, `unix://*` or `dev://*` for every probe of a kind.
+Moved the `access` option of `probe-rs serve` users to `settings.access`, which now defaults to no probes and takes `"all"` or an `allow` list of probe selectors.
