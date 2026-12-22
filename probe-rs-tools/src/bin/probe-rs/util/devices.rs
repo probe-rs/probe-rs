@@ -32,7 +32,7 @@ use crate::util::device_settings::DeviceSettings;
 /// uart = "b"
 /// uart_reset = "esp"
 /// ```
-#[derive(Debug, Default, Clone, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct Devices(BTreeMap<String, DeviceConfig>);
 

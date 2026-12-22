@@ -20,23 +20,25 @@ use base64::{
 };
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitSink};
 use parking_lot::Mutex;
-use postcard_rpc::server::WireRxErrorKind;
 use probe_rs::probe::list::AllProbesLister;
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 use tempfile::TempDir;
-use tokio::{runtime::Handle, time::Instant};
-use tokio_util::bytes::Bytes;
+use tokio::{
+    io::{AsyncReadExt as _, AsyncWriteExt as _},
+    time::Instant,
+};
+use tokio_util::bytes::{Bytes, BytesMut};
 
-#[cfg(unix)]
-use std::path::PathBuf;
-use std::{collections::HashMap, fmt::Write, net::IpAddr, sync::Arc, thread, time::Duration};
+use std::{
+    collections::HashMap, fmt::Write, net::IpAddr, path::PathBuf, sync::Arc, time::Duration,
+};
 
 use self::login::{LoginListener, PendingLogin};
+use self::worker::{Worker, WorkerConfig};
 use crate::{
-    rpc::functions::{HostFiles, ProbeAccess, RpcApp, RpcContext},
-    rpc::probe_lock::ProbeLocks,
+    rpc::functions::ProbeAccess,
     util::{
         devices::{Device, DeviceFinder, DeviceQuery, Devices},
         pwr,
@@ -44,6 +46,7 @@ use crate::{
 };
 
 mod login;
+pub mod worker;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -92,15 +95,23 @@ impl ServerConfig {
             .and_then(|addr| addr.strip_prefix("socket://"))
     }
 
-    /// Creates the RPC context of a connection that can use the probes in `access`.
-    fn rpc_context(&self, access: ProbeAccess, probes: &SharedProbes) -> RpcContext {
-        let lister = Arc::new(AllProbesLister::new());
-        RpcContext::with_lister(lister, probes.devices.clone(), HostFiles::Deny)
-            .with_probe_locks(ProbeLocks::new(probes.lock_dir.path()))
-            .with_access(access)
-            .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
-            .with_max_upload_size(self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE))
-            .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
+    /// The configuration of the worker for a client that can use the probes in `access`.
+    fn worker_config(
+        &self,
+        access: ProbeAccess,
+        allow_cycle_power: bool,
+        probes: &SharedProbes,
+    ) -> WorkerConfig {
+        WorkerConfig {
+            log_file: probes.log_file.clone(),
+            access,
+            devices: Devices::clone(&probes.devices),
+            lock_dir: probes.lock_dir.path().to_owned(),
+            max_read_size: self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE),
+            max_upload_size: self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE),
+            max_uploads: self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS),
+            allow_cycle_power,
+        }
     }
 
     /// The probes of the users without their own `access`, and of the status page.
@@ -228,15 +239,17 @@ fn new_token() -> Result<String, getrandom::Error> {
     Ok(URL_SAFE_NO_PAD.encode(token))
 }
 
-/// What the connections know about the probes.
+/// What the connections have in common.
 struct SharedProbes {
+    log_file: Option<PathBuf>,
     devices: Arc<Devices>,
     lock_dir: TempDir,
 }
 
 impl SharedProbes {
-    fn new(devices: Devices) -> std::io::Result<Self> {
+    fn new(devices: Devices, log_file: Option<PathBuf>) -> std::io::Result<Self> {
         Ok(Self {
+            log_file,
             devices: Arc::new(devices),
             lock_dir: tempfile::tempdir()?,
         })
@@ -407,7 +420,12 @@ pub struct Cmd {
 }
 
 impl Cmd {
-    pub async fn run(self, config: ServerConfig, devices: Devices) -> anyhow::Result<()> {
+    pub async fn run(
+        self,
+        config: ServerConfig,
+        devices: Devices,
+        log_file: Option<PathBuf>,
+    ) -> anyhow::Result<()> {
         config.validate()?;
         config.check_device_names(&devices)?;
 
@@ -425,7 +443,7 @@ impl Cmd {
             pwr::power_enable().await?;
         }
 
-        let probes = SharedProbes::new(devices)?;
+        let probes = SharedProbes::new(devices, log_file)?;
 
         #[cfg(unix)]
         if let Some(socket_path) = config.socket_path() {
@@ -479,8 +497,12 @@ impl Cmd {
         loop {
             let (stream, _) = listener.accept().await?;
 
-            let context = config.rpc_context(ProbeAccess::All, &probes);
-            spawn_connection(async move || handle_unix_rpc(stream, context).await);
+            let config = config.worker_config(ProbeAccess::All, true, &probes);
+            tokio::spawn(async move {
+                if let Err(error) = handle_unix_rpc(stream, &config).await {
+                    tracing::error!("Failed to serve a client: {error:#}");
+                }
+            });
         }
     }
 }
@@ -519,20 +541,6 @@ async fn serve_websockets(
     axum::serve(listener, app).await.unwrap();
 }
 
-/// Runs a connection on its own thread.
-///
-/// Request handlers access the probe and read files without giving up their thread. On a shared
-/// thread, they would stop the other connections.
-fn spawn_connection(connection: impl AsyncFnOnce() + Send + 'static) {
-    let runtime = Handle::current();
-    let thread = thread::Builder::new()
-        .name("connection".to_owned())
-        .spawn(move || runtime.block_on(connection()));
-    if let Err(error) = thread {
-        tracing::error!("Failed to start a thread for the connection: {error}");
-    }
-}
-
 async fn ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<ServerState>>,
@@ -569,8 +577,6 @@ async fn ws_handler(
     response
 }
 
-static SERVER_DEPTH: usize = 16;
-
 /// The server drops a client that does not answer a ping, or does not read a message, in this
 /// time. It pings the client, and checks for an answer, every third of this time.
 const CLIENT_TIMEOUT: Duration = if cfg!(test) {
@@ -579,13 +585,13 @@ const CLIENT_TIMEOUT: Duration = if cfg!(test) {
     Duration::from_secs(30)
 };
 
-/// The server sends a reply in websocket messages of at most this size, so that it can send pings
-/// between them.
+/// The size of the buffer for the replies of a worker. The server can send pings between two
+/// buffers.
 const REPLY_PIECE_LEN: usize = if cfg!(test) {
     // Smaller than the reply to `ListChipFamiliesEndpoint`.
     1024
 } else {
-    1 << 20
+    1 << 16
 };
 
 /// The time of the first ping after the last frame from the client. Any frame is an answer.
@@ -635,16 +641,23 @@ async fn handle_socket(
     reader.set_max_len(MAX_REQUEST_LEN);
 
     let access = state.config.access_of(user).clone();
-    let context = state
+    let allow_cycle_power = state.config.cycle_power_allowed_for(user);
+    let config = state
         .config
-        .rpc_context(access, &state.probes)
-        .with_cycle_power_allowed(state.config.cycle_power_allowed_for(user));
-    spawn_connection(async move || {
-        let _connection = connection;
-        if serve_client(&mut writer, reader, unanswered_ping, context).await {
-            close(writer, Instant::now() + CLIENT_TIMEOUT).await;
+        .worker_config(access, allow_cycle_power, &state.probes);
+    let mut worker = match Worker::start(&config).await {
+        Ok(worker) => worker,
+        Err(error) => {
+            tracing::error!("{error:#}");
+            close(writer, login.deadline).await;
+            return;
         }
-    });
+    };
+    if serve_client(&mut writer, reader, unanswered_ping, &mut worker).await {
+        close(writer, Instant::now() + CLIENT_TIMEOUT).await;
+    }
+    worker.stop().await;
+    drop(connection);
 }
 
 /// Sends a close frame, so that the client can tell a clean exit from a lost connection.
@@ -690,31 +703,29 @@ async fn serve_client(
     writer: &mut SplitSink<WebSocket, ws::Message>,
     mut reader: impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin,
     unanswered_ping: UnansweredPing,
-    context: RpcContext,
+    worker: &mut Worker,
 ) -> bool {
-    let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
+    let Worker { stdin, stdout, .. } = worker;
 
-    // Connect the server's channels to the websocket connection
     let sender = async {
         let period = CLIENT_TIMEOUT / 3;
         let mut ping = tokio::time::interval_at(Instant::now() + period, period);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        // The part of the current reply that the client did not get yet.
-        let mut reply = Bytes::new();
-        // Send messages from the server to the client.
+        let mut replies = BytesMut::new();
+        // Send the replies of the worker to the client.
         loop {
+            replies.reserve(REPLY_PIECE_LEN);
             let message = tokio::select! {
                 biased;
 
                 _ = ping.tick() => ws::Message::Ping(Bytes::new()),
-                _ = async {}, if !reply.is_empty() => {
-                    let len = reply.len().min(REPLY_PIECE_LEN);
-                    ws::Message::Binary(reply.split_to(len))
-                }
-                msg = rx.recv() => {
-                    let Some(msg) = msg else { break };
-                    reply = frame(&msg).freeze();
-                    continue;
+                read = stdout.read_buf(&mut replies) => {
+                    if read.is_ok_and(|len| len > 0) {
+                        ws::Message::Binary(replies.split().freeze())
+                    } else {
+                        tracing::warn!("Worker stopped");
+                        break;
+                    }
                 }
             };
             let is_ping = matches!(message, ws::Message::Ping(_));
@@ -731,14 +742,13 @@ async fn serve_client(
                 }
             }
         }
-        tracing::warn!("Server sender stopped");
         true
     };
 
     let receiver = async {
         let mut check = tokio::time::interval(CLIENT_TIMEOUT / 3);
 
-        // Forward messages from the client to the server
+        // Forward messages from the client to the worker
         loop {
             // Read first, so that answers that came in while the server was busy count.
             let msg = tokio::select! {
@@ -754,84 +764,48 @@ async fn serve_client(
                     continue;
                 }
             };
-            let Some(msg) = msg else {
+            let Some(Ok(msg)) = msg else {
                 tracing::info!("Client disconnected");
                 break;
             };
-            if tx
-                .send(msg.map_err(|_| WireRxErrorKind::Other))
-                .await
-                .is_err()
-            {
-                tracing::warn!("Server stopped");
+            if stdin.write_all(&frame(&msg)).await.is_err() {
+                tracing::warn!("Worker stopped");
                 break;
             }
         }
     };
 
     tokio::select! {
-        _ = server.run() => {
-            tracing::warn!("Server stopped");
-            true
-        }
         reads = sender => reads,
         _ = receiver => true,
     }
 }
 
 #[cfg(unix)]
-async fn handle_unix_rpc(stream: tokio::net::UnixStream, context: RpcContext) {
-    use probe_rs_rpc::transport::{
-        MAX_REQUEST_LEN,
-        memory::{PostcardReceiver, PostcardSender},
-        unix::{UnixStreamRx, UnixStreamTx},
-    };
-
+async fn handle_unix_rpc(
+    stream: tokio::net::UnixStream,
+    config: &WorkerConfig,
+) -> anyhow::Result<()> {
     tracing::info!("Unix socket client connected");
 
-    let (reader, writer) = stream.into_split();
-    let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
-
-    // Connect the server's channels to the unix socket connection
-    let sender = async {
-        let writer = UnixStreamTx::new(writer);
-
-        // Send messages from the server to the client.
-        while let Some(msg) = rx.recv().await {
-            if writer.send(msg).await.is_err() {
-                tracing::error!("Failed to send msg to unix socket, terminating sender loop.");
-                break;
-            }
-        }
-    };
-
-    let receiver = async {
-        let mut reader = UnixStreamRx::with_max_len(reader, MAX_REQUEST_LEN);
-
-        // Forward messages from the client to the server.
-        loop {
-            let msg = reader.receive().await;
-            if tx.send(msg).await.is_err() {
-                tracing::error!(
-                    "Failed to forward msg from unix socket, terminating receiver loop."
-                );
-                break;
-            }
-        }
-    };
-
+    let (mut reader, mut writer) = stream.into_split();
+    let mut worker = Worker::start(config).await?;
     tokio::select! {
-        _ = server.run() => tracing::warn!("Server stopped"),
-        _ = sender => tracing::warn!("Server sender stopped"),
-        _ = receiver => tracing::info!("Client disconnected"),
+        _ = tokio::io::copy(&mut worker.stdout, &mut writer) => tracing::warn!("Worker stopped"),
+        _ = tokio::io::copy(&mut reader, &mut worker.stdin) => {
+            tracing::info!("Client disconnected");
+        }
     }
+    worker.stop().await;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::worker::tests::{FREE_PROBE, STUCK_PROBE};
     use super::*;
     use crate::rpc::functions::{
-        AllowEntry,
+        AllowEntry, RpcApp, RpcContext,
         probe::tests::{busy_lister, test_request},
     };
     use crate::util::devices::tests::ListLister;
@@ -842,14 +816,15 @@ mod tests {
     use probe_rs::integration::FakeProbeFactory;
     use probe_rs::probe::DebugProbeInfo;
     use probe_rs_rpc::{
-        Key, memory::ReadRanges, rtt_client::ScanRegion, rtt_config::RttChannelConfig,
+        Key, memory::ReadRanges, probe::AttachResult, rtt_client::ScanRegion,
+        rtt_config::RttChannelConfig,
     };
     use probe_rs_rpc_client::{RpcClient, SessionInterface};
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
 
     fn no_devices() -> SharedProbes {
-        SharedProbes::new(Devices::default()).unwrap()
+        SharedProbes::new(Devices::default(), None).unwrap()
     }
 
     fn status_page_of(name: &str, serial_number: &str, devices: &str) -> String {
@@ -1027,14 +1002,73 @@ mod tests {
         );
     }
 
+    fn local_context(config: &ServerConfig) -> RpcContext {
+        config
+            .worker_config(ProbeAccess::All, true, &no_devices())
+            .rpc_context()
+    }
+
+    /// Starts a server for one connection, whose workers have `probe`, one of the probes in
+    /// [`worker::tests`]. Returns its URL.
+    async fn start_server_with(probe: &str) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let devices = format!("{probe}.probe = \"0012:0023\"");
+        let devices = Figment::from(Toml::string(&devices)).extract().unwrap();
+        let probes = SharedProbes::new(devices, None).unwrap();
+        tokio::spawn(serve_websockets(listener, one_connection(), probes));
+        format!("ws://{address}")
+    }
+
+    /// Logs in when the last client has lost its only place.
+    async fn connect_after_the_last_client(url: &str) -> RpcClient {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let client = probe_rs_rpc_client::connect(url, Some(TOKEN), "test").await;
+                if let Ok(client) = client
+                    && client.list_probes().await.is_ok()
+                {
+                    return client;
+                }
+            }
+        })
+        .await
+        .expect("the last client kept its place")
+    }
+
+    #[tokio::test]
+    async fn a_client_can_attach_after_the_last_client() {
+        let url = start_server_with(FREE_PROBE).await;
+        for _ in 0..2 {
+            let client = connect_after_the_last_client(&url).await;
+            let request = test_request(&busy_lister(0), None);
+            let attached = client.attach_probe(request).await;
+            assert!(matches!(attached, Ok(AttachResult::Success(_))));
+        }
+    }
+
+    /// A request that never returns must not run on without its client.
+    #[tokio::test]
+    async fn a_stuck_request_ends_with_its_client() {
+        let url = start_server_with(STUCK_PROBE).await;
+        let client = connect_after_the_last_client(&url).await;
+        let request = test_request(&busy_lister(0), None);
+        let attach = client.attach_probe(request);
+        let attached = tokio::time::timeout(Duration::from_millis(500), attach).await;
+        assert!(attached.is_err(), "the attach did not hang");
+        drop(client);
+
+        connect_after_the_last_client(&url).await;
+    }
+
     #[tokio::test]
     async fn requests_over_the_configured_read_size_are_refused() {
         let config = ServerConfig {
             max_read_size: Some(1024),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, &no_devices());
-        let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
+        let context = local_context(&config);
+        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
         let server = tokio::spawn(server.run());
 
         let client = RpcClient::new_local_from_wire(tx, rx);
@@ -1083,8 +1117,8 @@ mod tests {
             max_upload_size: Some(LIMIT as u64),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, &no_devices());
-        let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
+        let context = local_context(&config);
+        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_from_wire(tx, rx);
 
@@ -1115,8 +1149,8 @@ mod tests {
             max_uploads: Some(1),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, &no_devices());
-        let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
+        let context = local_context(&config);
+        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_from_wire(tx, rx);
 
@@ -1213,7 +1247,12 @@ mod tests {
 
     /// Runs a server with one user on `listener`.
     async fn serve(listener: tokio::net::TcpListener) {
-        let config = ServerConfig {
+        serve_websockets(listener, one_connection(), no_devices()).await
+    }
+
+    /// A configuration with one user, who can use every probe on one connection.
+    fn one_connection() -> ServerConfig {
+        ServerConfig {
             users: vec![ServerUser {
                 name: "user".to_owned(),
                 token: TOKEN.to_owned(),
@@ -1227,8 +1266,7 @@ mod tests {
             trusted_proxies: vec![IpAddr::from([127, 0, 0, 1])],
             max_waiting_logins_per_ip: Some(1),
             ..ServerConfig::default()
-        };
-        serve_websockets(listener, config, no_devices()).await
+        }
     }
 
     async fn log_in(address: std::net::SocketAddr) -> ClientWebsocket {

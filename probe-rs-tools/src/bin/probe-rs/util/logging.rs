@@ -142,7 +142,7 @@ pub fn setup_logging(
         return Ok(None);
     };
 
-    let log_file = File::create(log_path)?;
+    let log_file = File::options().create(true).append(true).open(log_path)?;
 
     let (file_appender, guard) = tracing_appender::non_blocking::NonBlockingBuilder::default()
         .lossy(false)

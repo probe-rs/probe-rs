@@ -156,7 +156,7 @@ impl Cli {
                 .await
             }
             #[cfg(feature = "remote")]
-            Subcommand::Serve(cmd) => cmd.run(config.server, config.devices).await,
+            Subcommand::Serve(cmd) => cmd.run(config.server, config.devices, self.log_file).await,
             Subcommand::List(cmd) => cmd.run(client).await,
             Subcommand::Info(cmd) => cmd.run(client).await,
             Subcommand::Gdb(cmd) => cmd.run(client).await,
@@ -375,6 +375,10 @@ async fn run() -> Result<()> {
     if let Some(args) = multicall_check(&args, util::pwr::POWER_CYCLE_PROCESS) {
         return util::pwr::run_power_cycle_process(&args);
     }
+    #[cfg(feature = "remote")]
+    if let Some(args) = multicall_check(&args, cmd::serve::worker::WORKER_PROCESS) {
+        return cmd::serve::worker::run_worker(args.get(1).map(Path::new)).await;
+    }
 
     let config = load_config().context("Failed to load configuration.")?;
 
@@ -402,6 +406,10 @@ async fn run() -> Result<()> {
         cli.log_file = Some(location);
     };
     let log_path = cli.log_file.clone();
+    if let Some(log_path) = &log_path {
+        // The logger appends, because the processes of `probe-rs serve` share the file.
+        fs::File::create(log_path)?;
+    }
 
     let _logger_guard = if matches!(cli.subcommand, Subcommand::DapServer(_)) {
         // The DAP server has special logging requirements, so skip initializing the logger for it.

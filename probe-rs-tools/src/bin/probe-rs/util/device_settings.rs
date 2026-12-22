@@ -4,13 +4,13 @@ use std::any::Any;
 
 use anyhow::Context as _;
 use probe_rs::probe::{
-    DebugProbeError, DebugProbeSelector, Probe, WireProtocol,
+    CjtagActivation, DebugProbeError, DebugProbeSelector, Probe, WireProtocol,
     ch347::{Ch347, Ch347Config},
     ftdi::{FtdiConfig, FtdiProbe},
     target_serial::{HostSerialPort, LineState, PortSelector, SerialSettings, TargetSerial},
     usb_util::UsbSerialFilter,
 };
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Settings of a device. A `None` field keeps the default.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -19,7 +19,10 @@ pub struct DeviceSettings {
     /// The protocol speed in kHz, if the command does not set it.
     pub speed: Option<u32>,
     /// The wire protocol, if the command does not set it.
-    #[serde(deserialize_with = "deserialize_protocol")]
+    #[serde(
+        serialize_with = "serialize_protocol",
+        deserialize_with = "deserialize_protocol"
+    )]
     pub protocol: Option<WireProtocol>,
     /// The reset line of the probe is connected to the target's nRESET. `probe-rs reset` then uses a
     /// pin reset. The other commands use a pin reset only on request, for example for connect under
@@ -147,6 +150,20 @@ impl SerialConfig {
         self.apply(&mut settings);
         Ok(Some((serial, settings)))
     }
+}
+
+/// Writes the name that [`deserialize_protocol`] reads.
+fn serialize_protocol<S: Serializer>(
+    protocol: &Option<WireProtocol>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let name = protocol.map(|protocol| match protocol {
+        WireProtocol::Swd => "swd",
+        WireProtocol::Jtag => "jtag",
+        WireProtocol::CJtag(CjtagActivation::Long) => "cjtag",
+        WireProtocol::CJtag(CjtagActivation::Short) => "cjtag-short",
+    });
+    name.serialize(serializer)
 }
 
 fn deserialize_protocol<'de, D>(deserializer: D) -> Result<Option<WireProtocol>, D::Error>
