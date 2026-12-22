@@ -87,9 +87,16 @@ pub struct UsbProbeEntry {
     /// The serial number of the debug probe.
     pub serial_number: String,
 
-    /// USB bus ID and device address, if known.
+    /// The USB port, if known.
     /// See `probe_rs::probe::UsbProbeInfo::usb_location`.
-    pub usb_location: Option<(String, u8)>,
+    pub usb_location: Option<UsbLocation>,
+}
+
+/// A physical USB port of the server. See `probe_rs::probe::UsbLocation`.
+#[derive(Debug, Serialize, Deserialize, Clone, Schema, PartialEq)]
+pub struct UsbLocation {
+    pub bus: String,
+    pub ports: Vec<u8>,
 }
 
 impl Display for ProbeTransport {
@@ -207,9 +214,9 @@ pub struct UsbSelector {
     pub interface: Option<u8>,
     /// The the serial number of the debug probe to be used.
     pub serial_number: Option<String>,
-    /// USB bus ID and device address, if known.
+    /// The USB port, if known.
     /// See `probe_rs::probe::UsbProbeInfo::usb_location`.
-    pub usb_location: Option<(String, u8)>,
+    pub usb_location: Option<UsbLocation>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Schema)]
@@ -225,6 +232,8 @@ pub struct AttachRequest {
     pub allow_erase_all: bool,
     pub resume_target: bool,
     pub wait_for_probe: Option<Duration>,
+    /// Cycle the USB power of the probe before the attach.
+    pub cycle_power: bool,
     /// Open the serial port to the target.
     pub target_serial: bool,
 }

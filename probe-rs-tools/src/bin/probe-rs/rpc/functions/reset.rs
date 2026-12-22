@@ -3,14 +3,14 @@ use std::time::Duration;
 use anyhow::Context as _;
 use postcard_rpc::{header::VarHeader, server::Sender};
 use probe_rs::config::TargetSelector;
-use probe_rs::probe::{DebugProbeSelector, Probe};
+use probe_rs::probe::{DebugProbeInfo, Probe};
 use probe_rs_rpc::probe::AttachResult;
 use probe_rs_rpc::reset::{
     ResetCoreAndHaltRequest, ResetCoreRequest, ResetMethod, ResetTargetRequest, ResetTargetResponse,
 };
 
 use crate::rpc::functions::probe::convert::from_wire_debug_probe_selector;
-use crate::rpc::functions::probe::{OpenFailure, open_probe, open_with_retry};
+use crate::rpc::functions::probe::{OpenFailure, OpenOptions, open_probe, open_with_retry};
 use crate::rpc::functions::{RpcContext, RpcSpawnContext, WireTxImpl, convert::lift};
 use crate::util::common_options::{LoadedProbeOptions, ProbeOptions};
 use probe_rs_rpc::core_ops::WireCoreInformation;
@@ -57,7 +57,7 @@ async fn reset_target_impl(
     request: ResetTargetRequest,
 ) -> ResetTargetResponse {
     let selector = from_wire_debug_probe_selector(request.attach.probe.selector());
-    let probe_config = ctx.probe_broker().probe_configs().resolve(&selector);
+    let probe_config = ctx.probe_configs().resolve(&selector);
     let method = reset_method(request.method, probe_config.reset_line_connected)?;
     match method {
         ResetMethod::Pin => tracing::info!("Pulsing the reset line of the probe"),
@@ -67,19 +67,18 @@ async fn reset_target_impl(
         tracing::warn!("A pin reset ignores connect under reset");
     }
 
-    let wait_for_probe = request.attach.wait_for_probe.unwrap_or(Duration::ZERO);
+    let open_options = OpenOptions::from(&request.attach);
     let probe_options = ProbeOptions::from(&request.attach);
     let core = request.core as usize;
 
     let attempt = {
         let ctx = ctx.clone();
-        let selector = selector.clone();
-        move || reset_once(&ctx, probe_options.clone(), &selector, method, core)
+        move |probe: &DebugProbeInfo| reset_once(&ctx, probe_options.clone(), probe, method, core)
     };
 
-    let opened = open_with_retry(&ctx, &selector, wait_for_probe, "reset", attempt).await?;
+    let opened = open_with_retry(&ctx, selector, open_options, "reset", attempt).await?;
     Ok(match opened.into_opened() {
-        Ok(((), _lease)) => AttachResult::Success(()),
+        Ok(((), _lock)) => AttachResult::Success(()),
         Err(failure) => failure,
     })
 }
@@ -87,7 +86,7 @@ async fn reset_target_impl(
 fn reset_once(
     ctx: &RpcSpawnContext,
     mut probe_options: ProbeOptions,
-    selector: &DebugProbeSelector,
+    probe: &DebugProbeInfo,
     method: ResetMethod,
     core: usize,
 ) -> RpcResult<Result<(), OpenFailure>> {
@@ -98,8 +97,8 @@ fn reset_once(
 
     let lister = ctx.lister();
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.load(&mut registry)?;
-    let mut probe = match open_probe(&lister, &loaded, selector) {
+    let loaded = probe_options.with_probe(probe).load(&mut registry)?;
+    let mut probe = match open_probe(&lister, &loaded, probe) {
         Ok(probe) => probe,
         Err(failure) => return Ok(Err(failure)),
     };

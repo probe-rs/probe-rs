@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::{ffi::OsString, path::PathBuf};
 
 use anyhow::{Context, Result};
@@ -25,7 +24,6 @@ use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, UtcOffset};
 
 use crate::rpc::functions::RpcApp;
-use crate::rpc::probe_broker::ProbeBroker;
 use crate::util::cli::FirmwareExited;
 use crate::util::logging::setup_logging;
 use crate::util::probe_config::{ConfiguredLister, ProbeConfigs};
@@ -364,6 +362,11 @@ async fn run() -> Result<()> {
 
     let args: Vec<_> = std::env::args_os().collect();
 
+    #[cfg(target_os = "linux")]
+    if let Some(args) = multicall_check(&args, util::pwr::POWER_CYCLE_PROCESS) {
+        return util::pwr::run_power_cycle_process(&args);
+    }
+
     let config = load_config().context("Failed to load configuration.")?;
 
     // Special-case `cargo-embed` and `cargo-flash`.
@@ -470,11 +473,10 @@ async fn run_app<R>(
     }
 
     // Create a local server to run commands against.
-    let probe_broker = Arc::new(ProbeBroker::new_with_config(probe_configs));
     let (local_server, tx, rx) = RpcApp::create_server(
         16,
         rpc::functions::ProbeAccess::All,
-        probe_broker,
+        probe_configs,
         rpc::functions::HostFiles::Allow,
     );
     let handle = tokio::spawn(async move { local_server.run().await });

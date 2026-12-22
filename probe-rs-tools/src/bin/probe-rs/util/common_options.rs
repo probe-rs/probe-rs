@@ -46,6 +46,19 @@ pub fn probe_may_become_available(error: &OperationError) -> bool {
     }
 }
 
+/// Whether the user has no access to the probe. After a probe enumerates, this is so until udev
+/// applies its rules.
+pub fn is_access_denied(error: &OperationError) -> bool {
+    let OperationError::FailedToOpenProbe(error) = error else {
+        return false;
+    };
+    match error {
+        DebugProbeError::ProbeCouldNotBeCreated(ProbeCreationError::Usb(error))
+        | DebugProbeError::Usb(error) => error.kind() == std::io::ErrorKind::PermissionDenied,
+        _ => false,
+    }
+}
+
 /// Common options when flashing a target device.
 #[derive(Debug, clap::Parser)]
 pub struct BinaryDownloadOptions {
@@ -213,6 +226,12 @@ pub struct ProbeOptions {
 impl ProbeOptions {
     pub fn load(self, registry: &mut Registry) -> Result<LoadedProbeOptions<'_>, OperationError> {
         LoadedProbeOptions::new(self, registry)
+    }
+
+    /// Selects exactly `probe`.
+    pub fn with_probe(mut self, probe: &DebugProbeInfo) -> Self {
+        self.probe = Some(probe.into());
+        self
     }
 
     /// Convenience method that attaches to the specified probe, target,
@@ -444,10 +463,6 @@ impl<'r> LoadedProbeOptions<'r> {
         })?;
 
         Ok(session)
-    }
-
-    pub(crate) fn connect_under_reset(&self) -> bool {
-        self.0.connect_under_reset
     }
 
     pub(crate) fn chip(&self) -> Option<String> {

@@ -10,10 +10,7 @@ use ratatui::crossterm::style::Stylize;
 
 use crate::rpc::Key;
 use crate::rpc::RttClient;
-use crate::rpc::functions::probe::convert::{
-    from_wire_debug_probe_selector, to_wire_debug_probe_selector, to_wire_protocol,
-};
-use crate::util::pwr::power_reset;
+use crate::rpc::functions::probe::convert::{to_wire_debug_probe_selector, to_wire_protocol};
 use crate::util::{
     common_options::{BinaryDownloadOptions, ProbeOptions},
     flash::CliProgressBars,
@@ -88,8 +85,7 @@ pub async fn attach_outcome<T>(client: &RpcClient, result: AttachResult<T>) -> a
     }
 }
 
-/// Sends the chip description of `probe_options` to the server, selects the probe and cycles its
-/// power if `probe_options` say so.
+/// Sends the chip description of `probe_options` to the server and selects the probe.
 pub async fn attach_request(
     client: &RpcClient,
     mut probe_options: ProbeOptions,
@@ -109,7 +105,7 @@ pub async fn attach_request(
         client.load_chip_family(file).await?;
     }
 
-    let mut probe = match select_probe(
+    let probe = match select_probe(
         client,
         probe_options.probe.map(to_wire_debug_probe_selector),
         probe_options.non_interactive,
@@ -123,21 +119,6 @@ pub async fn attach_request(
         }
     };
 
-    let mut wait_for_probe = probe_options.attach_timeout;
-    if probe_options.cycle_power {
-        power_reset(
-            from_wire_debug_probe_selector(probe.selector()),
-            Duration::from_secs(1),
-        )
-        .await?;
-        // The probe gets a new USB device address when it enumerates again.
-        if let probe_rs_rpc::probe::ProbeTransport::Usb(usb) = &mut probe.transport {
-            usb.usb_location = None;
-        }
-        // The probe is gone until it enumerates again and udev gives access to it.
-        wait_for_probe = wait_for_probe.max(Some(Duration::from_secs(10)));
-    }
-
     Ok(AttachRequest {
         chip: probe_options.chip,
         image: None,
@@ -147,7 +128,8 @@ pub async fn attach_request(
         connect_under_reset: probe_options.connect_under_reset,
         allow_erase_all: probe_options.allow_erase_all,
         resume_target,
-        wait_for_probe,
+        wait_for_probe: probe_options.attach_timeout,
+        cycle_power: probe_options.cycle_power,
         target_serial: probe_options.target_serial,
     })
 }
@@ -285,7 +267,7 @@ impl std::error::Error for MultipleProbesFound {}
 
 /// No probe matched the selector / listing.
 #[derive(Debug, thiserror::Error)]
-#[error("Probe not found")]
+#[error("Probe not found. It may be in use by another program.")]
 pub struct ProbeNotFound;
 
 /// The selected probe is held by another session.

@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::probe::{DebugProbeInfo, ProbeTransport, usb_util::to_hex};
+use crate::probe::{DebugProbeInfo, ProbeTransport, cmsisdap, usb_util::to_hex, xvc};
 
 use nusb::DeviceInfo;
 
@@ -66,7 +66,7 @@ impl DebugProbeSelector {
         match self {
             DebugProbeSelector::Usb(selector) => selector.matches_probe(info),
             DebugProbeSelector::Tcp(address) => {
-                matches!(&info.transport, ProbeTransport::Tcp(info) if info == address)
+                matches!(&info.transport, ProbeTransport::Tcp(info) if info.is_same_endpoint(address))
             }
             DebugProbeSelector::Unix(address) => {
                 matches!(&info.transport, ProbeTransport::Unix(info) if info == address)
@@ -83,7 +83,9 @@ impl DebugProbeSelector {
             (DebugProbeSelector::Usb(selector), DebugProbeSelector::Usb(probe)) => {
                 selector.matches_selector(probe)
             }
-            (DebugProbeSelector::Tcp(address), DebugProbeSelector::Tcp(probe)) => address == probe,
+            (DebugProbeSelector::Tcp(address), DebugProbeSelector::Tcp(probe)) => {
+                address.is_same_endpoint(probe)
+            }
             (DebugProbeSelector::Unix(address), DebugProbeSelector::Unix(probe)) => {
                 address == probe
             }
@@ -118,6 +120,42 @@ impl TcpAddress {
             driver: driver.to_string(),
             address: address.to_string(),
         })
+    }
+
+    /// Returns whether both addresses are the same host and port, also if only one of them names
+    /// the default port of the driver. Does not look up host names.
+    pub fn is_same_endpoint(&self, other: &TcpAddress) -> bool {
+        self.endpoint() == other.endpoint()
+    }
+
+    fn endpoint(&self) -> TcpEndpoint {
+        let split = self.address.rsplit_once(':');
+        let (host, port) = match split.and_then(|(host, port)| Some((host, port.parse().ok()?))) {
+            Some((host, port)) => (host, Some(port)),
+            None => (self.address.as_str(), default_tcp_port(&self.driver)),
+        };
+        TcpEndpoint {
+            driver: self.driver.clone(),
+            host: host.to_ascii_lowercase(),
+            port,
+        }
+    }
+}
+
+/// A [`TcpAddress`] with one spelling for each host and port.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct TcpEndpoint {
+    driver: String,
+    host: String,
+    /// `None` if the address has no port and the driver has no default.
+    port: Option<u16>,
+}
+
+fn default_tcp_port(driver: &str) -> Option<u16> {
+    match driver {
+        cmsisdap::tcp::DRIVER => Some(cmsisdap::tcp::DEFAULT_PORT),
+        xvc::DRIVER => Some(xvc::DEFAULT_PORT),
+        _ => None,
     }
 }
 
@@ -180,6 +218,65 @@ fn split_driver(s: &str) -> Result<(&str, &str), DebugProbeSelectorParseError> {
         .ok_or(DebugProbeSelectorParseError::Format)
 }
 
+/// The connection of a probe to one target. Only one user at a time can use it.
+///
+/// Several entries of the probe list can have the same debug port, for example when two drivers
+/// can open the probe. A probe that connects to several targets has a debug port for each.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DebugPort {
+    probe: PhysicalProbe,
+    target_interface: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum PhysicalProbe {
+    UsbPort(UsbLocation),
+    /// A USB probe on an unknown USB port.
+    UsbDevice {
+        vendor_id: u16,
+        product_id: u16,
+        serial_number: Option<String>,
+    },
+    Tcp(TcpEndpoint),
+    Unix(UnixAddress),
+    Device(DeviceAddress),
+}
+
+impl DebugPort {
+    pub(super) fn new(transport: &ProbeTransport) -> Self {
+        let mut target_interface = None;
+        let probe = match transport {
+            ProbeTransport::Usb(usb) => {
+                target_interface = usb.target_interface;
+                match &usb.usb_location {
+                    Some(location) => PhysicalProbe::UsbPort(location.clone()),
+                    None => PhysicalProbe::UsbDevice {
+                        vendor_id: usb.vendor_id,
+                        product_id: usb.product_id,
+                        serial_number: usb.serial_number.clone(),
+                    },
+                }
+            }
+            ProbeTransport::Tcp(address) => PhysicalProbe::Tcp(address.endpoint()),
+            ProbeTransport::Unix(address) => PhysicalProbe::Unix(address.clone()),
+            ProbeTransport::Device(address) => PhysicalProbe::Device(address.clone()),
+        };
+        Self {
+            probe,
+            target_interface,
+        }
+    }
+
+    /// Returns the debug port of the probe without its target. It is the same for all targets of
+    /// the probe.
+    pub fn whole_probe(&self) -> DebugPort {
+        Self {
+            probe: self.probe.clone(),
+            target_interface: None,
+        }
+    }
+}
+
 /// Selects a USB probe by its vendor and product ID, and optionally its interface, serial number
 /// and USB location.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -192,10 +289,30 @@ pub struct UsbSelector {
     pub interface: Option<u8>,
     /// The serial number of the debug probe to be used.
     pub serial_number: Option<String>,
-    /// USB bus ID and device address, if known. Parsing a string never sets it.
+    /// The USB port that the probe is plugged into, if known. Parsing a string never sets it.
     ///
     /// See [`UsbProbeInfo::usb_location`](crate::probe::UsbProbeInfo::usb_location).
-    pub usb_location: Option<(String, u8)>,
+    pub usb_location: Option<UsbLocation>,
+}
+
+/// A physical USB port of the host. A device keeps it when it resets or is plugged in again.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UsbLocation {
+    /// The bus, as the operating system names it.
+    pub bus: String,
+    /// The port on the root hub, followed by the port on each hub on the way to the device.
+    pub ports: Vec<u8>,
+}
+
+impl UsbLocation {
+    /// Returns the USB port of `device`. Windows does not know the port of every device.
+    pub fn of(device: &DeviceInfo) -> Option<Self> {
+        let ports = device.port_chain().to_vec();
+        (!ports.is_empty()).then(|| UsbLocation {
+            bus: device.bus_id().to_string(),
+            ports,
+        })
+    }
 }
 
 impl UsbSelector {
@@ -214,8 +331,9 @@ impl UsbSelector {
             )
         }
 
-        if let Some((bus_id, device_address)) = &self.usb_location
-            && (bus_id.as_str(), *device_address) != (info.bus_id(), info.device_address())
+        if let Some(location) = &self.usb_location
+            && (location.bus.as_str(), location.ports.as_slice())
+                != (info.bus_id(), info.port_chain())
         {
             return false;
         }
@@ -576,6 +694,27 @@ mod test {
         assert_eq!(reparsed.product_id, selector.product_id);
         assert_eq!(reparsed.interface, selector.interface);
         assert_eq!(reparsed.serial_number, selector.serial_number);
+    }
+
+    #[test]
+    fn spellings_of_one_tcp_endpoint_are_the_same_probe() {
+        let selector = |s: &str| s.parse::<DebugProbeSelector>().unwrap();
+        for (a, b) in [
+            ("tcp://cmsis-dap@Host", "tcp://cmsis-dap@host:4441"),
+            ("tcp://xvc@host", "tcp://xvc@host:2542"),
+            ("tcp://cmsis-dap@[::1]", "tcp://cmsis-dap@[::1]:4441"),
+            ("tcp://blackmagic@HOST:2022", "tcp://blackmagic@host:2022"),
+        ] {
+            assert!(selector(a).matches_selector(&selector(b)), "{a} and {b}");
+        }
+        for (a, b) in [
+            ("tcp://cmsis-dap@host", "tcp://cmsis-dap@host:2542"),
+            ("tcp://cmsis-dap@host:4441", "tcp://xvc@host:4441"),
+            ("tcp://cmsis-dap@host", "tcp://cmsis-dap@other"),
+            ("tcp://blackmagic@host", "tcp://blackmagic@host:2022"),
+        ] {
+            assert!(!selector(a).matches_selector(&selector(b)), "{a} and {b}");
+        }
     }
 
     #[test]
