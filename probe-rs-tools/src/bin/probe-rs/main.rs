@@ -340,6 +340,10 @@ fn multicall_check(args: &[OsString], want: &str) -> Option<Vec<OsString>> {
     None
 }
 
+#[cfg(feature = "remote")]
+#[global_allocator]
+static ALLOCATOR: util::memory_limit::LimitedAllocator = util::memory_limit::LimitedAllocator;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {

@@ -32,7 +32,7 @@ use crate::{
         functions::{HostFiles, ProbeAccess, RpcApp, RpcContext},
         probe_lock::{ProbeLocks, TimeLimit},
     },
-    util::{devices::Devices, logging::setup_logging},
+    util::{devices::Devices, logging::setup_logging, memory_limit},
 };
 
 /// The name of a worker process.
@@ -66,6 +66,7 @@ pub struct WorkerConfig {
     pub access: ProbeAccess,
     pub devices: Devices,
     pub lock_dir: PathBuf,
+    pub max_memory: u64,
     pub max_read_size: u64,
     pub max_upload_size: u64,
     pub max_uploads: usize,
@@ -140,10 +141,11 @@ impl Worker {
         // The process ends itself after `STOP_TIMEOUT`, unless even that fails.
         match tokio::time::timeout(STOP_TIMEOUT * 2, self.process.wait()).await {
             Ok(Ok(status)) if status.success() => {}
-            Ok(Ok(status)) if status.code() == Some(TIME_LIMIT_EXIT_CODE.into()) => {
-                return Some("the probe time limit was reached");
-            }
-            Ok(Ok(status)) => tracing::warn!("A worker process ended with {status}"),
+            Ok(Ok(status)) => match status.code().and_then(|code| u8::try_from(code).ok()) {
+                Some(TIME_LIMIT_EXIT_CODE) => return Some("the probe time limit was reached"),
+                Some(memory_limit::EXIT_CODE) => return Some("the memory limit was reached"),
+                _ => tracing::warn!("A worker process ended with {status}"),
+            },
             Ok(Err(error)) => tracing::error!("Failed to wait for a worker process: {error}"),
             Err(_) => {
                 tracing::warn!("A worker process did not stop in time, so it was killed");
@@ -184,8 +186,12 @@ async fn run(
 
     let mut config = String::new();
     io::stdin().read_line(&mut config)?;
-    let config =
+    let config: WorkerConfig =
         serde_json::from_str(&config).context("Only `probe-rs serve` can start a worker")?;
+
+    // The exit needs the standard output, which allocates when it is first used.
+    _ = io::stdout();
+    memory_limit::set_limit(config.max_memory);
 
     let expired = CancellationToken::new();
     let context = context(config, expired.clone());

@@ -63,6 +63,9 @@ pub(crate) struct ServerConfig {
     /// declared size. An RTT scan of all RAM reads it in pieces of this size. A client does not
     /// accept a reply larger than 256 MiB.
     pub max_read_size: Option<u64>,
+    /// The most memory that one connection uses, in bytes. The server closes a connection that
+    /// needs more. Memory of the USB libraries of the operating system does not count.
+    pub max_memory: Option<u64>,
     /// The most disk space that the uploaded files of one connection use at a time, in bytes. The
     /// old and the new version of a changed file are both on the server for a short time.
     pub max_upload_size: Option<u64>,
@@ -80,6 +83,7 @@ pub(crate) struct ServerConfig {
     pub trusted_proxies: Vec<IpAddr>,
 }
 
+const DEFAULT_MAX_MEMORY: u64 = 1024 * 1024 * 1024;
 const DEFAULT_MAX_READ_SIZE: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_UPLOAD_SIZE: u64 = 1024 * 1024 * 1024;
 const DEFAULT_MAX_UPLOADS: usize = 256;
@@ -108,6 +112,7 @@ impl ServerConfig {
             access,
             devices: Devices::clone(&probes.devices),
             lock_dir: probes.lock_dir.path().to_owned(),
+            max_memory: self.max_memory.unwrap_or(DEFAULT_MAX_MEMORY),
             max_read_size: self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE),
             max_upload_size: self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE),
             max_uploads: self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS),
@@ -838,7 +843,9 @@ async fn handle_unix_rpc(
             tracing::info!("Client disconnected");
         }
     }
-    worker.stop().await;
+    if let Some(reason) = worker.stop().await {
+        tracing::warn!("A Unix socket client lost the connection: {reason}");
+    }
     Ok(())
 }
 
@@ -1128,6 +1135,22 @@ mod tests {
                 "{error}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_client_over_the_memory_limit_is_told_why_it_is_disconnected() {
+        let config = ServerConfig {
+            max_memory: Some(1024),
+            ..one_connection()
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(serve_websockets(listener, config, no_devices()));
+
+        let client = probe_rs_rpc_client::connect(&url, Some(TOKEN), "test").await;
+
+        let error = client.err().unwrap().to_string();
+        assert!(error.contains("the memory limit was reached"), "{error}");
     }
 
     #[tokio::test]

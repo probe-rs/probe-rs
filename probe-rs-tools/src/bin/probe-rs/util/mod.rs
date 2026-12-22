@@ -7,6 +7,8 @@ pub mod device_settings;
 pub mod devices;
 pub mod flash;
 pub mod logging;
+#[cfg(feature = "remote")]
+pub mod memory_limit;
 pub mod meta;
 pub mod pwr;
 pub mod rtt;
