@@ -17,8 +17,8 @@ use super::{
 };
 use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
-    Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType, Endian,
-    HaltReason, InstructionSet, MemoryInterface,
+    Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, Endian, HaltReason,
+    InstructionSet, MemoryInterface,
     architecture::arm::{
         ArmError, DapAccess, FullyQualifiedApAddress,
         ap::{ApRegister, BD0, BD1, BD2, BD3, TAR, TAR2},
@@ -1071,7 +1071,7 @@ pub(crate) fn read_word_32(
     get_instruction_result(memory, base_address)
 }
 
-impl CoreInterface for Armv7ar<'_> {
+impl CoreDriver for Armv7ar<'_> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         let reg_num = address.0;
 
@@ -1273,9 +1273,7 @@ impl CoreInterface for Armv7ar<'_> {
     fn floating_point_register_count(&mut self) -> Result<usize, Error> {
         Ok(self.state.fp_reg_count)
     }
-}
 
-impl CoreDriver for Armv7ar<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -2023,11 +2021,7 @@ const VECTOR_TABLE_MASK: u32 = 32 - 1;
 ///
 /// HLT-based semihosting is preferred as it doesn't interfere with baremetal/OS/RTOS SVC usage.
 /// Spec: <https://github.com/ARM-software/abi-aa/blob/2025Q1/semihosting/semihosting.rst#the-semihosting-interface>
-fn is_semihosting_call(
-    core: &mut dyn CoreInterface,
-    lr: u32,
-    catch_hlt: bool,
-) -> Result<bool, Error> {
+fn is_semihosting_call(core: &mut dyn CoreDriver, lr: u32, catch_hlt: bool) -> Result<bool, Error> {
     // Vector table layout (32-byte aligned):
     //   0x00=Reset, 0x04=Undef, 0x08=SVC, ...
     //

@@ -2,8 +2,8 @@
 
 use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
-    CoreInterface, CoreRegister, CoreStatus, CoreType, Error, HaltReason, InstructionSet,
-    MemoryInterface, MemoryMappedRegister, Xlen,
+    CoreRegister, CoreStatus, CoreType, Error, HaltReason, InstructionSet, MemoryInterface,
+    MemoryMappedRegister, Xlen,
     architecture::riscv::sequences::RiscvDebugSequence,
     core::{
         Architecture, BreakpointCause, CoreInformation, CoreRegisters, RegisterId, RegisterValue,
@@ -58,16 +58,12 @@ fn repack_mcontrol64(raw: u64, ctrl: Mcontrol) -> u64 {
 
 // ── XlenMode trait ────────────────────────────────────────────────────────────
 
-mod sealed {
-    pub trait Sealed {}
-}
-
 /// Marker trait that distinguishes RV32 from RV64 operation.
 ///
 /// Implemented only by [`Xlen32`] and [`Xlen64`].  Methods on the trait encode
 /// all XLEN-dependent differences so that [`RiscvCore`] can be a single generic
 /// struct rather than two near-duplicate types.
-pub trait XlenMode: sealed::Sealed + 'static {
+pub(crate) trait XlenMode: 'static {
     /// The register width of this core.
     const XLEN: Xlen;
     /// Configure the communication interface for this XLEN (e.g. set 64-bit mode).
@@ -109,12 +105,9 @@ pub trait XlenMode: sealed::Sealed + 'static {
 // ── Concrete XLEN markers ─────────────────────────────────────────────────────
 
 /// Marker type selecting 32-bit RISC-V operation.
-pub struct Xlen32;
+pub(crate) struct Xlen32;
 /// Marker type selecting 64-bit RISC-V operation.
-pub struct Xlen64;
-
-impl sealed::Sealed for Xlen32 {}
-impl sealed::Sealed for Xlen64 {}
+pub(crate) struct Xlen64;
 
 impl XlenMode for Xlen32 {
     const XLEN: Xlen = Xlen::X32;
@@ -247,7 +240,7 @@ impl XlenMode for Xlen64 {
 ///
 /// Use the type aliases [`Riscv32`] and [`Riscv64`] instead of naming this
 /// type directly.
-pub struct RiscvCore<'state, X: XlenMode> {
+pub(crate) struct RiscvCore<'state, X: XlenMode> {
     interface: RiscvCommunicationInterface<'state>,
     state: &'state mut RiscvCoreState,
     /// The state of the core that is the same for every architecture.
@@ -257,9 +250,9 @@ pub struct RiscvCore<'state, X: XlenMode> {
 }
 
 /// An interface to operate a 32-bit RISC-V (RV32) core.
-pub type Riscv32<'state> = RiscvCore<'state, Xlen32>;
+pub(crate) type Riscv32<'state> = RiscvCore<'state, Xlen32>;
 /// An interface to operate a 64-bit RISC-V (RV64) core.
-pub type Riscv64<'state> = RiscvCore<'state, Xlen64>;
+pub(crate) type Riscv64<'state> = RiscvCore<'state, Xlen64>;
 
 // ── Constructors (XLEN-specific) ──────────────────────────────────────────────
 
@@ -466,9 +459,9 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
     }
 }
 
-// ── CoreInterface and CoreDriver implementations ─────────────────────────────
+// ── CoreDriver implementation ─────────────────────────────
 
-impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
+impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         self.with_fpu_for(address, |interface| interface.read_csr(address.0))
             .map(X::csr_to_register_value)
@@ -538,9 +531,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
             InstructionSet::Riscv { f: true, .. }
         ))
     }
-}
 
-impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }

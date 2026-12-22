@@ -92,8 +92,32 @@ pub trait CoreInterface: MemoryInterface {
     }
 }
 
-/// The execution control of a core, implemented by each architecture. [`Core`] drives it.
-pub(crate) trait CoreDriver: CoreInterface {
+/// The registers, memory and execution control of a core, implemented by each architecture.
+/// [`Core`] drives it, and adds what is the same for every architecture.
+pub(crate) trait CoreDriver: MemoryInterface {
+    // See `CoreInterface` for these methods.
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error>;
+    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error>;
+    fn registers(&self) -> &'static CoreRegisters;
+    fn program_counter(&self) -> &'static CoreRegister;
+    fn frame_pointer(&self) -> &'static CoreRegister;
+    fn stack_pointer(&self) -> &'static CoreRegister;
+    fn return_address(&self) -> &'static CoreRegister;
+    fn architecture(&self) -> Architecture;
+    fn core_type(&self) -> CoreType;
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error>;
+    fn endianness(&mut self) -> Result<Endian, Error> {
+        Ok(Endian::Little)
+    }
+    fn fpu_support(&mut self) -> Result<bool, Error>;
+    fn floating_point_register_count(&mut self) -> Result<usize, Error>;
+    fn is_64_bit(&self) -> bool {
+        false
+    }
+    fn spill_registers(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// Returns the state of the core that is the same for every architecture.
     fn common_state(&self) -> &CommonCoreState;
 
