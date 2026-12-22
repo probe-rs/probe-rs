@@ -46,7 +46,7 @@ mod login;
 pub(crate) struct ServerConfig {
     pub users: Vec<ServerUser>,
     #[serde(default)]
-    pub user_defaults: UserDefaults,
+    pub user_defaults: UserSettings,
     pub address: Option<String>,
     pub port: Option<u16>,
     pub cycle_power: bool,
@@ -104,14 +104,16 @@ impl ServerConfig {
 
     /// The probes that `user` may use.
     fn access_of<'a>(&'a self, user: &'a ServerUser) -> &'a ProbeAccess {
-        user.access
+        user.settings
+            .access
             .as_ref()
             .unwrap_or_else(|| self.default_access())
     }
 
     /// The most connections that `user` may have open.
     fn max_connections_of(&self, user: &ServerUser) -> usize {
-        user.max_connections
+        user.settings
+            .max_connections
             .or(self.user_defaults.max_connections)
             .unwrap_or(DEFAULT_MAX_CONNECTIONS)
     }
@@ -146,19 +148,22 @@ impl ServerConfig {
     }
 }
 
-/// The settings of the users that do not set their own. A user's setting replaces the default as a
-/// whole.
+/// The settings that a user inherits from `user_defaults` when the user does not set them. A user's
+/// setting replaces the default as a whole.
 // The fields have no default value, because `load_config` would merge it into the value of a file.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct UserDefaults {
-    /// The probes of these users, and of the status page: none, unless set. A Unix socket client
-    /// can use every probe.
+pub(crate) struct UserSettings {
+    /// The probes that the user may use, and in `user_defaults` also the probes of the status
+    /// page: none, unless set. A Unix socket client can use every probe.
     pub access: Option<ProbeAccess>,
-    /// The most connections that each of these users has open at a time: 8, unless set.
+    /// The most connections that the user has open at a time: 8, unless set. A connection that the
+    /// client lost counts until the server stops getting answers to its pings.
     pub max_connections: Option<usize>,
 }
 
+// serde does not officially support `flatten` with `deny_unknown_fields`. The attribute here
+// rejects unknown keys of a user, and the one on `UserSettings` those of `user_defaults`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerUser {
@@ -166,11 +171,8 @@ pub(crate) struct ServerUser {
     /// The secret that the client proves it knows. `probe-rs serve --new-token` prints a random
     /// one.
     pub token: String,
-    /// The probes that the user may use, in place of the `access` of `user_defaults`.
-    pub access: Option<ProbeAccess>,
-    /// The most connections that the user has open at a time. A connection that the client lost
-    /// counts until the server stops getting answers to its pings.
-    pub max_connections: Option<usize>,
+    #[serde(flatten)]
+    pub settings: UserSettings,
 }
 
 impl ServerUser {
@@ -882,6 +884,8 @@ mod tests {
         );
 
         assert!(with_defaults("{ deny = [\"0483:3748:A\"] }").is_none());
+        assert!(config(&format!("{users}\nmax_connection = 1")).is_none());
+        assert!(config(&format!("{users}\n[user_defaults]\nmax_connection = 1")).is_none());
     }
 
     #[test]
@@ -889,8 +893,10 @@ mod tests {
         let user = |max_connections| ServerUser {
             name: "user".to_owned(),
             token: TOKEN.to_owned(),
-            access: None,
-            max_connections,
+            settings: UserSettings {
+                access: None,
+                max_connections,
+            },
         };
         let mut config = ServerConfig::default();
         assert_eq!(config.max_connections_of(&user(None)), 8);
@@ -1098,8 +1104,10 @@ mod tests {
             users: vec![ServerUser {
                 name: "user".to_owned(),
                 token: TOKEN.to_owned(),
-                access: Some(ProbeAccess::All),
-                max_connections: Some(1),
+                settings: UserSettings {
+                    access: Some(ProbeAccess::All),
+                    max_connections: Some(1),
+                },
             }],
             // Without `X-Forwarded-For`, the test clients count only toward the total.
             trusted_proxies: vec![IpAddr::from([127, 0, 0, 1])],
