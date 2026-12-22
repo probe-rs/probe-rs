@@ -14,7 +14,7 @@ use crate::{
             v1::valid_access_ports,
         },
         communication_interface::{ArmDebugInterface, SwdSequence},
-        dp::{DpAddress, DpRegisterAddress},
+        dp::{Abort, DpAddress, DpRegister, DpRegisterAddress},
         memory::ArmMemoryInterface,
         sequences::ArmDebugSequence,
         valid_32bit_arm_address,
@@ -811,14 +811,41 @@ impl<D: StLinkUsb> StLink<D> {
     fn get_last_rw_status(&mut self) -> Result<(), StlinkError> {
         let mut receive_buffer = [0u8; 12];
 
-        self.send_jtag_command(
+        let result = self.send_jtag_command(
             &[commands::JTAG_COMMAND, commands::JTAG_GETLASTRWSTATUS2],
             &[],
             &mut receive_buffer,
             TIMEOUT,
-        )?;
+        );
 
-        Ok(())
+        if let Err(error @ StlinkError::CommandFailed(_)) = &result
+            && !is_wait_error(error)
+        {
+            self.clear_sticky_errors();
+        }
+
+        result
+    }
+
+    /// Clears the sticky error flags of the debug port. While one is set, every AP access fails.
+    ///
+    /// Old firmware (seen with V2J31) doesn't do this after a failed memory access.
+    fn clear_sticky_errors(&mut self) {
+        // A JTAG-DP clears the flags through CTRL/STAT, which isn't done here.
+        if self.protocol.is_jtag() {
+            return;
+        }
+
+        let mut abort = Abort(0);
+        abort.set_orunerrclr(true);
+        abort.set_wderrclr(true);
+        abort.set_stkerrclr(true);
+        abort.set_stkcmpclr(true);
+
+        // The caller reports the failed access, which matters more than this error.
+        if let Err(error) = self.write_register(DP_PORT, Abort::ADDRESS.into(), abort.into()) {
+            tracing::warn!("Failed to clear the sticky errors: {error}");
+        }
     }
 
     /// Reads the DAP register on the specified port and address.
