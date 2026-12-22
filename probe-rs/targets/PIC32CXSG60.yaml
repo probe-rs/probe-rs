@@ -3,14 +3,20 @@ manufacturer:
   id: 0x1f
   cc: 0x0
 chip_detection:
-- !AtsamDsu
-  processor: 6
-  family: 3
-  series: 0
-  # All variants have the max 1MB+256KB configuration
-  variants:
-    0x0: PIC32CX1025SG60128 # 128 pin
-    0x1: PIC32CX1025SG60100 # 100 pin
+- !IdRegister
+  architecture: !Arm
+    rom_table_part: 0xcd0
+  fingerprint:
+  - address: 0x41002118 # DSU DID
+    mask: 0xffbf0000
+    value: 0x61800000
+  selector:
+    address: 0x41002118 # DSU DID
+    mask: 0x000000ff
+    # All variants have the max 1MB+256KB configuration
+    variants:
+      0x00: PIC32CX1025SG60128 # 128 pin
+      0x01: PIC32CX1025SG60100 # 100 pin
 variants:
 - name: PIC32CX1025SG60100
   cores:

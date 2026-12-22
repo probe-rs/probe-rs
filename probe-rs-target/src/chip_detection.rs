@@ -4,32 +4,23 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_with::rust::maps_duplicate_key_is_error;
 
-use crate::serialize::{hex_keys_indexmap, hex_u_int};
+use jep106::JEP106Code;
+
+use crate::ApAddress;
+use crate::serialize::{hex_jep106_option, hex_keys_indexmap, hex_option, hex_u_int};
 
 /// Vendor-specific chip detection information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ChipDetectionMethod {
-    /// Microchip ATSAM chip detection information.
-    AtsamDsu(AtsamDsuDetection),
+    /// Chip detection by identification registers in memory.
+    IdRegister(IdRegisterDetection),
 
     /// Microchip DSU DID chip detection information, for DIDs with the PNMID/PNDID layout.
     MicrochipDsuDid(MicrochipDsuDidDetection),
 
-    /// Espressif chip detection information.
-    Espressif(EspressifDetection),
-
-    /// Nordic Semiconductor FICR CONFIGID-based chip detection information.
-    NordicConfigId(NordicConfigIdDetection),
-
-    /// Nordic Semiconductor FICR INFO-based chip detection information.
-    NordicFicrInfo(NordicFicrDetection),
-
     /// Infineon XMC4000 SCU chip detection information.
     InfineonXmcScu(InfineonXmcScuDetection),
-
-    /// Infineon PSOC silicon ID chip detection information.
-    InfineonPsocSiid(InfineonPsocSiidDetection),
 
     /// Renesas RA chip detection information.
     RenesasPnr(RenesasPnrDetection),
@@ -37,23 +28,17 @@ pub enum ChipDetectionMethod {
     /// WCH-Link probe-firmware-based chip detection.
     WchLink(WchLinkDetection),
 
-    /// NXP MCXA SYSCON identification registers.
-    NxpMcxa(NxpMcxaDetection),
-
     /// Wuhan Xinyuan CW32 factory digital-signature detection.
     Cw32Signature(Cw32SignatureDetection),
 
     /// Texas Instruments ICEPick and FCFG1 USER_ID chip detection information.
     TiIcepick(TiIcepickDetection),
-
-    /// Texas Instruments CFG-AP chip detection information.
-    TiCfgAp(TiCfgApDetection),
 }
 
 impl ChipDetectionMethod {
-    /// Returns the ATSAM detection information if available.
-    pub fn as_atsam_dsu(&self) -> Option<&AtsamDsuDetection> {
-        if let Self::AtsamDsu(v) = self {
+    /// Returns the identification register detection information if available.
+    pub fn as_id_register(&self) -> Option<&IdRegisterDetection> {
+        if let Self::IdRegister(v) = self {
             Some(v)
         } else {
             None
@@ -69,45 +54,9 @@ impl ChipDetectionMethod {
         }
     }
 
-    /// Returns the Espressif detection information if available.
-    pub fn as_espressif(&self) -> Option<&EspressifDetection> {
-        if let Self::Espressif(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    /// Returns the Nordic CONFIGID detection information if available.
-    pub fn as_nordic_configid(&self) -> Option<&NordicConfigIdDetection> {
-        if let Self::NordicConfigId(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    /// Returns the Nordic FICR detection information if available.
-    pub fn as_nordic_ficr(&self) -> Option<&NordicFicrDetection> {
-        if let Self::NordicFicrInfo(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
     /// Returns the Infineon XMC SCU detection information if available.
     pub fn as_infineon_xmc_scu(&self) -> Option<&InfineonXmcScuDetection> {
         if let Self::InfineonXmcScu(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    /// Returns the Infineon PSOC silicon ID detection information if available.
-    pub fn as_infineon_psoc_siid(&self) -> Option<&InfineonPsocSiidDetection> {
-        if let Self::InfineonPsocSiid(v) = self {
             Some(v)
         } else {
             None
@@ -142,25 +91,6 @@ impl ChipDetectionMethod {
     }
 }
 
-/// Microchip ATSAM chip detection information when the device contains a DSU.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AtsamDsuDetection {
-    /// DSU DID register, Processor field
-    pub processor: u8,
-
-    /// DSU DID register, Family field
-    pub family: u8,
-
-    /// DSU DID register, Series field
-    pub series: u8,
-
-    /// Devsel => Target field value
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub variants: IndexMap<u8, String>,
-}
-
 /// Microchip chip detection information when the device contains a DSU whose DID register has the
 /// VER, PNMID, PNDID, MANID and FV fields, such as the PIC32CM PL10.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,60 +110,248 @@ pub struct MicrochipDsuDidDetection {
     pub variants: IndexMap<u8, String>,
 }
 
-/// Espressif chip detection information.
+/// Chip detection by identification registers in memory, in an access port or in the debug port.
+///
+/// The method is tried on the chips that its architecture describes. Each register of the
+/// fingerprint is read in the order listed and must hold its value, and then the target is selected
+/// by a selector register, or directly. A fingerprint register listed first can keep the next
+/// registers from being read, e.g. on chips where reading them would fault.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(
+    try_from = "UncheckedIdRegisterDetection",
+    into = "UncheckedIdRegisterDetection"
+)]
+pub struct IdRegisterDetection {
+    /// The chips that the method is tried on, and how their registers are read.
+    pub architecture: IdArchitecture,
+
+    /// The registers that must hold a value.
+    pub fingerprint: Vec<IdFingerprint>,
+
+    /// How the target is selected.
+    pub selection: IdSelection,
+}
+
+/// How an [`IdRegisterDetection`] selects the target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdSelection {
+    /// The register that selects the target.
+    Selector(IdSelector),
+
+    /// The target, when the architecture and the fingerprint already identify it.
+    Target(String),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UncheckedIdRegisterDetection {
+    architecture: IdArchitecture,
+    #[serde(default)]
+    fingerprint: Vec<IdFingerprint>,
+    #[serde(default)]
+    selector: Option<IdSelector>,
+    #[serde(default)]
+    target: Option<String>,
+}
+
+impl From<IdRegisterDetection> for UncheckedIdRegisterDetection {
+    fn from(detection: IdRegisterDetection) -> Self {
+        let (selector, target) = match detection.selection {
+            IdSelection::Selector(selector) => (Some(selector), None),
+            IdSelection::Target(target) => (None, Some(target)),
+        };
+        UncheckedIdRegisterDetection {
+            architecture: detection.architecture,
+            fingerprint: detection.fingerprint,
+            selector,
+            target,
+        }
+    }
+}
+
+impl TryFrom<UncheckedIdRegisterDetection> for IdRegisterDetection {
+    type Error = String;
+
+    fn try_from(unchecked: UncheckedIdRegisterDetection) -> Result<Self, Self::Error> {
+        let selection = match (unchecked.selector, unchecked.target) {
+            (Some(selector), None) => IdSelection::Selector(selector),
+            (None, Some(target)) => IdSelection::Target(target),
+            (Some(_), Some(_)) => {
+                return Err("expected either `selector` or `target`, found both".to_owned());
+            }
+            (None, None) => return Err("expected either `selector` or `target`".to_owned()),
+        };
+        let detection = IdRegisterDetection {
+            architecture: unchecked.architecture,
+            fingerprint: unchecked.fingerprint,
+            selection,
+        };
+
+        let architecture = &detection.architecture;
+        for register in &detection.fingerprint {
+            check_location(architecture, register.space, register.address)?;
+            if register.value & !register.mask != 0 {
+                return Err(format!(
+                    "the fingerprint register at {:#x} has a value {:#x} with bits outside of its mask {:#x}",
+                    register.address, register.value, register.mask
+                ));
+            }
+        }
+
+        if let IdSelection::Selector(selector) = &detection.selection {
+            check_location(architecture, selector.space, selector.address)?;
+            if selector.variants.is_empty() {
+                return Err(format!(
+                    "the selector register at {:#x} has no variants",
+                    selector.address
+                ));
+            }
+            for key in selector.variants.keys() {
+                if key & !selector.mask != 0 {
+                    return Err(format!(
+                        "the selector register at {:#x} has a variant {key:#x} with bits outside of its mask {:#x}",
+                        selector.address, selector.mask
+                    ));
+                }
+            }
+        }
+
+        Ok(detection)
+    }
+}
+
+fn check_location(
+    architecture: &IdArchitecture,
+    space: RegisterSpace,
+    address: u64,
+) -> Result<(), String> {
+    if space != RegisterSpace::Memory && !matches!(architecture, IdArchitecture::Arm(_)) {
+        return Err(format!(
+            "the {space:?} register at {address:#x} needs the `Arm` architecture"
+        ));
+    }
+    if space == RegisterSpace::Dp && address > 0xff {
+        return Err(format!(
+            "the DP register address {address:#x} must be at most 0xff"
+        ));
+    }
+    Ok(())
+}
+
+/// The chips that an [`IdRegisterDetection`] is tried on, and how their registers are read.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum IdArchitecture {
+    /// ARM chips, identified by their ROM table.
+    Arm(ArmIdArchitecture),
+
+    /// RISC-V and Xtensa chips, identified by the IDCODE of their JTAG TAP.
+    Jtag(JtagIdArchitecture),
+}
+
+/// The ARM chips that an [`IdRegisterDetection`] is tried on, and how their registers are read.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArmIdArchitecture {
+    /// Manufacturer that the ROM table must report. Checks for the family's manufacturer code if
+    /// not set.
+    #[serde(default, serialize_with = "hex_jep106_option")]
+    pub rom_table_manufacturer: Option<JEP106Code>,
+
+    /// Part number that the ROM table must report. Any part number matches if not set.
+    #[serde(default, serialize_with = "hex_option")]
+    pub rom_table_part: Option<u16>,
+
+    /// The access port to read the registers through. If not set, uses the access port whose ROM
+    /// table identified the chip.
+    #[serde(default)]
+    pub ap: Option<ApAddress>,
+}
+
+/// The JTAG chips that an [`IdRegisterDetection`] is tried on. Their registers are in memory.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EspressifDetection {
-    /// Debug module IDCODE
+pub struct JtagIdArchitecture {
+    /// The IDCODE that the TAP must report.
     #[serde(serialize_with = "hex_u_int")]
     pub idcode: u32,
+}
 
-    /// Address of the magic chip value
+/// A fingerprint register, which must hold a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdFingerprint {
+    /// Where the register is, in memory if not set.
+    #[serde(default)]
+    pub space: RegisterSpace,
+
+    /// Address of the register, in its space.
     #[serde(serialize_with = "hex_u_int")]
-    pub magic_address: u32,
+    pub address: u64,
 
-    /// Magic chip value => Target name.
-    ///
-    /// Can be empty if the IDCODE is chip-unique and the family has a single variant.
+    /// The bits of the register that are compared with `value`. All bits if not set.
+    #[serde(default = "all_bits", serialize_with = "hex_u_int")]
+    pub mask: u32,
+
+    /// The value that the bits of the register in `mask` must hold.
+    #[serde(serialize_with = "hex_u_int")]
+    pub value: u32,
+}
+
+impl IdFingerprint {
+    /// Returns whether the register `value` holds the value that it must hold.
+    pub fn matches(&self, value: u32) -> bool {
+        value & self.mask == self.value
+    }
+}
+
+/// The register that selects the target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdSelector {
+    /// Where the register is, in memory if not set.
+    #[serde(default)]
+    pub space: RegisterSpace,
+
+    /// Address of the register, in its space.
+    #[serde(serialize_with = "hex_u_int")]
+    pub address: u64,
+
+    /// The bits of the register that select the target. All bits if not set.
+    #[serde(default = "all_bits", serialize_with = "hex_u_int")]
+    pub mask: u32,
+
+    /// The bits of the register in `mask` => Target name.
     #[serde(serialize_with = "hex_keys_indexmap")]
     #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
     pub variants: IndexMap<u32, String>,
 }
 
-/// Nordic FICR CONFIGID-based chip detection information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NordicConfigIdDetection {
-    /// FICR CONFIGID address
-    #[serde(serialize_with = "hex_u_int")]
-    pub configid_address: u32,
-
-    /// CONFIGID.HWID => Target name.
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub hwid: IndexMap<u32, String>,
+impl IdSelector {
+    /// Returns the name of the target that the register `value` selects.
+    pub fn variant(&self, value: u32) -> Option<&str> {
+        self.variants.get(&(value & self.mask)).map(String::as_str)
+    }
 }
 
-/// Nordic FICR INFO-based chip detection information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NordicFicrDetection {
-    /// FICR INFO.PART address
-    #[serde(serialize_with = "hex_u_int")]
-    pub part_address: u32,
+fn all_bits() -> u32 {
+    u32::MAX
+}
 
-    /// FICR INFO.VARIANT address
-    #[serde(serialize_with = "hex_u_int")]
-    pub variant_address: u32,
+/// Where an identification register is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RegisterSpace {
+    /// In memory. On ARM, read through the access port of the method.
+    #[default]
+    Memory,
 
-    /// The value of INFO.PART
-    #[serde(serialize_with = "hex_u_int")]
-    pub part: u32,
+    /// A register of the access port of the method. Its address is the register address in the
+    /// access port.
+    Ap,
 
-    /// INFO.VARIANT => Target name.
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub variants: IndexMap<u32, String>,
+    /// A register of the debug port, read whatever its version is. Its address is
+    /// `bank << 4 | address`, e.g. `0x24` for TARGETID.
+    Dp,
 }
 
 /// Infineon XMC4000 SCU chip detection information.
@@ -252,20 +370,6 @@ pub struct InfineonXmcScuDetection {
     // Intentionally not hex-keyed, sizes look better in decimal.
     #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
     pub variants: IndexMap<u32, String>,
-}
-
-/// Infineon PSOC SIID chip detection information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InfineonPsocSiidDetection {
-    /// Chip family ID
-    #[serde(serialize_with = "hex_u_int")]
-    pub family_id: u16,
-
-    /// Silicon ID => Target name.
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub silicon_ids: IndexMap<u16, String>,
 }
 
 /// Renesas RA chip detection information.
@@ -326,24 +430,6 @@ pub struct ObCodeRamSplit {
     pub variants: IndexMap<u8, String>,
 }
 
-/// NXP MCXA chip detection using the SYSCON JTAG_ID and DEVICE_TYPE registers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NxpMcxaDetection {
-    /// Address of SYSCON.JTAG_ID. DEVICE_TYPE is the following 32-bit register.
-    #[serde(serialize_with = "hex_u_int")]
-    pub register_address: u32,
-
-    /// Expected JTAG_ID, excluding its revision field (bits 31:28).
-    #[serde(serialize_with = "hex_u_int")]
-    pub jtag_id: u32,
-
-    /// DEVICE_TYPE.DEVICE_TYPE_NUM (bits 15:0) => Target name.
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub variants: IndexMap<u16, String>,
-}
-
 /// Wuhan Xinyuan (CMSemicon) CW32 chip detection via the factory
 /// digital-signature region.
 ///
@@ -396,12 +482,145 @@ pub struct TiUserIdVariant {
     pub target: String,
 }
 
-/// Texas Instruments chip detection information from the CFG-AP PARTID register.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TiCfgApDetection {
-    /// PARTID variant and part fields (bits 23:0) => Target name.
-    #[serde(serialize_with = "hex_keys_indexmap")]
-    #[serde(deserialize_with = "maps_duplicate_key_is_error::deserialize")]
-    pub variants: IndexMap<u32, String>,
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id_register(yaml: &str) -> Result<IdRegisterDetection, yaml_serde::Error> {
+        yaml_serde::from_str(yaml)
+    }
+
+    const DID: &str = "
+        architecture: !Arm
+          rom_table_part: 0xcd0
+        fingerprint:
+        - address: 0x10000100
+          value: 0x52805
+        - address: 0x41002018
+          mask: 0xffbf0000
+          value: 0x61840000
+        selector:
+          address: 0x41002018
+          mask: 0xff
+          variants:
+            0x0: ChipA
+            0x1: ChipB";
+
+    #[test]
+    fn id_register_masks() {
+        let method: ChipDetectionMethod =
+            yaml_serde::from_str(&format!("!IdRegister\n{DID}")).unwrap();
+        let method = method.as_id_register().unwrap();
+        let IdArchitecture::Arm(arm) = &method.architecture else {
+            panic!("expected the Arm architecture: {method:?}");
+        };
+        assert_eq!(arm.rom_table_part, Some(0xcd0));
+
+        let [part, did] = &method.fingerprint[..] else {
+            panic!("expected two fingerprint registers: {method:?}");
+        };
+        assert!(part.matches(0x52805));
+        assert!(!part.matches(0x52806));
+
+        // Bit 22 and bits 15:0 are not compared.
+        assert!(did.matches(0x61c4_5501));
+        assert!(!did.matches(0x6185_0001));
+
+        let IdSelection::Selector(selector) = &method.selection else {
+            panic!("expected a selector: {method:?}");
+        };
+        assert_eq!(selector.variant(0x61c4_5501), Some("ChipB"));
+        assert_eq!(selector.variant(0x6184_0002), None);
+    }
+
+    #[test]
+    fn id_register_jtag_target() {
+        let method =
+            id_register("{ architecture: !Jtag { idcode: 0x5c25 }, target: ChipA }").unwrap();
+        let IdArchitecture::Jtag(jtag) = &method.architecture else {
+            panic!("expected the Jtag architecture: {method:?}");
+        };
+        assert_eq!(jtag.idcode, 0x5c25);
+        assert!(method.fingerprint.is_empty());
+        assert_eq!(method.selection, IdSelection::Target("ChipA".to_owned()));
+
+        let yaml = yaml_serde::to_string(&method).unwrap();
+        let round_tripped = id_register(&yaml.replace('\'', "")).unwrap();
+        assert_eq!(round_tripped.selection, method.selection);
+    }
+
+    #[test]
+    fn id_register_round_trips() {
+        let method = id_register(DID).unwrap();
+        let yaml = yaml_serde::to_string(&method).unwrap();
+        let round_tripped = id_register(&yaml.replace('\'', "")).unwrap();
+        assert_eq!(round_tripped.fingerprint, method.fingerprint);
+        assert_eq!(round_tripped.selection, method.selection);
+    }
+
+    #[test]
+    fn id_register_rejects_invalid_methods() {
+        for (method, error) in [
+            ("{ architecture: !Arm {} }", "either `selector` or `target`"),
+            (
+                "{ architecture: !Arm {}, selector: { address: 0x0, variants: { 0x1: A } }, target: A }",
+                "found both",
+            ),
+            (
+                "{ architecture: !Jtag { idcode: 0x5c25 }, selector: { space: ap, address: 0x0, variants: { 0x1: A } } }",
+                "needs the `Arm` architecture",
+            ),
+            (
+                "{ architecture: !Jtag { idcode: 0x5c25 }, fingerprint: [{ space: dp, address: 0x24, value: 0x1 }], target: A }",
+                "needs the `Arm` architecture",
+            ),
+            ("{ target: A }", "missing field `architecture`"),
+            (
+                "{ architecture: !Arm {}, fingerprint: [{ address: 0x0 }], selector: { address: 0x0, variants: { 0x1: A } } }",
+                "missing field `value`",
+            ),
+            (
+                "{ architecture: !Arm {}, selector: { address: 0x0, variants: {} } }",
+                "has no variants",
+            ),
+            (
+                "{ architecture: !Arm {}, selector: { address: 0x0, variants: { 0x1: A, 0x1: B } } }",
+                "duplicate",
+            ),
+            (
+                "{ architecture: !Arm {}, fingerprint: [{ address: 0x0, mask: 0xf0, value: 0x1 }], selector: { address: 0x0, variants: { 0x1: A } } }",
+                "bits outside of its mask",
+            ),
+            (
+                "{ architecture: !Arm {}, selector: { address: 0x0, mask: 0xf0, variants: { 0x1: A } } }",
+                "bits outside of its mask",
+            ),
+            (
+                "{ architecture: !Arm {}, selector: { space: dp, address: 0x100, variants: { 0x1: A } } }",
+                "at most 0xff",
+            ),
+            (
+                "{ architecture: !Arm { part: 0x1 }, selector: { address: 0x0, variants: { 0x1: A } } }",
+                "unknown field `part`",
+            ),
+        ] {
+            let result = id_register(method);
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|e| e.to_string().contains(error)),
+                "{method}: {result:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "postcard")]
+    #[test]
+    fn id_register_postcard_round_trips() {
+        let method = id_register(DID).unwrap();
+        let bytes = postcard::to_stdvec(&method).unwrap();
+        let round_tripped: IdRegisterDetection = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(round_tripped.fingerprint, method.fingerprint);
+        assert_eq!(round_tripped.selection, method.selection);
+    }
 }

@@ -3,6 +3,11 @@ name: SiFive FU740
 manufacturer:
   id: 0x9
   cc: 0x9
+chip_detection:
+- !IdRegister
+  architecture: !Jtag
+    idcode: 0x20000913 # Version 2, part 0, SiFive
+  target: FU740-C000
 variants:
 - name: FU740-C000
   cores:

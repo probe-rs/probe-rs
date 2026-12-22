@@ -3,11 +3,13 @@ manufacturer:
   id: 0x12
   cc: 0xc
 chip_detection:
-- !Espressif
-  idcode: 0x120034e5
-  magic_address: 0x40001000
-  variants:
-    0x7c6: esp32s2
+- !IdRegister
+  architecture: !Jtag
+    idcode: 0x120034e5
+  selector:
+    address: 0x40001000 # Chip magic value
+    variants:
+      0x7c6: esp32s2
 variants:
 - name: esp32s2
   cores:

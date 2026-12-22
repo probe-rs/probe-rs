@@ -3,21 +3,26 @@ manufacturer:
   id: 0x41
   cc: 0x0
 chip_detection:
-- !InfineonPsocSiid
-  family_id: 0x124
-  silicon_ids:
-    0xf100: PSC3M6GES3AHQ1
-    0xf101: PSC3P6GES3AHQ1
-    0xf102: PSC3M6FDS2AHQ1
-    0xf103: PSC3P6FDS2AHQ1
-    0xf104: PSC3M6GES3AFQ1
-    0xf105: PSC3P6GES3AFQ1
-    0xf106: PSC3M6FDS2AFQ1
-    0xf107: PSC3P6FDS2AFQ1
-    0xf108: PSC3M6GES3ACQ1
-    0xf109: PSC3P6GES3ACQ1
-    0xf10a: PSC3M6FDS2ACQ1
-    0xf10b: PSC3P6FDS2ACQ1
+- !IdRegister
+  architecture: !Arm
+    rom_table_part: 0x124
+  selector:
+    space: dp
+    address: 0x24 # TARGETID
+    mask: 0x0ffff000
+    variants:
+      0xf100000: PSC3M6GES3AHQ1
+      0xf101000: PSC3P6GES3AHQ1
+      0xf102000: PSC3M6FDS2AHQ1
+      0xf103000: PSC3P6FDS2AHQ1
+      0xf104000: PSC3M6GES3AFQ1
+      0xf105000: PSC3P6GES3AFQ1
+      0xf106000: PSC3M6FDS2AFQ1
+      0xf107000: PSC3P6FDS2AFQ1
+      0xf108000: PSC3M6GES3ACQ1
+      0xf109000: PSC3P6GES3ACQ1
+      0xf10a000: PSC3M6FDS2ACQ1
+      0xf10b000: PSC3P6FDS2ACQ1
 generated_from_pack: true
 pack_file_release: 1.2.0
 variants:
