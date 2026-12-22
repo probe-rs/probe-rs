@@ -292,6 +292,13 @@ impl DebugPort {
             target_interface,
         }
     }
+
+    /// Returns whether both debug ports are on the same probe.
+    ///
+    /// Two probes are the same if neither the USB port nor the serial number tells them apart.
+    pub fn same_probe(&self, other: &DebugPort) -> bool {
+        self.probe == other.probe
+    }
 }
 
 /// Selects a USB probe by its vendor and product ID, and optionally its interface, serial number

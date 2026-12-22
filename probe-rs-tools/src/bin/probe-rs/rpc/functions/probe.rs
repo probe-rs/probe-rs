@@ -1,11 +1,12 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use futures_util::FutureExt as _;
 use postcard_rpc::{header::VarHeader, server::Sender};
 use probe_rs::config::TargetSelector;
 use probe_rs::meta::ImageChip;
 use probe_rs::probe::{
-    DebugProbeSelector, Probe,
+    DebugProbeInfo, DebugProbeSelector, Probe, ProbeTransport,
     list::{Lister, default_probe_index},
 };
 use probe_rs_rpc::file::ServerPath;
@@ -15,7 +16,7 @@ use probe_rs_rpc::probe::{
 };
 
 use crate::rpc::SharedTargetSerial;
-use crate::rpc::functions::{RpcContext, RpcSpawnContext, WireTxImpl};
+use crate::rpc::functions::{HostFiles, RpcContext, RpcSpawnContext, WireTxImpl};
 use crate::rpc::probe_broker::ProbeLease;
 use crate::util::common_options::{
     LoadedProbeOptions, OPEN_RETRY_INTERVAL, OperationError, ProbeOptions,
@@ -90,14 +91,13 @@ async fn attach_impl(ctx: RpcSpawnContext, request: AttachRequest) -> RpcResult<
 
     let attempt = {
         let ctx = ctx.clone();
-        let selector = selector.clone();
         let target_serial = target_serial.clone();
-        move || {
+        move |probe: &DebugProbeInfo| {
             attach_once(
                 ctx.clone(),
                 probe_options.clone(),
                 image_chip.as_ref(),
-                selector.clone(),
+                probe,
                 request.resume_target,
                 serial_config.as_ref(),
                 &target_serial,
@@ -157,45 +157,68 @@ impl<T> OpenResult<T> {
     }
 }
 
-/// Leases the probe of `selector`, then runs `attempt` until it opens the probe, the probe
-/// fails for good, or `wait_for_probe` runs out. `operation` names the operation in the
+/// Finds and leases the probe of `selector`, then runs `attempt` until it opens the probe, the
+/// probe fails for good, or `wait_for_probe` runs out. `operation` names the operation in the
 /// error when the request is cancelled.
 pub(super) async fn open_with_retry<T: Send + 'static>(
     ctx: &RpcSpawnContext,
     selector: &DebugProbeSelector,
     wait_for_probe: Duration,
     operation: &str,
-    attempt: impl Fn() -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static,
+    attempt: impl Fn(&DebugProbeInfo) -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static,
 ) -> RpcResult<OpenResult<T>> {
     let cancel = ctx.cancellation_token();
     let cancelled = || Err(format!("{operation} cancelled").into());
 
-    let acquire = ctx.acquire_probe(selector);
-    let lease = tokio::select! {
-        granted = tokio::time::timeout(wait_for_probe, acquire) => match granted {
-            Ok(lease) => lease,
-            Err(_) => return Ok(OpenResult::InUse),
-        },
-        _ = cancel.cancelled() => return cancelled(),
-    };
-
     let attempt = Arc::new(attempt);
     let start = Instant::now();
+    let mut held: Option<ProbeLease> = None;
 
     loop {
-        let result = {
-            let attempt = attempt.clone();
-            tokio::task::spawn_blocking(move || attempt())
-                .await
-                .unwrap()?
-        };
-
         // Only the outcome of the last attempt is reported, so that the caller
         // learns why the probe is unusable now, not why it was earlier.
-        let failure = match result {
-            Ok(opened) => return Ok(OpenResult::Opened(opened, lease)),
-            Err(OpenFailure::ProbeGone) => None,
-            Err(OpenFailure::Failed(error)) => Some(error),
+        let failure = match find_probe(ctx, selector).await? {
+            // The lease stays, because a probe that another process holds can drop out of the list.
+            None => None,
+            Some(probe) => {
+                if ctx.host_files == HostFiles::Deny && reaches_other_debug_ports(&probe) {
+                    return Err(
+                        "The CMSIS-DAP v1 interface of this probe also reaches its other \
+                                targets. Select a CMSIS-DAP v2 interface."
+                            .into(),
+                    );
+                }
+
+                let port = probe.debug_port();
+                let mut acquire = std::pin::pin!(ctx.acquire_probe(&probe));
+                let lease = held.take().filter(|lease| *lease.port() == port);
+                let Some(lease) = lease.or_else(|| acquire.as_mut().now_or_never()) else {
+                    let remaining = wait_for_probe.saturating_sub(start.elapsed());
+                    held = tokio::select! {
+                        granted = tokio::time::timeout(remaining, acquire) => match granted {
+                            Ok(lease) => Some(lease),
+                            Err(_) => return Ok(OpenResult::InUse),
+                        },
+                        _ = cancel.cancelled() => return cancelled(),
+                    };
+                    // Another probe can be in its place after the wait.
+                    continue;
+                };
+
+                let attempt = attempt.clone();
+                let probe = probe.clone();
+                // The attempt runs on when the client disconnects, so it keeps the lease until then.
+                let (result, lease) = tokio::task::spawn_blocking(move || (attempt(&probe), lease))
+                    .await
+                    .unwrap();
+                let failure = match result? {
+                    Ok(opened) => return Ok(OpenResult::Opened(opened, lease)),
+                    Err(OpenFailure::ProbeGone) => None,
+                    Err(OpenFailure::Failed(error)) => Some(error),
+                };
+                held = Some(lease);
+                failure
+            }
         };
 
         let broken = failure
@@ -217,16 +240,43 @@ pub(super) async fn open_with_retry<T: Send + 'static>(
     }
 }
 
-/// Opens the probe of `selector` once.
+/// Whether `probe` is the only HID interface of a probe that connects to several targets. The queue
+/// cannot keep its user away from the targets of the other interfaces.
+fn reaches_other_debug_ports(probe: &DebugProbeInfo) -> bool {
+    matches!(
+        &probe.transport,
+        ProbeTransport::Usb(usb) if usb.is_hid_interface && usb.target_interface.is_some()
+    )
+}
+
+/// Finds the probe of `selector` among the probes that the client may use. Fails if the selector
+/// matches more than one debug port.
+async fn find_probe(
+    ctx: &RpcSpawnContext,
+    selector: &DebugProbeSelector,
+) -> RpcResult<Option<DebugProbeInfo>> {
+    let lister = ctx.lister.clone();
+    let selector = selector.clone();
+    let mut list = tokio::task::spawn_blocking(move || lister.list(Some(&selector)))
+        .await
+        .unwrap();
+    match default_probe_index(&list) {
+        Some(index) => Ok(Some(list.swap_remove(index))),
+        None if list.is_empty() => Ok(None),
+        None => Err(OperationError::MultipleProbesFound { list }.into()),
+    }
+}
+
+/// Opens `probe`, which `loaded` selects, once.
 pub(super) fn open_probe(
     lister: &Lister,
     loaded: &LoadedProbeOptions,
-    selector: &DebugProbeSelector,
+    probe: &DebugProbeInfo,
 ) -> Result<Probe, OpenFailure> {
     match loaded.attach_probe(lister) {
         Ok(probe) => Ok(probe),
         Err(OperationError::NoProbesFound) => Err(OpenFailure::ProbeGone),
-        Err(_) if lister.list_with_access(Some(selector)).is_empty() => Err(OpenFailure::ProbeGone),
+        Err(_) if lister.list(Some(&probe.into())).is_empty() => Err(OpenFailure::ProbeGone),
         Err(error) => Err(OpenFailure::Failed(Box::new(error))),
     }
 }
@@ -235,7 +285,7 @@ fn attach_once(
     ctx: RpcSpawnContext,
     probe_options: ProbeOptions,
     image_chip: Option<&ImageChip>,
-    selector: DebugProbeSelector,
+    probe: &DebugProbeInfo,
     resume_target: bool,
     serial_config: Option<&SerialConfig>,
     target_serial: &OnceLock<Option<SharedTargetSerial>>,
@@ -244,7 +294,7 @@ fn attach_once(
 
     let lister = ctx.lister();
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.load(&mut registry)?;
+    let loaded = probe_options.with_probe(probe).load(&mut registry)?;
     // Detection comes first, and the image chip is the fallback.
     let target = loaded.get_target_selector()?;
     let target = match (target, image_chip) {
@@ -258,7 +308,7 @@ fn attach_once(
         (target, _) => target,
     };
 
-    let mut probe = match open_probe(&lister, &loaded, &selector) {
+    let mut probe = match open_probe(&lister, &loaded, probe) {
         Ok(probe) => probe,
         Err(failure) => return Ok(Err(failure)),
     };
@@ -313,6 +363,7 @@ pub(crate) mod tests {
     use probe_rs::architecture::arm::FullyQualifiedApAddress;
     use probe_rs::integration::{FakeProbe, Operation, ProbeLister};
     use probe_rs::probe::list::ProbeListItem;
+    use probe_rs_rpc::probe::ProbeTransport as WireTransport;
     use probe_rs_rpc_client::{ClientError, RpcClient, TransportError};
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -566,6 +617,56 @@ pub(crate) mod tests {
         assert!(stopped, "the cancel did not stop the first request");
     }
 
+    async fn attach_with_broker(
+        lister: Arc<BusyLister>,
+        broker: Arc<ProbeBroker>,
+        request: AttachRequest,
+    ) -> AttachResult {
+        let (server, tx, rx) =
+            RpcApp::create_server_with_lister(16, lister, broker, HostFiles::Allow);
+        let server = tokio::spawn(server.run());
+        let client = RpcClient::new_local_from_wire(tx, rx);
+        let result = client.attach_probe(request).await.unwrap();
+        drop(client);
+        _ = server.await;
+        result
+    }
+
+    #[tokio::test]
+    async fn another_spelling_of_the_selector_waits_for_the_same_probe() {
+        let lister = Arc::new(busy_lister(0));
+        let broker = Arc::new(ProbeBroker::new());
+        let mut request = test_request(&lister, None);
+        let WireTransport::Usb(usb) = &mut request.probe.transport else {
+            unreachable!()
+        };
+        // "busy_serial" in hex.
+        usb.serial_number = "627573795F73657269616C".to_owned();
+
+        let lease = broker.acquire(&lister.info).await;
+        let result = attach_with_broker(lister.clone(), broker.clone(), request.clone()).await;
+        assert!(matches!(result, AttachResult::ProbeInUse));
+        assert_eq!(lister.attempts(), 0);
+
+        drop(lease);
+        let result = attach_with_broker(lister, broker, request).await;
+        assert!(matches!(result, AttachResult::Success(_)));
+    }
+
+    #[tokio::test]
+    async fn a_client_does_not_queue_for_a_probe_that_it_cannot_see() {
+        let lister = Arc::new(busy_lister(usize::MAX).hidden_while_busy());
+        let broker = Arc::new(ProbeBroker::new());
+        let request = test_request(&lister, Some(Duration::from_secs(600)));
+        let attach = tokio::spawn(attach_with_broker(lister.clone(), broker.clone(), request));
+        while lister.attempts() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        assert!(broker.probes_in_use().is_empty());
+        attach.abort();
+    }
+
     /// The server must stop the requests of a client that is gone. A request
     /// that keeps going holds the probe lease.
     #[tokio::test]
@@ -608,8 +709,8 @@ pub(crate) mod tests {
             .expect("the server did not stop")
             .unwrap();
 
-        let selector = DebugProbeSelector::from(&lister.info);
-        let lease = tokio::time::timeout(Duration::from_secs(5), broker.acquire(selector)).await;
+        let lease =
+            tokio::time::timeout(Duration::from_secs(5), broker.acquire(&lister.info)).await;
         assert!(
             lease.is_ok(),
             "the request of the gone client still holds the probe lease"

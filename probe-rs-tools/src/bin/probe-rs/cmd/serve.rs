@@ -90,7 +90,7 @@ impl ServerConfig {
 
     /// Creates the RPC context of a connection that can use the probes in `access`.
     fn rpc_context(&self, access: ProbeAccess, probe_broker: Arc<ProbeBroker>) -> RpcContext {
-        let lister = Arc::new(LimitedLister::new(access));
+        let lister = Arc::new(LimitedLister::new(access, probe_broker.clone()));
         RpcContext::with_lister(lister, probe_broker, HostFiles::Deny)
             .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
             .with_max_upload_size(self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE))
@@ -1014,7 +1014,7 @@ mod tests {
         assert!(matches!(attached, Ok(AttachResult::Success(_))));
         client.list_probes().await.expect("nobody waits yet");
 
-        let next_client = broker.acquire(DebugProbeSelector::from(&lister.info));
+        let next_client = broker.acquire(&lister.info);
         tokio::time::timeout(Duration::from_secs(5), next_client)
             .await
             .expect("the client kept the probe");
@@ -1035,7 +1035,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
 
-        let next_client = broker.acquire(DebugProbeSelector::from(&lister.info));
+        let next_client = broker.acquire(&lister.info);
         tokio::time::timeout(Duration::from_secs(5), next_client)
             .await
             .expect("the client kept the probe");

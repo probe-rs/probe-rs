@@ -58,7 +58,9 @@ use probe_rs::config::Registry;
 use probe_rs::integration::ProbeLister;
 use probe_rs::probe::list::Lister;
 use probe_rs::probe::list::{AllProbesLister, ProbeListItem};
-use probe_rs::probe::{DebugProbeError, DebugProbeSelector, Probe, ProbeCreationError};
+use probe_rs::probe::{
+    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError, ProbeTransport,
+};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{
     Mutex,
@@ -203,11 +205,11 @@ impl RpcSpawnContext {
     }
 
     /// Waits until the probe is free, then takes it for at most the time limit of the client.
-    pub(crate) async fn acquire_probe(&self, selector: &DebugProbeSelector) -> ProbeLease {
-        let mut lease = self.probe_broker.acquire(selector.clone()).await;
+    pub(crate) async fn acquire_probe(&self, probe: &DebugProbeInfo) -> ProbeLease {
+        let mut lease = self.probe_broker.acquire(probe).await;
         if let Some(limit) = &self.probe_time_limit {
             let expired = limit.expired.clone();
-            let selector = selector.clone();
+            let selector = DebugProbeSelector::from(probe);
             // A full channel already ends the connection.
             lease.set_time_limit(limit.max, move || _ = expired.try_send(selector));
         }
@@ -243,20 +245,49 @@ impl RpcSpawnContext {
     }
 }
 
-/// Struct to list all attached debug probes
+/// Lists the probes that a client may use, also those that other clients use.
 #[derive(Debug)]
 pub struct LimitedLister {
     all_probes: AllProbesLister,
     probe_access: ProbeAccess,
+    probe_broker: Arc<ProbeBroker>,
 }
 
 impl LimitedLister {
-    pub fn new(probe_access: ProbeAccess) -> Self {
+    pub fn new(probe_access: ProbeAccess, probe_broker: Arc<ProbeBroker>) -> Self {
         Self {
             all_probes: AllProbesLister::new(),
             probe_access,
+            probe_broker,
         }
     }
+}
+
+/// Adds those of `in_use` that `selector` selects and that dropped out of `probes`.
+fn add_probes_in_use(
+    probes: &mut Vec<ProbeListItem>,
+    in_use: Vec<DebugProbeInfo>,
+    selector: Option<&DebugProbeSelector>,
+) {
+    for probe in in_use {
+        let port = probe.debug_port();
+        let is_listed = probes.iter().any(|item| {
+            let listed = item.info.debug_port();
+            // A driver that lists only its default channel leaves out the others on purpose.
+            listed == port || (is_default_channel(&item.info) && listed.same_probe(&port))
+        });
+        if !is_listed && selector.is_none_or(|selector| selector.matches_probe(&probe)) {
+            probes.push(ProbeListItem::accessible(probe));
+        }
+    }
+}
+
+/// Whether `probe` is the channel that its driver opens if the selector names none.
+fn is_default_channel(probe: &DebugProbeInfo) -> bool {
+    let ProbeTransport::Usb(usb) = &probe.transport else {
+        return false;
+    };
+    usb.interface.is_none() && usb.target_interface.is_some()
 }
 
 impl ProbeLister for LimitedLister {
@@ -270,14 +301,13 @@ impl ProbeLister for LimitedLister {
     }
 
     fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
-        self.all_probes
-            .list_with_access(selector)
-            .into_iter()
-            .filter(|item| {
-                self.probe_access
-                    .allows(&DebugProbeSelector::from(&item.info))
-            })
-            .collect()
+        let mut probes = self.all_probes.list_with_access(selector);
+        add_probes_in_use(&mut probes, self.probe_broker.probes_in_use(), selector);
+        probes.retain(|item| {
+            self.probe_access
+                .allows(&DebugProbeSelector::from(&item.info))
+        });
+        probes
     }
 }
 
@@ -811,7 +841,7 @@ impl RpcApp {
     ) -> (RpcServer, TxChannel, RxChannel) {
         Self::create_server_with_lister(
             depth,
-            Arc::new(LimitedLister::new(probe_access)),
+            Arc::new(LimitedLister::new(probe_access, probe_broker.clone())),
             probe_broker,
             host_files,
         )
@@ -908,7 +938,67 @@ pub(crate) mod convert {
 mod tests {
     use super::*;
     use postcard_rpc::header::VarKeyKind;
+    use probe_rs::integration::FakeProbeFactory;
     use probe_rs_rpc::{RttTopic, host_calls::HostValue, monitor::RttEvent};
+
+    #[tokio::test]
+    async fn a_probe_in_use_is_listed_only_for_clients_that_may_use_it() {
+        let broker = Arc::new(ProbeBroker::new());
+        let probe = DebugProbeInfo::new(
+            "Mock probe",
+            0x12,
+            0x23,
+            Some("A".to_owned()),
+            &FakeProbeFactory,
+            None,
+            false,
+        );
+        let _lease = broker.acquire(&probe).await;
+        let list = |access: ProbeAccess, selector: &str| {
+            let lister = LimitedLister::new(access, broker.clone());
+            lister.list(Some(&selector.parse().unwrap()))
+        };
+
+        assert_eq!(
+            list(ProbeAccess::All, "0012:0023"),
+            std::slice::from_ref(&probe)
+        );
+        assert!(list(ProbeAccess::All, "0012:0023:B").is_empty());
+        assert!(list(ProbeAccess::Allow(Vec::new()), "0012:0023").is_empty());
+    }
+
+    #[test]
+    fn a_channel_in_use_does_not_join_the_default_channel() {
+        let channel = |interface, target_interface| {
+            let mut probe = DebugProbeInfo::new(
+                "Mock probe",
+                0x12,
+                0x23,
+                Some("A".to_owned()),
+                &FakeProbeFactory,
+                interface,
+                false,
+            );
+            let ProbeTransport::Usb(usb) = &mut probe.transport else {
+                unreachable!()
+            };
+            usb.target_interface = Some(target_interface);
+            probe
+        };
+        let default = channel(None, 0);
+        let second = channel(Some(1), 1);
+
+        let selector = "0012:0023".parse().unwrap();
+        let mut probes = vec![ProbeListItem::accessible(default.clone())];
+        add_probes_in_use(&mut probes, vec![second.clone()], Some(&selector));
+        assert_eq!(probes.len(), 1);
+
+        let selector = "0012:0023-1".parse().unwrap();
+        let mut probes = Vec::new();
+        add_probes_in_use(&mut probes, vec![default, second.clone()], Some(&selector));
+        assert_eq!(probes.len(), 1);
+        assert_eq!(probes[0].info, second);
+    }
 
     #[test]
     fn access_lists_cover_probes_as_selectors_do() {
@@ -983,7 +1073,7 @@ mod tests {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
             probe_broker: Arc::new(ProbeBroker::new()),
-            lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
+            lister: Arc::new(LimitedLister::new(ProbeAccess::All, Arc::default())),
             host_files: HostFiles::Allow,
             probe_time_limit: None,
         };
@@ -1050,7 +1140,7 @@ mod tests {
 
         fn remote_context() -> RpcContext {
             RpcContext::with_lister(
-                Arc::new(LimitedLister::new(ProbeAccess::All)),
+                Arc::new(LimitedLister::new(ProbeAccess::All, Arc::default())),
                 Arc::new(ProbeBroker::new()),
                 HostFiles::Deny,
             )
@@ -1240,7 +1330,7 @@ mod tests {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
             probe_broker: Arc::new(ProbeBroker::new()),
-            lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
+            lister: Arc::new(LimitedLister::new(ProbeAccess::All, Arc::default())),
             host_files: HostFiles::Allow,
             probe_time_limit: None,
         };
@@ -1276,7 +1366,7 @@ mod tests {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
             probe_broker: Arc::new(ProbeBroker::new()),
-            lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
+            lister: Arc::new(LimitedLister::new(ProbeAccess::All, Arc::default())),
             host_files: HostFiles::Allow,
             probe_time_limit: None,
         };
