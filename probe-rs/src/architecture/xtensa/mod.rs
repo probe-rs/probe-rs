@@ -31,7 +31,6 @@ pub(crate) mod arch;
 pub mod xdm;
 
 pub mod communication_interface;
-pub(crate) mod register_cache;
 pub mod registers;
 pub mod sequences;
 
