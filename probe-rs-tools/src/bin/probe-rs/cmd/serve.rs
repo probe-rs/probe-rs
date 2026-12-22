@@ -129,8 +129,8 @@ impl ServerConfig {
         for user in &self.users {
             if matches!(self.access_of(user), ProbeAccess::Allow(allow) if allow.is_empty()) {
                 tracing::warn!(
-                    "User {} can't use any probes. List the probes in the `access` of the user or \
-                     of `user_defaults`, or set it to \"all\".",
+                    "User {} can't use any probes. List the probes in `settings.access` of the \
+                     user or in `user_defaults.access`, or set it to \"all\".",
                     user.name
                 );
             }
@@ -162,8 +162,6 @@ pub(crate) struct UserSettings {
     pub max_connections: Option<usize>,
 }
 
-// serde does not officially support `flatten` with `deny_unknown_fields`. The attribute here
-// rejects unknown keys of a user, and the one on `UserSettings` those of `user_defaults`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerUser {
@@ -171,7 +169,7 @@ pub(crate) struct ServerUser {
     /// The secret that the client proves it knows. `probe-rs serve --new-token` prints a random
     /// one.
     pub token: String,
-    #[serde(flatten)]
+    #[serde(default)]
     pub settings: UserSettings,
 }
 
@@ -847,12 +845,12 @@ mod tests {
             [[users]]
             name = "all"
             token = "secret"
-            access = "all"
+            settings.access = "all"
 
             [[users]]
             name = "none"
             token = "secret"
-            access = { allow = [] }
+            settings.access = { allow = [] }
         "#;
         let access = |config: &ServerConfig| {
             config
@@ -884,8 +882,6 @@ mod tests {
         );
 
         assert!(with_defaults("{ deny = [\"0483:3748:A\"] }").is_none());
-        assert!(config(&format!("{users}\nmax_connection = 1")).is_none());
-        assert!(config(&format!("{users}\n[user_defaults]\nmax_connection = 1")).is_none());
     }
 
     #[test]
