@@ -2,7 +2,7 @@
 
 use super::{USB_CLASS_HID, is_cmsis_dap, reject_probe_by_version};
 use crate::probe::{
-    DebugProbeInfo, ProbeCreationError, ProbeTransport, UsbSelector,
+    DebugProbeInfo, ProbeCreationError, ProbeTransport, UsbProbeInfo, UsbSelector,
     cmsisdap::{CmsisDapDevice, CmsisDapFactory, commands::DEFAULT_USB_TIMEOUT},
     list::ProbeListItem,
     usb_util::list_usb_devices,
@@ -65,12 +65,36 @@ fn get_cmsisdap_hid_info(device: &hidapi::DeviceInfo) -> Option<DebugProbeInfo> 
             device.product_id(),
             device.serial_number().map(|s| s.to_owned()),
             &CmsisDapFactory,
-            Some(device.interface_number() as u8),
+            Some(interface_number(device)),
             true,
         ))
     } else {
         None
     }
+}
+
+/// The number of the USB interface of `device`.
+///
+/// hidapi has no number for the only interface of a device on Windows. That is interface 0.
+fn interface_number(device: &hidapi::DeviceInfo) -> u8 {
+    u8::try_from(device.interface_number()).unwrap_or(0)
+}
+
+/// The HID interface to open after `chosen` did not open in v2 mode. `interfaces` are the
+/// CMSIS-DAP interfaces of the device. `None` stands for any HID interface.
+///
+/// The v1 and the v2 interface of a probe drive the same target. A probe with several v2
+/// interfaces has a target for each of them, so there only the chosen interface is right.
+pub(super) fn interface_for(chosen: &UsbProbeInfo, interfaces: &[UsbProbeInfo]) -> Option<u8> {
+    let v2_interfaces = interfaces.iter().filter(|info| !info.is_hid_interface);
+    if chosen.is_hid_interface || v2_interfaces.count() > 1 {
+        return chosen.interface;
+    }
+    let hid = interfaces.iter().find(|info| info.is_hid_interface)?;
+    tracing::warn!(
+        "Could not open the CMSIS-DAP v2 interface, trying the v1 interface of the probe"
+    );
+    hid.interface
 }
 
 /// The USB devices as nusb lists them, to read the interface strings that hidapi cannot.
@@ -147,11 +171,10 @@ fn may_have_hid_interface(device: &nusb::DeviceInfo) -> bool {
 
 /// Attempt to open the device matching `selector` in CMSIS-DAP v1 mode.
 ///
-/// `hid_device_info` is the probe as nusb listed it, if it did. It picks the HID interface when
-/// the probe has several.
+/// `interface` picks the HID interface when the probe has several.
 pub(super) fn open_device(
     selector: &UsbSelector,
-    hid_device_info: Option<DebugProbeInfo>,
+    interface: Option<u8>,
 ) -> Result<(CmsisDapDevice, Option<String>), ProbeCreationError> {
     // If nusb failed or the device didn't support v2, try using hidapi to open in v1 mode.
     let vid = selector.vendor_id;
@@ -185,13 +208,8 @@ pub(super) fn open_device(
                 device_match &= sn == info.serial_number().unwrap_or("");
             }
 
-            if let Some(hid_interface) = hid_device_info.as_ref().and_then(|info| {
-                let ProbeTransport::Usb(info) = &info.transport else {
-                    return None;
-                };
-                info.interface.filter(|_| info.is_hid_interface)
-            }) {
-                device_match &= info.interface_number() == hid_interface as i32;
+            if let Some(interface) = interface {
+                device_match &= interface_number(info) == interface;
             }
 
             device_match && hid_interface_qualifies(info, &usb_devices)
@@ -312,7 +330,8 @@ fn hid_report_size(device: &hidapi::DeviceInfo) -> usize {
 #[cfg(test)]
 mod tests {
     use super::super::USB_CMSIS_DAP_CLASS;
-    use super::{USB_CLASS_HID, hid_may_be_cmsis_dap, output_report_size};
+    use super::{USB_CLASS_HID, hid_may_be_cmsis_dap, interface_for, output_report_size};
+    use crate::probe::UsbProbeInfo;
 
     const CDC: u8 = 0x02;
     const CDC_DATA: u8 = 0x0A;
@@ -370,6 +389,27 @@ mod tests {
         for (name, interfaces, hid, expected) in cases {
             assert_eq!(hid_may_be_cmsis_dap(interfaces, *hid), *expected, "{name}");
         }
+    }
+
+    #[test]
+    fn v1_replaces_only_the_v2_interface_of_the_same_target() {
+        let interface = |number, is_hid_interface| UsbProbeInfo {
+            vendor_id: 0x0d28,
+            product_id: 0x0204,
+            serial_number: None,
+            interface: Some(number),
+            is_hid_interface,
+            usb_location: None,
+        };
+        let (v2_a, v2_b, v1) = (interface(0, false), interface(1, false), interface(4, true));
+
+        let one_target = [v2_a.clone(), v1.clone()];
+        assert_eq!(interface_for(&v2_a, &one_target), Some(4));
+        assert_eq!(interface_for(&v1, &one_target), Some(4));
+
+        let two_targets = [v2_a.clone(), v2_b.clone(), v1];
+        assert_eq!(interface_for(&v2_a, &two_targets), Some(0));
+        assert_eq!(interface_for(&v2_b, &two_targets), Some(1));
     }
 
     /// A vendor-defined descriptor in the shape of TinyUSB's `TUD_HID_REPORT_DESC_GENERIC_INOUT`,
