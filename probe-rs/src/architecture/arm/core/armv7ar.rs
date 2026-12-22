@@ -1263,7 +1263,8 @@ impl CoreDriver for Armv7ar<'_> {
 
     fn step(&mut self) -> Result<CoreInformation, Error> {
         // Save current breakpoint
-        let bp_unit_index = (self.available_breakpoint_units()? - 1) as usize;
+        let bp_unit_count = self.available_breakpoint_units()? as usize;
+        let bp_unit_index = bp_unit_count.saturating_sub(1);
         let current_pc: u32 = self
             .read_core_reg(self.program_counter().into())?
             .try_into()?;
@@ -1271,10 +1272,9 @@ impl CoreDriver for Armv7ar<'_> {
         let disabled = self.disable_breakpoints_at(current_pc.into(), bp_unit_index)?;
         let bp_value_addr = Dbgbvr::get_mmio_address_from_base(self.base_address)?
             + (bp_unit_index * size_of::<u32>()) as u64;
-        let saved_bp_value = self.memory.read_word_32(bp_value_addr)?;
-
         let bp_control_addr = Dbgbcr::get_mmio_address_from_base(self.base_address)?
             + (bp_unit_index * size_of::<u32>()) as u64;
+        let saved_bp_value = self.memory.read_word_32(bp_value_addr)?;
         let saved_bp_control = self.memory.read_word_32(bp_control_addr)?;
 
         // Set breakpoint for any change
