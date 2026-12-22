@@ -41,7 +41,7 @@ bitfield! {
     // - 0xD: Return to Thread mode using Process SP.
     /// If true, return to Thread mode, else Handler mode.
     pub return_to_thread, _: 3;
-    /// If true, return to PSP, else MSP. We can ignore this, because the processor banks the correct value in the SP register.
+    /// If true, return to PSP, else MSP. The exception frame is on the same stack.
     pub use_process_stack, _: 2;
     /// When `is_exception_flag` is 0xF, then the last two bits are always 0b01
     pub always_0b01, _: 1,0;
@@ -209,8 +209,16 @@ pub(crate) fn calling_frame_registers(
     memory: &mut dyn MemoryInterface,
     stackframe_registers: &DebugRegisters,
 ) -> Result<DebugRegisters, Error> {
+    // The handler runs on MSP. If the exception interrupted code that ran on PSP, PSP still points
+    // to the exception frame.
+    let exc_return = ExcReturn(get_stack_frame_return_address(stackframe_registers)?);
+    let frame_stack_pointer = if exc_return.use_process_stack() {
+        RegisterRole::ProcessStackPointer
+    } else {
+        RegisterRole::StackPointer
+    };
     let exception_context_address: u32 =
-        stackframe_registers.get_register_value_by_role(&RegisterRole::StackPointer)? as u32;
+        stackframe_registers.get_register_value_by_role(&frame_stack_pointer)? as u32;
 
     // Get the values of the registers pushed onto the stack.
     let mut calling_stack_registers = vec![0u32; EXCEPTION_STACK_REGISTERS.len()];
@@ -225,6 +233,75 @@ pub(crate) fn calling_frame_registers(
             .get_register_mut_by_role(register_role)?
             .value = Some(RegisterValue::U32(calling_stack_registers[i]));
     }
+    // `exception_details` moves this past the exception frame.
+    calling_frame_registers
+        .get_register_mut_by_role(&RegisterRole::StackPointer)?
+        .value = Some(RegisterValue::U32(exception_context_address));
 
     Ok(calling_frame_registers)
+}
+
+#[cfg(test)]
+mod test {
+    use probe_rs::{
+        Endian, RegisterValue,
+        architecture::arm::core::registers::cortex_m::CORTEX_M_CORE_REGISTERS, test::MockMemory,
+    };
+
+    use crate::{
+        DebugInfo, DebugRegister, DebugRegisters,
+        exception_handling::{ExceptionInterface, armv7m::ArmV7MExceptionHandler},
+    };
+
+    #[test]
+    fn exception_frame_is_read_from_the_process_stack() {
+        const MAIN_STACK: u32 = 0x2001_ffd0;
+        const PROCESS_STACK: u32 = 0x2000_4fc0;
+
+        let mut values = [0; 19];
+        values[13] = MAIN_STACK; // SP
+        values[14] = 0xffff_fffd; // LR
+        values[16] = MAIN_STACK; // MSP
+        values[17] = PROCESS_STACK; // PSP
+        values[18] = 0x2100_000f; // XPSR
+        let registers = values
+            .into_iter()
+            .enumerate()
+            .map(|(id, value)| DebugRegister {
+                dwarf_id: Some(id as u16),
+                core_register: CORTEX_M_CORE_REGISTERS.core_register(id),
+                value: Some(RegisterValue::U32(value)),
+            })
+            .collect();
+
+        let mut memory = MockMemory::new();
+        memory.add_word_range(
+            MAIN_STACK.into(),
+            &[0, 0, 0, 0, 0, 0x27f, 0x280, 0x2100_0000],
+        );
+        memory.add_word_range(
+            PROCESS_STACK.into(),
+            &[0, 0, 0, 0, 0, 0x17f, 0x180, 0x2100_0000],
+        );
+
+        let exception = ArmV7MExceptionHandler
+            .exception_details(
+                &mut memory,
+                &DebugRegisters(registers),
+                &DebugInfo::empty(Endian::Little),
+            )
+            .unwrap()
+            .unwrap();
+
+        let registers = exception.handler_frame.registers;
+        let value = |register: Option<&DebugRegister>| register.and_then(|r| r.value);
+        assert_eq!(
+            value(registers.get_return_address()),
+            Some(RegisterValue::U32(0x17f))
+        );
+        assert_eq!(
+            value(registers.get_stack_pointer()),
+            Some(RegisterValue::U32(PROCESS_STACK + 0x20))
+        );
+    }
 }
