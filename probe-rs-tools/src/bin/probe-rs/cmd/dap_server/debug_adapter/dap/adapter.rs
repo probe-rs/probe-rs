@@ -1374,15 +1374,6 @@ impl DebugAdapter {
         request: &Request,
     ) -> Result<()> {
         let arguments: DisassembleArguments = get_arguments(self, request)?;
-        let Ok(instruction_count) = usize::try_from(arguments.instruction_count) else {
-            return self.send_response::<()>(
-                request,
-                Err(&DebuggerError::Other(anyhow!(
-                    "Invalid instruction count {}",
-                    arguments.instruction_count
-                ))),
-            );
-        };
 
         if let Ok(memory_reference) = parse_int::parse::<u64>(&arguments.memory_reference) {
             match session_data
@@ -1392,7 +1383,7 @@ impl DebugAdapter {
                     memory_reference,
                     arguments.offset.unwrap_or(0_i64),
                     arguments.instruction_offset.unwrap_or(0_i64),
-                    instruction_count,
+                    arguments.instruction_count,
                 )
                 .await
             {

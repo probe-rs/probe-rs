@@ -57,12 +57,6 @@ pub(crate) struct ServerConfig {
     pub address: Option<String>,
     pub port: Option<u16>,
     pub cycle_power: bool,
-    /// The most memory that the server uses for the data that one request reads, in bytes. A
-    /// disassembled instruction takes much more than its size on the target. Debug info that an
-    /// uploaded file declares larger than it is, such as compressed sections, counts with the
-    /// declared size. An RTT scan of all RAM reads it in pieces of this size. A client does not
-    /// accept a reply larger than 256 MiB.
-    pub max_read_size: Option<u64>,
     /// The most memory that one connection uses, in bytes. The server closes a connection that
     /// needs more. Memory of the USB libraries of the operating system does not count.
     pub max_memory: Option<u64>,
@@ -84,7 +78,6 @@ pub(crate) struct ServerConfig {
 }
 
 const DEFAULT_MAX_MEMORY: u64 = 1024 * 1024 * 1024;
-const DEFAULT_MAX_READ_SIZE: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_UPLOAD_SIZE: u64 = 1024 * 1024 * 1024;
 const DEFAULT_MAX_UPLOADS: usize = 256;
 const DEFAULT_MAX_WAITING_LOGINS_PER_IP: usize = 4;
@@ -113,7 +106,6 @@ impl ServerConfig {
             devices: Devices::clone(&probes.devices),
             lock_dir: probes.lock_dir.path().to_owned(),
             max_memory: self.max_memory.unwrap_or(DEFAULT_MAX_MEMORY),
-            max_read_size: self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE),
             max_upload_size: self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE),
             max_uploads: self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS),
             allow_cycle_power,
@@ -864,11 +856,8 @@ mod tests {
     };
     use probe_rs::integration::FakeProbeFactory;
     use probe_rs::probe::DebugProbeInfo;
-    use probe_rs_rpc::{
-        Key, memory::ReadRanges, probe::AttachResult, rtt_client::ScanRegion,
-        rtt_config::RttChannelConfig,
-    };
-    use probe_rs_rpc_client::{RpcClient, SessionInterface};
+    use probe_rs_rpc::probe::AttachResult;
+    use probe_rs_rpc_client::RpcClient;
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
 
@@ -1151,54 +1140,6 @@ mod tests {
 
         let error = client.err().unwrap().to_string();
         assert!(error.contains("the memory limit was reached"), "{error}");
-    }
-
-    #[tokio::test]
-    async fn requests_over_the_configured_read_size_are_refused() {
-        let config = ServerConfig {
-            max_read_size: Some(1024),
-            ..ServerConfig::default()
-        };
-        let context = local_context(&config);
-        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
-        let server = tokio::spawn(server.run());
-
-        let client = RpcClient::new_local_from_wire(tx, rx);
-        // The size check comes before the session lookup, so no session has to exist.
-        let session = SessionInterface::new(client, Key::new());
-        let core = session.core(0);
-
-        let scan = ScanRegion::Ranges(ReadRanges::new(vec![0..1000, 2000..2025]));
-        let errors = [
-            core.read_memory_8(0, 1025).await.err(),
-            core.read_memory_64(0, 129).await.err(),
-            core.read_bytes(0, 1025).await.err(),
-            core.dump_core(vec![0..1000, 2000..2025]).await.err(),
-            session
-                .create_rtt_client(scan, vec![], RttChannelConfig::default())
-                .await
-                .err(),
-            session.disassemble(0, 0, 0, 0, 1024).await.err(),
-            session.disassemble(0, 0, 0, -1024, 1).await.err(),
-            session
-                .disassemble(0, 0, 0, i64::MIN, usize::MAX)
-                .await
-                .err(),
-        ];
-        for (i, error) in errors.into_iter().enumerate() {
-            let error = error.unwrap_or_else(|| panic!("request {i} was accepted"));
-            assert!(
-                format!("{error:?}").contains("max_read_size"),
-                "request {i}: {error:?}"
-            );
-        }
-
-        // The size of a reversed range wraps around.
-        let reversed = std::ops::Range { start: 2, end: 1 };
-        assert!(core.dump_core(vec![reversed]).await.is_err());
-
-        drop((core, session));
-        server.await.unwrap();
     }
 
     #[tokio::test]

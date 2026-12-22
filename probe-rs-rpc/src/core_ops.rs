@@ -4,7 +4,6 @@ use std::time::Duration;
 use postcard_schema::Schema;
 use serde::{Deserialize, Serialize};
 
-use crate::memory::ReadRanges;
 use crate::{Key, RpcError, RpcResult, Session, rtt_config::DataFormat};
 
 /// Common request fields for addressing a single core.
@@ -225,7 +224,7 @@ pub type StepResult = RpcResult<StepResponse>;
 pub struct CoreDumpRequest {
     pub sessid: Key<Session>,
     pub core: u32,
-    pub ranges: ReadRanges,
+    pub ranges: Vec<Range<u64>>,
 }
 
 /// Wire form of `probe_rs::CoreDump`. The client reconstructs a `CoreDump`

@@ -39,12 +39,12 @@ use crate::rpc::{
     },
 };
 use crate::util::devices::{DeviceFinder, Devices, is_device_name};
+use probe_rs_rpc::file::FileAccess;
 use probe_rs_rpc::host_calls::HostReply;
 use probe_rs_rpc::transport::{
     MAX_REQUEST_LEN,
     memory::{WireRx, WireTx},
 };
-use probe_rs_rpc::{file::FileAccess, memory::ReadLimit};
 
 use anyhow::anyhow;
 use futures_util::FutureExt;
@@ -353,7 +353,6 @@ pub struct RpcContext {
     /// `None` if there are no other clients.
     probe_locks: Option<ProbeLocks>,
     host_files: HostFiles,
-    max_read_size: u64,
     max_upload_size: u64,
     max_uploads: usize,
     cycle_power_allowed: bool,
@@ -372,19 +371,6 @@ fn check_file_access(state: &ConnectionState, host_files: HostFiles, path: &str)
 impl FileAccess for RpcContext {
     fn check(&self, path: &str) -> RpcResult<()> {
         check_file_access(&self.state, self.host_files, path)
-    }
-}
-
-impl ReadLimit for RpcContext {
-    fn check_read_size(&self, size: u64) -> RpcResult<()> {
-        if size <= self.max_read_size {
-            Ok(())
-        } else {
-            Err(RpcError::from(format!(
-                "The request needs {size} bytes, but the `max_read_size` of the server is {} bytes",
-                self.max_read_size
-            )))
-        }
     }
 }
 
@@ -430,7 +416,6 @@ impl RpcContext {
             devices: DeviceFinder::new(lister, devices, ProbeAccess::All),
             probe_locks: None,
             host_files,
-            max_read_size: u64::MAX,
             max_upload_size: u64::MAX,
             max_uploads: usize::MAX,
             cycle_power_allowed: true,
@@ -447,12 +432,6 @@ impl RpcContext {
     #[cfg(any(test, feature = "remote"))]
     pub fn with_probe_locks(mut self, probe_locks: ProbeLocks) -> Self {
         self.probe_locks = Some(probe_locks);
-        self
-    }
-
-    /// Limits the memory that one request can read to `max_read_size` bytes.
-    pub fn with_max_read_size(mut self, max_read_size: u64) -> Self {
-        self.max_read_size = max_read_size;
         self
     }
 
@@ -475,10 +454,6 @@ impl RpcContext {
     pub fn with_cycle_power_allowed(mut self, allowed: bool) -> Self {
         self.cycle_power_allowed = allowed;
         self
-    }
-
-    pub(crate) fn max_read_size(&self) -> u64 {
-        self.max_read_size
     }
 
     pub fn set_sender(&mut self, sender: PostcardSender<WireTxImpl>) {
@@ -1056,33 +1031,6 @@ mod tests {
                     .await;
             assert!(result.is_err());
             assert!(!is_refused(result));
-        }
-
-        /// Loads debug info that decompresses to `size` bytes, with a read limit of 1 KiB.
-        async fn load_debug_info_decompressing_to(size: u32) -> RpcResult<()> {
-            let mut ctx = remote_context().with_max_read_size(1024);
-            let TempFile { path, key } = file::create_temp_file(&mut ctx, header(), ())
-                .await
-                .unwrap();
-            let data = stack_trace::tests::elf_with_compressed_section(size);
-            file::append_temp_file(&mut ctx, header(), AppendFileRequest { data, key })
-                .await
-                .unwrap();
-
-            let load = load_debug_info_request(ServerPath::new(path));
-            stack_trace::load_debug_info(&mut ctx, header(), load).await
-        }
-
-        #[tokio::test]
-        async fn debug_info_that_decompresses_past_the_read_limit_is_refused() {
-            let result = load_debug_info_decompressing_to(1025).await;
-
-            assert!(result.is_err_and(|error| error.to_string().contains("max_read_size")));
-        }
-
-        #[tokio::test]
-        async fn debug_info_that_decompresses_to_the_read_limit_loads() {
-            assert!(load_debug_info_decompressing_to(1024).await.is_ok());
         }
 
         #[tokio::test]

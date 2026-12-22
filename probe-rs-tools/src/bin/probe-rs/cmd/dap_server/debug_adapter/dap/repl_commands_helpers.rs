@@ -364,7 +364,7 @@ pub(crate) async fn memory_read_async(
 ) -> EvalResult {
     if gdb_nuf.format_specifier == GdbFormat::Instruction {
         let assembly_lines = backend
-            .disassemble(core_index, address, 0, 0, gdb_nuf.unit_count)
+            .disassemble(core_index, address, 0, 0, gdb_nuf.unit_count as i64)
             .await?;
         if assembly_lines.is_empty() {
             return Err(DebuggerError::UserMessage(format!(

@@ -10,9 +10,9 @@ use probe_rs::rtt::find_rtt_control_block_in_raw_file;
 use probe_rs_rpc::core_ops::WireCoreStatus;
 use probe_rs_rpc::flash::BootInfo;
 use probe_rs_rpc::format::{FormatKind, FormatOptions};
+use probe_rs_rpc::rtt_client::ScanRegion;
 use probe_rs_rpc::rtt_config::RttChannelConfig;
 use probe_rs_rpc::{Key, RttClient};
-use probe_rs_rpc::{memory::ReadRanges, rtt_client::ScanRegion};
 use probe_rs_rpc_client::{RpcClient, SessionInterface};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
@@ -287,7 +287,7 @@ async fn run_embed(
             ScanRegion::Exact(addr)
         } else {
             // Do not scan the memory for the control block.
-            ScanRegion::Ranges(ReadRanges::new(vec![]))
+            ScanRegion::Ranges(vec![])
         }
     } else {
         ScanRegion::Ram

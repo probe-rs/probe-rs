@@ -23,19 +23,24 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+/// The most target memory that one RTT read takes. The sizes come from the target, and can be much
+/// larger than the data that it has.
+const MAX_READ_SIZE: usize = 1024 * 1024;
+
 pub async fn create_rtt_client(
     ctx: &mut RpcContext,
     _header: VarHeader,
     request: CreateRttClientRequest,
 ) -> CreateRttClientResponse {
+    let session = ctx.session(request.sessid).await;
+
     let rtt_scan_regions = match request.scan_regions {
         ScanRegion::Ram => rtt::ScanRegion::Ram,
-        ScanRegion::Ranges(ranges) => rtt::ScanRegion::Ranges(ranges.checked(ctx)?),
+        ScanRegion::Ranges(ranges) => {
+            rtt::ScanRegion::Ranges(ranges.into_iter().map(|(start, end)| start..end).collect())
+        }
         ScanRegion::Exact(addr) => rtt::ScanRegion::Exact(addr),
     };
-
-    let max_read_size = usize::try_from(ctx.max_read_size()).unwrap_or(usize::MAX);
-    let session = ctx.session(request.sessid).await;
 
     let client = crate::util::rtt::client::RttClient::new(
         RttConfig {
@@ -45,7 +50,7 @@ pub async fn create_rtt_client(
         },
         rtt_scan_regions,
         session.target(),
-        max_read_size,
+        MAX_READ_SIZE,
     );
 
     let core_id = client.core_id() as u32;

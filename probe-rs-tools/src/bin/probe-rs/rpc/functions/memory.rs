@@ -104,12 +104,10 @@ pub async fn read_memory<W: Word>(
     _header: VarHeader,
     request: ReadMemoryRequest,
 ) -> RpcResult<Vec<W>> {
-    let count = request.count.checked::<W>(ctx)?;
-
     let mut session = ctx.session(request.sessid).await;
     let mut core = lift(session.core(request.core as usize))?;
 
-    let mut words = vec![W::default(); count];
+    let mut words = vec![W::default(); request.count as usize];
     lift(W::read(&mut core, request.address, &mut words))?;
     Ok(words)
 }
@@ -122,14 +120,12 @@ pub async fn read_bytes(
     _header: VarHeader,
     request: ReadBytesRequest,
 ) -> RpcResult<Vec<u8>> {
-    let count = request.count.checked::<u8>(ctx)?;
-
     let mut session = ctx.session(request.sessid).await;
     let mut core = lift(session.core(request.core as usize))?;
 
     let mut result_buffer: Vec<u8> = Vec::new();
     let mut address = request.address;
-    let mut num_bytes_unread = count;
+    let mut num_bytes_unread = request.count as usize;
     let mut fast_buff = [0u8; 256];
     let mut max_chunk_size = fast_buff.len();
 

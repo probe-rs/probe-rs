@@ -1,6 +1,4 @@
-use crate::cmd::dap_server::debug_adapter::dap::{
-    dap_types::DisassembledInstruction, request_helpers::disassemble_target_memory,
-};
+use crate::cmd::dap_server::debug_adapter::dap::request_helpers::disassemble_target_memory;
 use postcard_rpc::header::VarHeader;
 use probe_rs_rpc::disassemble::{
     DisassembleRequest, DisassembleResponse, WireDisassembledInstruction, WireSource,
@@ -19,13 +17,6 @@ pub async fn disassemble(
     _header: VarHeader,
     request: DisassembleRequest,
 ) -> DisassembleResponse {
-    let offset = request.instruction_offset.unsigned_abs();
-    let instruction_count = request.instruction_count.checked_with(ctx, |count| {
-        // The server also disassembles the instructions that `instruction_offset` skips.
-        let instructions = offset.saturating_add(count);
-        instructions.saturating_mul(size_of::<DisassembledInstruction>() as u64)
-    })?;
-
     // Without DWARF the instructions are still disassembled; they just carry
     // no source locations.
     let debug_info = ctx
@@ -40,7 +31,7 @@ pub async fn disassemble(
         request.instruction_offset,
         request.byte_offset,
         request.memory_reference,
-        instruction_count,
+        request.instruction_count,
     )
     .map_err(|e| e.to_string())?;
     Ok(instructions

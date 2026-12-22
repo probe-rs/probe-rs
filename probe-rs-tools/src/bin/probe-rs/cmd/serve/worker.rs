@@ -67,7 +67,6 @@ pub struct WorkerConfig {
     pub devices: Devices,
     pub lock_dir: PathBuf,
     pub max_memory: u64,
-    pub max_read_size: u64,
     pub max_upload_size: u64,
     pub max_uploads: usize,
     pub allow_cycle_power: bool,
@@ -82,7 +81,6 @@ impl WorkerConfig {
         RpcContext::with_lister(lister, Arc::new(self.devices), HostFiles::Deny)
             .with_probe_locks(locks)
             .with_access(self.access)
-            .with_max_read_size(self.max_read_size)
             .with_max_upload_size(self.max_upload_size)
             .with_max_uploads(self.max_uploads)
             .with_cycle_power_allowed(self.allow_cycle_power)
