@@ -1,9 +1,9 @@
 use std::{collections::HashMap, convert::Infallible, future::Future};
-use std::{ops::DerefMut, panic::AssertUnwindSafe, sync::Arc};
+use std::{ops::DerefMut, panic::AssertUnwindSafe, sync::Arc, time::Duration};
 
 use crate::rpc::debug_state::ServerDebugState;
 use crate::rpc::functions::file::{append_temp_file, create_temp_file, remove_temp_file};
-use crate::rpc::probe_broker::ProbeBroker;
+use crate::rpc::probe_broker::{ProbeBroker, ProbeLease};
 use crate::rpc::{
     ConnectionState, HostReplies, Key, ObjectMarker, Session, SessionState, SharedTargetSerial,
     functions::{
@@ -92,6 +92,15 @@ pub struct RpcSpawnContext {
     probe_broker: Arc<ProbeBroker>,
     lister: Arc<dyn ProbeLister + Send + Sync>,
     host_files: HostFiles,
+    probe_time_limit: Option<ProbeTimeLimit>,
+}
+
+/// Limits how long a connection keeps a probe that another client asks for.
+#[derive(Clone)]
+struct ProbeTimeLimit {
+    max: Duration,
+    /// Receives the probe whose time is over.
+    expired: Sender<DebugProbeSelector>,
 }
 
 pub(crate) trait MultiTopicWriter {
@@ -193,11 +202,23 @@ impl RpcSpawnContext {
         host_calls.then(|| self.state.host_replies()).transpose()
     }
 
+    /// Waits until the probe is free, then takes it for at most the time limit of the client.
+    pub(crate) async fn acquire_probe(&self, selector: &DebugProbeSelector) -> ProbeLease {
+        let mut lease = self.probe_broker.acquire(selector.clone()).await;
+        if let Some(limit) = &self.probe_time_limit {
+            let expired = limit.expired.clone();
+            let selector = selector.clone();
+            // A full channel already ends the connection.
+            lease.set_time_limit(limit.max, move || _ = expired.try_send(selector));
+        }
+        lease
+    }
+
     pub(crate) async fn set_session(
         &self,
         session: probe_rs::Session,
         target_serial: Option<SharedTargetSerial>,
-        lease: crate::rpc::probe_broker::ProbeLease,
+        lease: ProbeLease,
     ) -> Key<Session> {
         self.state.set_session(session, target_serial, lease).await
     }
@@ -368,6 +389,7 @@ pub struct RpcContext {
     max_read_size: u64,
     max_upload_size: u64,
     max_uploads: usize,
+    probe_time_limit: Option<ProbeTimeLimit>,
 }
 
 fn check_file_access(state: &ConnectionState, host_files: HostFiles, path: &str) -> RpcResult<()> {
@@ -429,6 +451,7 @@ impl SpawnContext for RpcContext {
             probe_broker: self.probe_broker.clone(),
             lister: self.lister.clone(),
             host_files: self.host_files,
+            probe_time_limit: self.probe_time_limit.clone(),
         }
     }
 }
@@ -460,6 +483,7 @@ impl RpcContext {
             max_read_size: u64::MAX,
             max_upload_size: u64::MAX,
             max_uploads: usize::MAX,
+            probe_time_limit: None,
         }
     }
 
@@ -480,6 +504,17 @@ impl RpcContext {
     /// `max_uploads` files.
     pub fn with_max_uploads(mut self, max_uploads: usize) -> Self {
         self.max_uploads = max_uploads;
+        self
+    }
+
+    /// Sends the selector of a probe to `expired` when the client has kept it for `max`, and
+    /// another client asks for it.
+    pub fn with_probe_time_limit(
+        mut self,
+        max: Option<Duration>,
+        expired: Sender<DebugProbeSelector>,
+    ) -> Self {
+        self.probe_time_limit = max.map(|max| ProbeTimeLimit { max, expired });
         self
     }
 
@@ -950,6 +985,7 @@ mod tests {
             probe_broker: Arc::new(ProbeBroker::new()),
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
+            probe_time_limit: None,
         };
 
         ctx.run_blocking::<RttTopic, _, _, _>((), |_, (), sender| {
@@ -1206,6 +1242,7 @@ mod tests {
             probe_broker: Arc::new(ProbeBroker::new()),
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
+            probe_time_limit: None,
         };
         let result = tokio::spawn(async move {
             ctx.run_blocking::<RttTopic, _, _, _>((), |_, (), sender| {
@@ -1241,6 +1278,7 @@ mod tests {
             probe_broker: Arc::new(ProbeBroker::new()),
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
+            probe_time_limit: None,
         };
         let token = ctx.cancellation_token();
 

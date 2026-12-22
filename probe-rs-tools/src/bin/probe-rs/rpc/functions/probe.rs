@@ -170,7 +170,7 @@ pub(super) async fn open_with_retry<T: Send + 'static>(
     let cancel = ctx.cancellation_token();
     let cancelled = || Err(format!("{operation} cancelled").into());
 
-    let acquire = ctx.probe_broker().acquire(selector.clone());
+    let acquire = ctx.acquire_probe(selector);
     let lease = tokio::select! {
         granted = tokio::time::timeout(wait_for_probe, acquire) => match granted {
             Ok(lease) => lease,
@@ -305,7 +305,7 @@ fn open_target_serial(probe: &mut Probe, config: &SerialConfig) -> Option<Shared
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::rpc::functions::{HostFiles, RpcApp};
     use crate::rpc::probe_broker::ProbeBroker;
@@ -326,7 +326,7 @@ mod tests {
     }
 
     /// A busy probe that answers an attach to the test chip.
-    fn busy_lister(free_after: usize) -> BusyLister {
+    pub(crate) fn busy_lister(free_after: usize) -> BusyLister {
         let probe = FakeProbe::with_mocked_core_and_binary(program_binary().as_path());
         probe.expect_operation(Operation::ReadRawApRegister {
             ap: FullyQualifiedApAddress::v1_with_default_dp(1),
@@ -349,7 +349,10 @@ mod tests {
     }
 
     /// An attach request for the test chip on the probe of `lister`.
-    fn test_request(lister: &BusyLister, wait_for_probe: Option<Duration>) -> AttachRequest {
+    pub(crate) fn test_request(
+        lister: &BusyLister,
+        wait_for_probe: Option<Duration>,
+    ) -> AttachRequest {
         AttachRequest {
             chip: Some(TEST_CHIP_NAME.to_owned()),
             image: None,

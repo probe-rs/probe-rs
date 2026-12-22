@@ -21,7 +21,7 @@ use tokio::{
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 
@@ -202,6 +202,7 @@ where
 
     let (tx, rx) = ws_stream.split();
 
+    let close_reason = Arc::new(OnceLock::new());
     let tx = WebsocketTx::new(tx);
     let closer = tx.closer();
     tx.send(challenge_response).await.map_err(|err| {
@@ -210,14 +211,22 @@ where
 
     RpcClient::new_from_wire(
         tx,
-        WebsocketRx::new(rx.map(|message| {
-            message.map(|message| match message {
-                Message::Binary(binary) => binary,
-                _ => Bytes::new(),
-            })
+        WebsocketRx::new(rx.map({
+            let close_reason = close_reason.clone();
+            move |message| {
+                message.map(|message| match message {
+                    Message::Binary(binary) => binary,
+                    Message::Close(Some(frame)) if !frame.reason.is_empty() => {
+                        _ = close_reason.set(frame.reason.to_string());
+                        Bytes::new()
+                    }
+                    _ => Bytes::new(),
+                })
+            }
         })),
     )
     .with_closer(closer)
+    .with_close_reason(close_reason)
     .ensure_compatible()
     .await
 }
@@ -382,6 +391,8 @@ pub struct RpcClient {
     /// topic, so only one call at a time can.
     host_files_lock: Arc<Mutex<()>>,
     closer: Option<Closer>,
+    /// Why the server closed the connection, if it gave a reason.
+    close_reason: Arc<OnceLock<String>>,
 }
 
 impl Drop for RpcClient {
@@ -419,6 +430,7 @@ impl RpcClient {
             is_localhost: false,
             host_files_lock: Arc::new(Mutex::new(())),
             closer: None,
+            close_reason: Arc::default(),
         }
     }
 
@@ -426,6 +438,23 @@ impl RpcClient {
     pub fn with_closer(mut self, closer: Closer) -> Self {
         self.closer = Some(closer);
         self
+    }
+
+    #[cfg(feature = "remote")]
+    fn with_close_reason(mut self, close_reason: Arc<OnceLock<String>>) -> Self {
+        self.close_reason = close_reason;
+        self
+    }
+
+    /// Replaces a transport error with the reason of the server for closing the connection.
+    fn explain_close(&self, error: ClientError) -> ClientError {
+        match (error, self.close_reason.get()) {
+            (ClientError::Transport(_), Some(reason)) => {
+                TransportError::Message(format!("The server closed the connection: {reason}"))
+                    .into()
+            }
+            (error, _) => error,
+        }
     }
 
     /// Closes the connection for all clones of this client, and waits until the close message is sent.
@@ -578,7 +607,10 @@ impl RpcClient {
         E::Request: Serialize + Schema,
         E::Response: DeserializeOwned + Schema,
     {
-        self.client.send_resp::<E>(req).await.map_err(from_host_err)
+        self.client
+            .send_resp::<E>(req)
+            .await
+            .map_err(|error| self.explain_close(from_host_err(error)))
     }
 
     async fn send_resp<E, T>(&self, req: &E::Request) -> Result<T, ClientError>
@@ -599,7 +631,7 @@ impl RpcClient {
         self.client
             .publish::<T>(VarSeq::Seq2(0), message)
             .await
-            .map_err(from_io_closed)
+            .map_err(|error| self.explain_close(from_io_closed(error)))
     }
 
     async fn send_and_read_stream<E, T, R>(
@@ -613,7 +645,9 @@ impl RpcClient {
         E::Response: DeserializeOwned + Schema,
         T: MultiTopic,
     {
-        let mut stream = T::subscribe(&self.client, 64).await?;
+        let mut stream = T::subscribe(&self.client, 64)
+            .await
+            .map_err(|error| self.explain_close(error))?;
         let notify = Arc::new(Notify::new());
         let req_fut = async {
             let res = self.send_resp::<E, R>(req).await;
@@ -651,7 +685,9 @@ impl RpcClient {
             .try_lock()
             .map_err(|_| ClientError::HostFilesInUse)?;
         // Each core has at most one call, so this queue does not drop a call.
-        let mut host_calls = <HostCallTopic as MultiTopic>::subscribe(&self.client, 64).await?;
+        let mut host_calls = <HostCallTopic as MultiTopic>::subscribe(&self.client, 64)
+            .await
+            .map_err(|error| self.explain_close(error))?;
 
         tokio::pin!(run);
         tokio::select! {

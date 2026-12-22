@@ -8,7 +8,7 @@ use axum::{
     Router,
     extract::{
         ConnectInfo, State, WebSocketUpgrade,
-        ws::{self, WebSocket},
+        ws::{self, CloseFrame, WebSocket, close_code},
     },
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
@@ -25,7 +25,7 @@ use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, list::Lister};
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
-use tokio::{runtime::Handle, time::Instant};
+use tokio::{runtime::Handle, sync::mpsc, time::Instant};
 use tokio_util::bytes::Bytes;
 
 #[cfg(unix)]
@@ -118,6 +118,14 @@ impl ServerConfig {
             .unwrap_or(DEFAULT_MAX_CONNECTIONS)
     }
 
+    /// How long `user` may keep a probe that another client asks for.
+    fn max_probe_time_of(&self, user: &ServerUser) -> Option<Duration> {
+        user.settings
+            .max_probe_time
+            .or(self.user_defaults.max_probe_time)
+            .map(Duration::from_secs)
+    }
+
     /// Logs a warning for each setting that makes a user's logins useless or unsafe. A Unix socket
     /// has no login, so it ignores the users.
     fn warn_about_users(&self) {
@@ -160,6 +168,10 @@ pub(crate) struct UserSettings {
     /// The most connections that the user has open at a time: 8, unless set. A connection that the
     /// client lost counts until the server stops getting answers to its pings.
     pub max_connections: Option<usize>,
+    /// The time in seconds after which the user loses a probe that another client asks for: no
+    /// limit, unless set. The server then closes the connection. A Unix socket client has no
+    /// limit.
+    pub max_probe_time: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -575,9 +587,19 @@ async fn handle_socket(
     reader.set_max_len(MAX_REQUEST_LEN);
 
     let access = state.config.access_of(user).clone();
+    let context = state.config.rpc_context(access, state.probe_broker.clone());
+    let max_probe_time = state.config.max_probe_time_of(user);
     spawn_connection(async move || {
         let _connection = connection;
-        if serve_client(&mut writer, reader, unanswered_ping, access, &state).await {
+        if serve_client(
+            &mut writer,
+            reader,
+            unanswered_ping,
+            context,
+            max_probe_time,
+        )
+        .await
+        {
             close(writer, Instant::now() + CLIENT_TIMEOUT).await;
         }
     });
@@ -621,15 +643,16 @@ async fn log_in<'a>(
     user
 }
 
-/// Returns `false` if the client stopped reading.
+/// Returns `true` if the websocket still needs a close frame.
 async fn serve_client(
     writer: &mut SplitSink<WebSocket, ws::Message>,
     mut reader: impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin,
     unanswered_ping: UnansweredPing,
-    access: ProbeAccess,
-    state: &ServerState,
+    context: RpcContext,
+    max_probe_time: Option<Duration>,
 ) -> bool {
-    let context = state.config.rpc_context(access, state.probe_broker.clone());
+    let (expired_tx, mut expired) = mpsc::channel(1);
+    let context = context.with_probe_time_limit(max_probe_time, expired_tx);
     let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
 
     // Connect the server's channels to the websocket connection
@@ -714,6 +737,39 @@ async fn serve_client(
         }
         reads = sender => reads,
         _ = receiver => true,
+        Some(selector) = expired.recv() => {
+            tracing::info!("The probe time limit was reached for {selector}");
+            close_expired(writer, reader, &selector).await;
+            false
+        }
+    }
+}
+
+/// Closes the websocket and tells the client why.
+async fn close_expired(
+    writer: &mut SplitSink<WebSocket, ws::Message>,
+    mut reader: impl Stream<Item = Result<Vec<u8>, axum::Error>> + Unpin,
+    selector: &DebugProbeSelector,
+) {
+    let message = ws::Message::Close(Some(time_limit_reached(selector)));
+    let handshake = async {
+        if writer.send(message).await.is_ok() {
+            // Unread data resets the TCP connection, and the client can lose the close frame.
+            while reader.next().await.is_some() {}
+        }
+    };
+    _ = tokio::time::timeout(CLIENT_TIMEOUT, handshake).await;
+}
+
+fn time_limit_reached(selector: &DebugProbeSelector) -> CloseFrame {
+    // A control frame holds at most 125 bytes, and the code takes two of them.
+    const MAX_REASON_LEN: usize = 123;
+
+    let mut reason = format!("probe time limit reached for {selector}");
+    reason.truncate(reason.floor_char_boundary(MAX_REASON_LEN));
+    CloseFrame {
+        code: close_code::POLICY,
+        reason: reason.into(),
     }
 }
 
@@ -768,14 +824,19 @@ async fn handle_unix_rpc(stream: tokio::net::UnixStream, context: RpcContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpc::functions::AllowEntry;
+    use crate::rpc::functions::{
+        AllowEntry,
+        probe::tests::{busy_lister, test_request},
+    };
+    use crate::util::busy_lister::BusyLister;
     use figment2::{
         Figment,
         providers::{Data, Format as _, Json, Toml},
     };
     use probe_rs::integration::FakeProbeFactory;
     use probe_rs_rpc::{
-        Key, memory::ReadRanges, rtt_client::ScanRegion, rtt_config::RttChannelConfig,
+        Key, memory::ReadRanges, probe::AttachResult, rtt_client::ScanRegion,
+        rtt_config::RttChannelConfig,
     };
     use probe_rs_rpc_client::{RpcClient, SessionInterface};
     use std::time::{Duration, Instant};
@@ -885,21 +946,116 @@ mod tests {
     }
 
     #[test]
-    fn users_without_max_connections_get_the_default_limit() {
-        let user = |max_connections| ServerUser {
+    fn users_without_their_own_limits_get_the_default_limits() {
+        let user = |max_connections, max_probe_time| ServerUser {
             name: "user".to_owned(),
             token: TOKEN.to_owned(),
             settings: UserSettings {
                 access: None,
                 max_connections,
+                max_probe_time,
             },
         };
         let mut config = ServerConfig::default();
-        assert_eq!(config.max_connections_of(&user(None)), 8);
+        let limits = |config: &ServerConfig, user| {
+            (
+                config.max_connections_of(&user),
+                config.max_probe_time_of(&user),
+            )
+        };
+        assert_eq!(limits(&config, user(None, None)), (8, None));
 
         config.user_defaults.max_connections = Some(2);
-        assert_eq!(config.max_connections_of(&user(None)), 2);
-        assert_eq!(config.max_connections_of(&user(Some(3))), 3);
+        config.user_defaults.max_probe_time = Some(20);
+        let seconds = |seconds| Some(Duration::from_secs(seconds));
+        assert_eq!(limits(&config, user(None, None)), (2, seconds(20)));
+        assert_eq!(limits(&config, user(Some(3), Some(30))), (3, seconds(30)));
+    }
+
+    /// Connects a client without probe time to a server with the probe of `lister`.
+    async fn client_without_probe_time(
+        lister: Arc<BusyLister>,
+        broker: Arc<ProbeBroker>,
+    ) -> RpcClient {
+        let handler = async move |ws: WebSocketUpgrade| {
+            let context = RpcContext::with_lister(lister, broker, HostFiles::Deny);
+            let response = ws.on_upgrade(async move |socket| {
+                let (mut writer, reader) = socket.split();
+                let mut reader = WebsocketRx::with_max_len(
+                    reader.map(|message| message.map(ws::Message::into_data)),
+                    MAX_REQUEST_LEN,
+                );
+                _ = reader.next().await.expect("no login");
+                let max_probe_time = Some(Duration::ZERO);
+                spawn_connection(async move || {
+                    let ping = UnansweredPing::default();
+                    serve_client(&mut writer, reader, ping, context, max_probe_time).await;
+                });
+            });
+            ([("Probe-Rs-Challenge", "challenge")], response)
+        };
+        let app = Router::new().route("/worker", any(handler));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+
+        probe_rs_rpc_client::connect(&format!("ws://{address}"), None, "test")
+            .await
+            .unwrap()
+    }
+
+    /// The client loses its connection, learns why, and gives the probe to the next client.
+    #[tokio::test]
+    async fn a_client_over_the_probe_time_limit_is_disconnected() {
+        let lister = Arc::new(busy_lister(0));
+        let broker = Arc::new(ProbeBroker::new());
+        let client = client_without_probe_time(lister.clone(), broker.clone()).await;
+        let attached = client.attach_probe(test_request(&lister, None)).await;
+        assert!(matches!(attached, Ok(AttachResult::Success(_))));
+        client.list_probes().await.expect("nobody waits yet");
+
+        let next_client = broker.acquire(DebugProbeSelector::from(&lister.info));
+        tokio::time::timeout(Duration::from_secs(5), next_client)
+            .await
+            .expect("the client kept the probe");
+
+        let error = client.list_probes().await.unwrap_err().to_string();
+        assert!(error.contains("probe time limit reached for"), "{error}");
+    }
+
+    /// A client chooses how long an attach retries, so the limit also covers the attach.
+    #[tokio::test]
+    async fn an_attach_over_the_probe_time_limit_is_disconnected() {
+        let lister = Arc::new(busy_lister(usize::MAX));
+        let broker = Arc::new(ProbeBroker::new());
+        let client = client_without_probe_time(lister.clone(), broker.clone()).await;
+        let request = test_request(&lister, Some(Duration::from_secs(600)));
+        let attach = tokio::spawn(async move { client.attach_probe(request).await });
+        while lister.attempts() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        let next_client = broker.acquire(DebugProbeSelector::from(&lister.info));
+        tokio::time::timeout(Duration::from_secs(5), next_client)
+            .await
+            .expect("the client kept the probe");
+
+        let Err(error) = attach.await.unwrap() else {
+            panic!("the attach got a reply");
+        };
+        let error = error.to_string();
+        assert!(error.contains("probe time limit reached for"), "{error}");
+    }
+
+    #[test]
+    fn a_long_probe_selector_fits_in_the_close_frame() {
+        let selector = format!("0483:3748:{}", "\u{e9}".repeat(100))
+            .parse()
+            .unwrap();
+
+        let reason = time_limit_reached(&selector).reason;
+
+        assert!(reason.len() <= 123, "{} bytes", reason.len());
     }
 
     #[tokio::test]
@@ -1103,6 +1259,7 @@ mod tests {
                 settings: UserSettings {
                     access: Some(ProbeAccess::All),
                     max_connections: Some(1),
+                    max_probe_time: None,
                 },
             }],
             // Without `X-Forwarded-For`, the test clients count only toward the total.

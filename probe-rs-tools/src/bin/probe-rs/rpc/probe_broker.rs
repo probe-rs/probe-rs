@@ -1,10 +1,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use probe_rs::probe::DebugProbeSelector;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep};
 
 use crate::util::probe_config::ProbeConfigs;
 
@@ -28,6 +31,8 @@ struct Lane {
     occupied: bool,
     waiters: VecDeque<Waiter>,
     next_ticket: u64,
+    /// Notifies the holder of the probe about each new waiter.
+    arrivals: Arc<Notify>,
 }
 
 struct Waiter {
@@ -39,6 +44,8 @@ struct Waiter {
 pub struct ProbeLease {
     broker: Arc<ProbeBroker>,
     selector: DebugProbeSelector,
+    granted: Instant,
+    time_limit: Option<JoinHandle<()>>,
 }
 
 impl Default for ProbeBroker {
@@ -86,6 +93,7 @@ impl ProbeBroker {
 
             let (grant, granted) = oneshot::channel();
             lane.waiters.push_back(Waiter { ticket, grant });
+            lane.arrivals.notify_waiters();
             (ticket, granted)
         };
 
@@ -104,7 +112,6 @@ impl ProbeBroker {
         self.lease(selector)
     }
 
-    #[cfg(test)]
     fn queued(&self, selector: &DebugProbeSelector) -> usize {
         self.inner
             .lock()
@@ -117,6 +124,8 @@ impl ProbeBroker {
         ProbeLease {
             broker: Arc::clone(self),
             selector,
+            granted: Instant::now(),
+            time_limit: None,
         }
     }
 
@@ -174,8 +183,43 @@ impl Drop for WaitGuard<'_> {
     }
 }
 
+impl ProbeLease {
+    /// Runs `on_expired` when the lease is at least `limit` old and another client asks for the
+    /// probe, unless the lease was dropped before. A client that gave up before the limit does
+    /// not count.
+    pub fn set_time_limit(&mut self, limit: Duration, on_expired: impl FnOnce() + Send + 'static) {
+        let expired = self.expired(limit);
+        self.time_limit = Some(tokio::spawn(async move {
+            expired.await;
+            on_expired();
+        }));
+    }
+
+    fn expired(&self, limit: Duration) -> impl Future<Output = ()> + Send + use<> {
+        let broker = Arc::clone(&self.broker);
+        let selector = self.selector.clone();
+        let granted = self.granted;
+        // The lane exists as long as the lease does.
+        let arrivals = broker.inner.lock().lanes[&selector].arrivals.clone();
+
+        async move {
+            sleep(limit.saturating_sub(granted.elapsed())).await;
+
+            // Listen before the check, so that no waiter comes in between. A client that does not
+            // want to wait leaves the queue at once, so do not check the queue again.
+            let arrival = arrivals.notified();
+            if broker.queued(&selector) == 0 {
+                arrival.await;
+            }
+        }
+    }
+}
+
 impl Drop for ProbeLease {
     fn drop(&mut self) {
+        if let Some(time_limit) = &self.time_limit {
+            time_limit.abort();
+        }
         self.broker.release(&self.selector);
     }
 }
@@ -309,5 +353,78 @@ mod tests {
         drop(lease);
 
         assert!(timeout(Duration::from_secs(5), waiter).await.is_ok());
+    }
+
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lease_expires_at_the_limit_while_a_client_waits() {
+        let broker = Arc::new(ProbeBroker::new());
+        let lease = broker.acquire(selector("a")).await;
+        let start = Instant::now();
+
+        tokio::select! {
+            _ = broker.acquire(selector("a")) => panic!("the probe was free"),
+            _ = lease.expired(LIMIT) => {}
+        }
+
+        assert_eq!(start.elapsed().as_secs(), LIMIT.as_secs());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lease_over_the_limit_expires_when_a_client_arrives() {
+        let broker = Arc::new(ProbeBroker::new());
+        let lease = broker.acquire(selector("a")).await;
+        let mut expired = std::pin::pin!(lease.expired(LIMIT));
+
+        // A client that gave up before the limit, and a client of another probe.
+        timeout(LIMIT / 2, broker.acquire(selector("a")))
+            .await
+            .unwrap_err();
+        timeout(LIMIT * 2, &mut expired).await.unwrap_err();
+        let _other = broker.acquire(selector("b")).await;
+        timeout(LIMIT, broker.acquire(selector("b")))
+            .await
+            .unwrap_err();
+        timeout(LIMIT, &mut expired).await.unwrap_err();
+
+        // This client does not wait for the probe.
+        timeout(Duration::ZERO, broker.acquire(selector("a")))
+            .await
+            .unwrap_err();
+        timeout(Duration::ZERO, expired).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_limit_starts_when_the_probe_is_granted() {
+        let broker = Arc::new(ProbeBroker::new());
+        let first = broker.acquire(selector("a")).await;
+
+        let mut second = std::pin::pin!(broker.acquire(selector("a")));
+        timeout(LIMIT * 2, &mut second).await.unwrap_err();
+        drop(first);
+        let second = second.await;
+
+        tokio::select! {
+            _ = broker.acquire(selector("a")) => panic!("the probe was free"),
+            _ = second.expired(LIMIT) => panic!("the time in the queue counted"),
+            _ = sleep(LIMIT / 2) => {}
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_lease_does_not_expire() {
+        let broker = Arc::new(ProbeBroker::new());
+        let mut lease = broker.acquire(selector("a")).await;
+        let (expired_tx, expired) = oneshot::channel();
+        lease.set_time_limit(LIMIT, move || expired_tx.send(()).unwrap());
+        drop(lease);
+
+        let _next = broker.acquire(selector("a")).await;
+        timeout(LIMIT * 2, broker.acquire(selector("a")))
+            .await
+            .unwrap_err();
+
+        assert!(expired.await.is_err());
     }
 }
