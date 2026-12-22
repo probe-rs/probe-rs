@@ -1,6 +1,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use futures_util::FutureExt as _;
 use postcard_rpc::{header::VarHeader, server::Sender};
 use probe_rs::config::TargetSelector;
@@ -19,10 +20,11 @@ use crate::rpc::SharedTargetSerial;
 use crate::rpc::functions::{HostFiles, RpcContext, RpcSpawnContext, WireTxImpl};
 use crate::rpc::probe_broker::ProbeLease;
 use crate::util::common_options::{
-    LoadedProbeOptions, OPEN_RETRY_INTERVAL, OperationError, ProbeOptions,
+    LoadedProbeOptions, OPEN_RETRY_INTERVAL, OperationError, ProbeOptions, is_access_denied,
     probe_may_become_available,
 };
 use crate::util::probe_config::SerialConfig;
+use crate::util::pwr::power_cycle;
 use probe_rs_rpc::{AttachEndpoint, RpcResult};
 
 pub fn list_probes(ctx: &mut RpcContext, _header: VarHeader, _request: ()) -> ListProbesResponse {
@@ -85,7 +87,7 @@ async fn attach_impl(ctx: RpcSpawnContext, request: AttachRequest) -> RpcResult<
     let serial_config = request
         .target_serial
         .then(|| ctx.probe_broker().probe_configs().resolve(&selector).serial);
-    let wait_for_probe = request.wait_for_probe.unwrap_or(Duration::ZERO);
+    let open_options = OpenOptions::from(&request);
     // The attempts share the serial port, so that the port opens only once.
     let target_serial = Arc::new(OnceLock::new());
 
@@ -105,7 +107,7 @@ async fn attach_impl(ctx: RpcSpawnContext, request: AttachRequest) -> RpcResult<
         }
     };
 
-    let opened = open_with_retry(&ctx, &selector, wait_for_probe, "attach", attempt).await?;
+    let opened = open_with_retry(&ctx, selector, open_options, "attach", attempt).await?;
     let result = match opened.into_opened() {
         Ok((session, lease)) => {
             let target_serial = target_serial.get().cloned().flatten();
@@ -157,27 +159,57 @@ impl<T> OpenResult<T> {
     }
 }
 
+/// How [`open_with_retry`] opens a probe.
+#[derive(Default)]
+pub(super) struct OpenOptions {
+    wait_for_probe: Duration,
+    /// Cycle the USB power of the probe before the first attempt.
+    cycle_power: bool,
+}
+
+impl From<&AttachRequest> for OpenOptions {
+    fn from(request: &AttachRequest) -> Self {
+        Self {
+            wait_for_probe: request.wait_for_probe.unwrap_or_default(),
+            cycle_power: request.cycle_power,
+        }
+    }
+}
+
+/// How long [`open_with_retry`] waits at least for a probe after a power cycle. The probe
+/// enumerates again, and udev gives access to it.
+const POWER_CYCLE_WAIT: Duration = Duration::from_secs(10);
+
+/// How long a power cycle turns the USB port off.
+const POWER_OFF_TIME: Duration = Duration::from_secs(1);
+
 /// Finds and leases the probe of `selector`, then runs `attempt` until it opens the probe, the
-/// probe fails for good, or `wait_for_probe` runs out. `operation` names the operation in the
+/// probe fails for good, or the wait of `options` runs out. `operation` names the operation in the
 /// error when the request is cancelled.
 pub(super) async fn open_with_retry<T: Send + 'static>(
     ctx: &RpcSpawnContext,
-    selector: &DebugProbeSelector,
-    wait_for_probe: Duration,
+    mut selector: DebugProbeSelector,
+    options: OpenOptions,
     operation: &str,
     attempt: impl Fn(&DebugProbeInfo) -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static,
 ) -> RpcResult<OpenResult<T>> {
     let cancel = ctx.cancellation_token();
     let cancelled = || Err(format!("{operation} cancelled").into());
 
+    let OpenOptions {
+        mut wait_for_probe,
+        mut cycle_power,
+    } = options;
     let attempt = Arc::new(attempt);
     let start = Instant::now();
     let mut held: Option<ProbeLease> = None;
+    // Until then, udev can still give access to the probe.
+    let mut access_deadline = Duration::ZERO;
 
     loop {
         // Only the outcome of the last attempt is reported, so that the caller
         // learns why the probe is unusable now, not why it was earlier.
-        let failure = match find_probe(ctx, selector).await? {
+        let failure = match find_probe(ctx, &selector).await? {
             // The lease stays, because a probe that another process holds can drop out of the list.
             None => None,
             Some(probe) => {
@@ -205,6 +237,15 @@ pub(super) async fn open_with_retry<T: Send + 'static>(
                     continue;
                 };
 
+                if std::mem::take(&mut cycle_power) {
+                    // Another probe must not take its place while it is away.
+                    selector = DebugProbeSelector::from(&probe);
+                    held = Some(cycle_probe_power(probe.clone(), lease).await?);
+                    access_deadline = start.elapsed() + POWER_CYCLE_WAIT;
+                    wait_for_probe = wait_for_probe.max(access_deadline);
+                    continue;
+                }
+
                 let attempt = attempt.clone();
                 let probe = probe.clone();
                 // The attempt runs on when the client disconnects, so it keeps the lease until then.
@@ -221,11 +262,12 @@ pub(super) async fn open_with_retry<T: Send + 'static>(
             }
         };
 
-        let broken = failure
-            .as_deref()
-            .is_some_and(|error| !probe_may_become_available(error));
-
         let elapsed = start.elapsed();
+        let broken = failure.as_deref().is_some_and(|error| {
+            let gets_access = elapsed < access_deadline && is_access_denied(error);
+            !gets_access && !probe_may_become_available(error)
+        });
+
         if broken || elapsed >= wait_for_probe {
             return Ok(match failure {
                 Some(error) => OpenResult::Failed(error),
@@ -238,6 +280,19 @@ pub(super) async fn open_with_retry<T: Send + 'static>(
             _ = cancel.cancelled() => return cancelled(),
         }
     }
+}
+
+/// Cycles the USB power of `probe`, also if the client goes away in the meantime. `lease` keeps
+/// the other clients away until the power is on again.
+async fn cycle_probe_power(probe: DebugProbeInfo, lease: ProbeLease) -> RpcResult<ProbeLease> {
+    let cycle = move || {
+        let _claim = lease.claim_probe().context(
+            "Cannot cycle the power, because another client uses another target of the probe",
+        )?;
+        power_cycle(&probe, POWER_OFF_TIME).context("Failed to cycle the power of the probe")?;
+        anyhow::Ok(lease)
+    };
+    crate::rpc::functions::convert::lift(tokio::task::spawn_blocking(cycle).await.unwrap())
 }
 
 /// Whether `probe` is the only HID interface of a probe that connects to several targets. The queue
@@ -416,6 +471,7 @@ pub(crate) mod tests {
             allow_erase_all: false,
             resume_target: false,
             wait_for_probe,
+            cycle_power: false,
             target_serial: false,
         }
     }
@@ -573,6 +629,7 @@ pub(crate) mod tests {
             allow_erase_all: false,
             resume_target: false,
             wait_for_probe: Some(Duration::from_secs(600)),
+            cycle_power: false,
             target_serial: false,
         };
         let (server, tx, rx) = RpcApp::create_server_with_lister(
@@ -694,6 +751,7 @@ pub(crate) mod tests {
             allow_erase_all: false,
             resume_target: false,
             wait_for_probe: Some(Duration::from_secs(600)),
+            cycle_power: false,
             target_serial: false,
         };
         let attach = tokio::spawn(async move { client.attach_probe(request).await });
@@ -934,6 +992,7 @@ pub(crate) mod convert {
                 probe: Some(from_wire_debug_probe_selector(request.probe.selector())),
                 speed: request.speed,
                 connect_under_reset: request.connect_under_reset,
+                // `open_with_retry` cycles the power.
                 cycle_power: false,
                 allow_erase_all: request.allow_erase_all,
                 // `attach_impl` runs the wait, so that it can also retry a

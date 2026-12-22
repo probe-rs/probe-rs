@@ -5,64 +5,62 @@ use std::time::Duration;
 use anyhow::Result;
 use anyhow::anyhow;
 use anyhow::bail;
-use nusb::DeviceInfo;
-use probe_rs::probe::DebugProbeSelector;
+use nusb::{DeviceInfo, MaybeFuture as _};
+use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector};
 
-/// Reset power on a probe
-pub async fn power_reset(selector: DebugProbeSelector, delay: Duration) -> Result<()> {
-    let DebugProbeSelector::Usb(selector) = selector else {
-        bail!("power cycling only works for USB probes, not {selector}");
+/// Turns the USB port of `probe` off for `off_time`. Fails before that if another probe can be the
+/// one that `probe` describes.
+///
+/// This blocks, so that a caller that goes away cannot leave the port off.
+pub fn power_cycle(probe: &DebugProbeInfo, off_time: Duration) -> Result<()> {
+    let DebugProbeSelector::Usb(mut selector) = DebugProbeSelector::from(probe) else {
+        bail!("power cycling only works for USB probes, not {probe}");
     };
-    let dev = nusb::list_devices()
-        .await?
-        .find(|d| selector.matches(d))
-        .ok_or_else(|| anyhow!("device with selector {} not found", selector))?;
+    // The whole device loses its power.
+    selector.interface = None;
 
-    power_reset_impl(&dev, delay).await
+    let mut devices = nusb::list_devices()
+        .wait()?
+        .filter(|device| selector.matches(device));
+    let device = devices
+        .next()
+        .ok_or_else(|| anyhow!("no USB device found for {probe}"))?;
+    if devices.next().is_some() {
+        bail!("several USB devices match {probe}, so probe-rs cannot choose the USB port");
+    }
+
+    power_cycle_device(&device, off_time)
 }
 
 #[cfg(target_os = "linux")]
-/// Reset power on a probe
-async fn power_reset_impl(dev: &DeviceInfo, delay: Duration) -> Result<()> {
+fn power_cycle_device(device: &DeviceInfo, off_time: Duration) -> Result<()> {
     use rustix::fd::OwnedFd;
     use rustix::fs::{Mode, OFlags};
     use std::fs::File;
     use std::io::Write;
-    use tokio::time::sleep;
 
-    fn disable_f(port_fd: &OwnedFd) -> rustix::io::Result<File> {
-        Ok(rustix::fs::openat(
-            port_fd,
-            "disable",
-            OFlags::WRONLY | OFlags::TRUNC,
-            Mode::empty(),
-        )?
-        .into())
+    fn disable_file(port: &OwnedFd) -> rustix::io::Result<File> {
+        let flags = OFlags::WRONLY | OFlags::TRUNC;
+        let file = rustix::fs::openat(port, "disable", flags, Mode::empty())?;
+        Ok(file.into())
     }
 
-    // The USB device goes away when we disable power to it.
-    // If we open the port dir we can keep a "handle" to it even if the device goes away, so
-    // we can write `disable=0` with openat() to reenable it.
-    let port_fd = rustix::fs::open(
-        dev.sysfs_path().join("port"),
+    // The device goes away with its power. The open directory of the port stays valid.
+    let port = rustix::fs::open(
+        device.sysfs_path().join("port"),
         OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
 
-    // disable port power
-    disable_f(&port_fd)?.write_all(b"1")?;
-
-    // sleep
-    sleep(delay).await;
-
-    // enable port power
-    disable_f(&port_fd)?.write_all(b"0")?;
+    disable_file(&port)?.write_all(b"1")?;
+    std::thread::sleep(off_time);
+    disable_file(&port)?.write_all(b"0")?;
 
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn power_reset_impl(_dev: &DeviceInfo, _delay: Duration) -> Result<()> {
+fn power_cycle_device(_device: &DeviceInfo, _off_time: Duration) -> Result<()> {
     anyhow::bail!("USB power reset is only supported on linux")
 }
 

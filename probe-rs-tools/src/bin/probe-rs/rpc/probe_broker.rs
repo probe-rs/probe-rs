@@ -24,6 +24,30 @@ pub struct ProbeBroker {
 
 struct Inner {
     lanes: HashMap<DebugPort, Lane>,
+    /// The debug ports whose user has the whole probe.
+    claims: Vec<DebugPort>,
+}
+
+impl Inner {
+    fn is_claimed(&self, port: &DebugPort) -> bool {
+        self.claims.iter().any(|claim| claim.same_probe(port))
+    }
+
+    /// Hands the debug port to its next waiter, or marks it free if nobody wants it.
+    fn pass_on(&mut self, port: &DebugPort) {
+        let Some(lane) = self.lanes.get_mut(port) else {
+            return;
+        };
+
+        while let Some(waiter) = lane.waiters.pop_front() {
+            if waiter.grant.send(()).is_ok() {
+                lane.occupied = true;
+                return;
+            }
+        }
+
+        self.lanes.remove(port);
+    }
 }
 
 struct Lane {
@@ -65,6 +89,7 @@ impl ProbeBroker {
         Self {
             inner: Mutex::new(Inner {
                 lanes: HashMap::new(),
+                claims: Vec::new(),
             }),
             probe_configs,
         }
@@ -82,6 +107,7 @@ impl ProbeBroker {
         let port = probe.debug_port();
         let (ticket, granted) = {
             let mut inner = self.inner.lock();
+            let claimed = inner.is_claimed(&port);
             let lane = inner.lanes.entry(port.clone()).or_insert_with(|| Lane {
                 probe: probe.clone(),
                 occupied: false,
@@ -93,7 +119,7 @@ impl ProbeBroker {
             let ticket = lane.next_ticket;
             lane.next_ticket += 1;
 
-            if !lane.occupied && lane.waiters.is_empty() {
+            if !claimed && !lane.occupied && lane.waiters.is_empty() {
                 lane.occupied = true;
                 return self.lease(port);
             }
@@ -146,22 +172,8 @@ impl ProbeBroker {
         }
     }
 
-    /// Hand the probe to the next waiter, or mark it free if nobody wants it.
     fn release(&self, port: &DebugPort) {
-        let mut inner = self.inner.lock();
-        let Some(lane) = inner.lanes.get_mut(port) else {
-            return;
-        };
-
-        while let Some(waiter) = lane.waiters.pop_front() {
-            if waiter.grant.send(()).is_ok() {
-                // The lane stays occupied: ownership moved to that waiter.
-                return;
-            }
-        }
-
-        lane.occupied = false;
-        inner.lanes.remove(port);
+        self.inner.lock().pass_on(port);
     }
 }
 
@@ -205,6 +217,24 @@ impl ProbeLease {
         &self.port
     }
 
+    /// Keeps other clients from the other debug ports of the probe. Returns `None` if another
+    /// client uses one.
+    pub fn claim_probe(&self) -> Option<ProbeClaim> {
+        let mut inner = self.broker.inner.lock();
+        let in_use = inner
+            .lanes
+            .iter()
+            .any(|(port, lane)| lane.occupied && *port != self.port && port.same_probe(&self.port));
+        if in_use {
+            return None;
+        }
+        inner.claims.push(self.port.clone());
+        Some(ProbeClaim {
+            broker: Arc::clone(&self.broker),
+            port: self.port.clone(),
+        })
+    }
+
     /// Runs `on_expired` when the lease is at least `limit` old and another client asks for the
     /// probe, unless the lease was dropped before. A client that gave up before the limit does
     /// not count.
@@ -245,6 +275,29 @@ impl Drop for ProbeLease {
     }
 }
 
+/// Exclusive use of all debug ports of a probe. Drop it before the lease.
+pub struct ProbeClaim {
+    broker: Arc<ProbeBroker>,
+    port: DebugPort,
+}
+
+impl Drop for ProbeClaim {
+    fn drop(&mut self) {
+        let mut inner = self.broker.inner.lock();
+        inner.claims.retain(|claim| *claim != self.port);
+
+        let free = inner
+            .lanes
+            .iter()
+            .filter(|(port, lane)| !lane.occupied && port.same_probe(&self.port))
+            .map(|(port, _)| port.clone())
+            .collect::<Vec<_>>();
+        for port in free {
+            inner.pass_on(&port);
+        }
+    }
+}
+
 impl fmt::Debug for ProbeBroker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ProbeBroker")
@@ -264,6 +317,7 @@ mod tests {
     use std::time::Duration;
 
     use probe_rs::integration::FakeProbeFactory;
+    use probe_rs::probe::ProbeTransport;
     use tokio::time::timeout;
 
     use super::*;
@@ -452,5 +506,47 @@ mod tests {
             .unwrap_err();
 
         assert!(expired.await.is_err());
+    }
+
+    /// A target of a probe that connects to several targets.
+    fn target(interface: u8) -> DebugProbeInfo {
+        let mut probe = probe("a");
+        let ProbeTransport::Usb(usb) = &mut probe.transport else {
+            unreachable!()
+        };
+        usb.target_interface = Some(interface);
+        probe
+    }
+
+    #[tokio::test]
+    async fn a_claim_keeps_others_from_the_other_targets_of_the_probe() {
+        let broker = Arc::new(ProbeBroker::new());
+        let lease = broker.acquire(&target(0)).await;
+        let claim = lease.claim_probe().expect("nobody uses the probe");
+
+        let other_target = target(1);
+        let mut other = std::pin::pin!(broker.acquire(&other_target));
+        timeout(Duration::from_millis(10), &mut other)
+            .await
+            .unwrap_err();
+        assert!(
+            timeout(Duration::ZERO, broker.acquire(&probe("b")))
+                .await
+                .is_ok()
+        );
+
+        drop(claim);
+        assert!(timeout(Duration::from_secs(5), other).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_probe_with_another_user_cannot_be_claimed() {
+        let broker = Arc::new(ProbeBroker::new());
+        let lease = broker.acquire(&target(0)).await;
+        let other = broker.acquire(&target(1)).await;
+        assert!(lease.claim_probe().is_none());
+
+        drop(other);
+        assert!(lease.claim_probe().is_some());
     }
 }

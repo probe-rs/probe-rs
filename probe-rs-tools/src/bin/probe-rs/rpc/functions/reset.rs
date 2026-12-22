@@ -10,7 +10,7 @@ use probe_rs_rpc::reset::{
 };
 
 use crate::rpc::functions::probe::convert::from_wire_debug_probe_selector;
-use crate::rpc::functions::probe::{OpenFailure, open_probe, open_with_retry};
+use crate::rpc::functions::probe::{OpenFailure, OpenOptions, open_probe, open_with_retry};
 use crate::rpc::functions::{RpcContext, RpcSpawnContext, WireTxImpl, convert::lift};
 use crate::util::common_options::{LoadedProbeOptions, ProbeOptions};
 use probe_rs_rpc::core_ops::WireCoreInformation;
@@ -67,7 +67,7 @@ async fn reset_target_impl(
         tracing::warn!("A pin reset ignores connect under reset");
     }
 
-    let wait_for_probe = request.attach.wait_for_probe.unwrap_or(Duration::ZERO);
+    let open_options = OpenOptions::from(&request.attach);
     let probe_options = ProbeOptions::from(&request.attach);
     let core = request.core as usize;
 
@@ -76,7 +76,7 @@ async fn reset_target_impl(
         move |probe: &DebugProbeInfo| reset_once(&ctx, probe_options.clone(), probe, method, core)
     };
 
-    let opened = open_with_retry(&ctx, &selector, wait_for_probe, "reset", attempt).await?;
+    let opened = open_with_retry(&ctx, selector, open_options, "reset", attempt).await?;
     Ok(match opened.into_opened() {
         Ok(((), _lease)) => AttachResult::Success(()),
         Err(failure) => failure,
