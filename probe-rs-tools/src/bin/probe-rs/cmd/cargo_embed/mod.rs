@@ -2,10 +2,10 @@ mod config;
 mod rttui;
 
 use crate::cmd::gdb_server::{GdbInstanceConfiguration, GdbSessionContext};
+use crate::util::devices::ProbeQuery;
 use anyhow::{Context, Result, anyhow};
 use colored::Colorize;
 use probe_rs::config::Registry;
-use probe_rs::probe::DebugProbeSelector;
 use probe_rs::rtt::find_rtt_control_block_in_raw_file;
 use probe_rs_rpc::core_ops::WireCoreStatus;
 use probe_rs_rpc::flash::BootInfo;
@@ -58,7 +58,7 @@ struct CliOptions {
     ///
     ///  Use '--probe VID:PID' or '--probe VID:PID:Serial' if you have more than one probe with the same VID:PID.
     #[arg(long)]
-    probe: Option<DebugProbeSelector>,
+    probe: Option<ProbeQuery>,
     #[arg(long)]
     disable_progressbars: bool,
     /// Work directory for the command.
@@ -162,7 +162,7 @@ async fn main_try(args: Vec<OsString>, config: Config, offset: UtcOffset) -> Res
     #[cfg(not(feature = "remote"))]
     let connection_params = None;
 
-    run_app(connection_params, config.probes, async move |client| {
+    run_app(connection_params, config.devices, async move |client| {
         run_embed(client, opt, embed_config, &profile_name, work_dir, offset).await
     })
     .await
@@ -497,7 +497,7 @@ async fn run_rttui_app(
         previous_panic_hook(panic_info);
     }));
 
-    let chip_name = config.general.chip.as_deref().unwrap_or_default();
+    let chip_name = session.target_metadata().await?.target_name;
 
     let timestamp_millis = OffsetDateTime::now_utc()
         .to_offset(timezone_offset)

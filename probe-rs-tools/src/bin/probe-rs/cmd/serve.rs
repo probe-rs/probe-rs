@@ -21,7 +21,7 @@ use base64::{
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitSink};
 use parking_lot::Mutex;
 use postcard_rpc::server::WireRxErrorKind;
-use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, list::Lister};
+use probe_rs::probe::DebugProbeSelector;
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
@@ -34,9 +34,12 @@ use std::{collections::HashMap, fmt::Write, net::IpAddr, sync::Arc, thread, time
 
 use self::login::{LoginListener, PendingLogin};
 use crate::{
-    rpc::functions::{HostFiles, LimitedLister, ProbeAccess, RpcApp, RpcContext},
+    rpc::functions::{HostFiles, ProbeAccess, RpcApp, RpcContext, ServerLister},
     rpc::probe_broker::ProbeBroker,
-    util::{probe_config::ProbeConfigs, pwr},
+    util::{
+        devices::{Device, DeviceFinder, DeviceQuery, Devices},
+        pwr,
+    },
 };
 
 mod login;
@@ -90,8 +93,9 @@ impl ServerConfig {
 
     /// Creates the RPC context of a connection that can use the probes in `access`.
     fn rpc_context(&self, access: ProbeAccess, probe_broker: Arc<ProbeBroker>) -> RpcContext {
-        let lister = Arc::new(LimitedLister::new(access, probe_broker.clone()));
+        let lister = Arc::new(ServerLister::new(probe_broker.clone()));
         RpcContext::with_lister(lister, probe_broker, HostFiles::Deny)
+            .with_access(access)
             .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
             .with_max_upload_size(self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE))
             .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
@@ -154,6 +158,18 @@ impl ServerConfig {
 
         Ok(())
     }
+
+    /// Fails if an access list has a name that is not one of `devices`.
+    fn check_device_names(&self, devices: &Devices) -> anyhow::Result<()> {
+        let users = self.users.iter().map(|user| &user.settings);
+        for settings in users.chain([&self.user_defaults]) {
+            let access = settings.access.as_ref();
+            if let Some(name) = access.and_then(|access| access.unknown_name(devices)) {
+                anyhow::bail!("`{name}` in an `access` list is not a device of the configuration");
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The settings that a user inherits from `user_defaults` when the user does not set them. A user's
@@ -162,7 +178,7 @@ impl ServerConfig {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UserSettings {
-    /// The probes that the user may use, and in `user_defaults` also the probes of the status
+    /// The devices that the user may use, and in `user_defaults` also the devices of the status
     /// page: none, unless set. A Unix socket client can use every probe.
     pub access: Option<ProbeAccess>,
     /// The most connections that the user has open at a time: 8, unless set. A connection that the
@@ -214,7 +230,7 @@ fn new_token() -> Result<String, getrandom::Error> {
 struct ServerState {
     config: ServerConfig,
     probe_broker: Arc<ProbeBroker>,
-    probes: ProbeList,
+    devices: StatusDevices,
     /// The open connections of each user that has any.
     connections: Mutex<HashMap<ServerUser, usize>>,
 }
@@ -254,58 +270,76 @@ impl Drop for UserConnection {
     }
 }
 
-/// The probes of the status page, from a scan at most 2 s old.
-#[derive(Default)]
-struct ProbeList(Arc<tokio::sync::Mutex<Scan>>);
+/// The devices of the status page, from a scan at most 2 s old.
+struct StatusDevices {
+    finder: DeviceFinder,
+    scan: Arc<tokio::sync::Mutex<Scan>>,
+}
 
 struct Scan {
     expires: Instant,
-    probes: Vec<DebugProbeInfo>,
+    devices: DeviceList,
 }
 
-impl Default for Scan {
-    fn default() -> Self {
-        Self {
+#[derive(Default, Clone)]
+struct DeviceList {
+    found: Vec<Device>,
+    not_connected: Vec<String>,
+}
+
+impl StatusDevices {
+    fn new(finder: DeviceFinder) -> Self {
+        let scan = Scan {
             expires: Instant::now(),
-            probes: Vec::new(),
+            devices: DeviceList::default(),
+        };
+        Self {
+            finder,
+            scan: Arc::new(tokio::sync::Mutex::new(scan)),
         }
     }
-}
 
-impl ProbeList {
-    async fn get(&self) -> Vec<DebugProbeInfo> {
-        let mut cached = self.0.clone().lock_owned().await;
+    async fn get(&self) -> DeviceList {
+        let mut cached = self.scan.clone().lock_owned().await;
         if Instant::now() < cached.expires {
-            return cached.probes.clone();
+            return cached.devices.clone();
         }
 
         // The scan holds the lock until it stores its result, also when the request is dropped,
         // so that requests at the same time wait for one scan.
+        let finder = self.finder.clone();
         tokio::task::spawn_blocking(move || {
-            let probes = Lister::new().list_all();
+            let devices = DeviceList::find(&finder);
             *cached = Scan {
                 expires: Instant::now() + Duration::from_secs(2),
-                probes: probes.clone(),
+                devices: devices.clone(),
             };
-            probes
+            devices
         })
         .await
         .expect("the probe scan panicked")
     }
 }
 
-async fn server_info(State(state): State<Arc<ServerState>>) -> Html<String> {
-    Html(status_page(
-        &state.probes.get().await,
-        state.config.default_access(),
-    ))
+impl DeviceList {
+    fn find(finder: &DeviceFinder) -> Self {
+        let found = finder.find(&DeviceQuery::default());
+        Self {
+            not_connected: finder.not_connected(&found),
+            found,
+        }
+    }
 }
 
-/// Renders the status page with the probes that `access` allows.
-fn status_page(probes: &[DebugProbeInfo], access: &ProbeAccess) -> String {
-    let probes = probes
-        .iter()
-        .filter(|probe| access.allows(&DebugProbeSelector::from(*probe)))
+async fn server_info(State(state): State<Arc<ServerState>>) -> Html<String> {
+    Html(status_page(&state.devices.get().await))
+}
+
+fn status_page(devices: &DeviceList) -> String {
+    let connected = devices.found.iter().map(ToString::to_string);
+    let not_connected = devices.not_connected.iter();
+    let items = connected
+        .chain(not_connected.map(|name| format!("{name}: not connected")))
         .collect::<Vec<_>>();
 
     let mut body = String::new();
@@ -317,12 +351,12 @@ fn status_page(probes: &[DebugProbeInfo], access: &ProbeAccess) -> String {
     body.push_str("<body>");
     body.push_str("<h1>probe-rs status</h1>");
 
-    if probes.is_empty() {
+    if items.is_empty() {
         body.push_str("<p>No probes available</p>");
     } else {
         body.push_str("<ul>");
-        for probe in probes {
-            write!(body, "<li>{}</li>", escape_html(&probe.to_string())).unwrap();
+        for item in items {
+            write!(body, "<li>{}</li>", escape_html(&item)).unwrap();
         }
         body.push_str("</ul>");
     }
@@ -357,12 +391,9 @@ pub struct Cmd {
 }
 
 impl Cmd {
-    pub async fn run(
-        self,
-        config: ServerConfig,
-        probe_configs: ProbeConfigs,
-    ) -> anyhow::Result<()> {
+    pub async fn run(self, config: ServerConfig, devices: Devices) -> anyhow::Result<()> {
         config.validate()?;
+        config.check_device_names(&devices)?;
 
         if config.users.is_empty() {
             tracing::warn!("No users configured.");
@@ -378,7 +409,7 @@ impl Cmd {
             pwr::power_enable().await?;
         }
 
-        let probe_broker = Arc::new(ProbeBroker::new_with_config(probe_configs));
+        let probe_broker = Arc::new(ProbeBroker::with_devices(devices));
 
         #[cfg(unix)]
         if let Some(socket_path) = config.socket_path() {
@@ -455,11 +486,16 @@ async fn serve_websockets(
             .max_waiting_logins_per_ip
             .unwrap_or(DEFAULT_MAX_WAITING_LOGINS_PER_IP),
     );
+    let status_finder = DeviceFinder::new(
+        Arc::new(ServerLister::new(probe_broker.clone())),
+        probe_broker.devices().clone(),
+        config.default_access().clone(),
+    );
     let state = Arc::new(ServerState {
         connections: Mutex::default(),
         config,
         probe_broker,
-        probes: ProbeList::default(),
+        devices: StatusDevices::new(status_finder),
     });
 
     let app = Router::new()
@@ -829,11 +865,13 @@ mod tests {
         probe::tests::{busy_lister, test_request},
     };
     use crate::util::busy_lister::BusyLister;
+    use crate::util::devices::tests::ListLister;
     use figment2::{
         Figment,
         providers::{Data, Format as _, Json, Toml},
     };
     use probe_rs::integration::FakeProbeFactory;
+    use probe_rs::probe::DebugProbeInfo;
     use probe_rs_rpc::{
         Key, memory::ReadRanges, probe::AttachResult, rtt_client::ScanRegion,
         rtt_config::RttChannelConfig,
@@ -842,19 +880,27 @@ mod tests {
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
 
-    #[test]
-    fn the_status_page_shows_probe_names_as_text() {
+    fn status_page_of(name: &str, serial_number: &str, devices: &str) -> String {
         let probe = DebugProbeInfo::new(
-            "<script>&",
+            name,
             0x12,
             0x23,
-            Some("<b>".to_owned()),
+            Some(serial_number.to_owned()),
             &FakeProbeFactory,
             None,
             false,
         );
+        let finder = DeviceFinder::new(
+            Arc::new(ListLister(vec![probe])),
+            Arc::new(Figment::from(Toml::string(devices)).extract().unwrap()),
+            ProbeAccess::All,
+        );
+        status_page(&DeviceList::find(&finder))
+    }
 
-        let page = status_page(&[probe], &ProbeAccess::All);
+    #[test]
+    fn the_status_page_shows_probe_names_as_text() {
+        let page = status_page_of("<script>&", "<b>", "");
 
         assert!(page.contains("&lt;script&gt;&amp;"), "{page}");
         assert!(page.contains("&lt;b&gt;"), "{page}");
@@ -865,27 +911,29 @@ mod tests {
     }
 
     #[test]
-    fn the_status_page_lists_only_the_probes_of_the_server_access() {
-        let probe = |name, product_id| {
-            DebugProbeInfo::new(
-                name,
-                0x0483,
-                product_id,
-                None,
-                &FakeProbeFactory,
-                None,
-                false,
-            )
+    fn the_status_page_shows_named_devices() {
+        let devices = "board.probe = \"0012:0023\"\nshelf.probe = \"0012:0024\"";
+        let page = status_page_of("Mock probe", "A", devices);
+
+        assert!(page.contains("<li>board: Mock probe"), "{page}");
+        assert!(page.contains("<li>shelf: not connected</li>"), "{page}");
+    }
+
+    #[test]
+    fn an_access_list_names_only_configured_devices() {
+        let config: ServerConfig = {
+            let default = serde_json::to_string(&ServerConfig::default()).unwrap();
+            let access = "user_defaults.access = { allow = [\"board\", \"0012:0023\"] }";
+            Figment::from(Data::<Json>::string(&default))
+                .merge(Toml::string(access))
+                .extract()
+                .unwrap()
         };
-        let access =
-            ProbeAccess::Allow(vec![AllowEntry::try_from("0483:3748".to_owned()).unwrap()]);
+        let devices = "board.probe = \"0012:0023\"";
+        let devices = Figment::from(Toml::string(devices)).extract().unwrap();
 
-        let page = status_page(&[probe("Shared", 0x3748), probe("Hidden", 0x374b)], &access);
-
-        assert!(
-            page.contains("Shared") && !page.contains("Hidden"),
-            "{page}"
-        );
+        assert!(config.check_device_names(&devices).is_ok());
+        assert!(config.check_device_names(&Devices::default()).is_err());
     }
 
     #[test]

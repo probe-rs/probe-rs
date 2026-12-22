@@ -9,7 +9,7 @@ use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 
-use crate::util::probe_config::ProbeConfigs;
+use crate::util::devices::Devices;
 
 /// Grants exclusive use of a probe to one waiter at a time, in the order the
 /// waiters arrived.
@@ -18,8 +18,7 @@ use crate::util::probe_config::ProbeConfigs;
 /// the probe drops the future, which takes it out of the queue.
 pub struct ProbeBroker {
     inner: Mutex<Inner>,
-    /// The probe table of the configuration file.
-    probe_configs: ProbeConfigs,
+    devices: Arc<Devices>,
 }
 
 struct Inner {
@@ -79,25 +78,24 @@ impl Default for ProbeBroker {
 }
 
 impl ProbeBroker {
-    /// Creates a broker with an empty probe table.
+    /// Creates a broker without named devices.
     pub fn new() -> Self {
-        Self::new_with_config(ProbeConfigs::default())
+        Self::with_devices(Devices::default())
     }
 
-    /// Creates a broker. It gives `probe_configs` to the users of the probes.
-    pub fn new_with_config(probe_configs: ProbeConfigs) -> Self {
+    pub fn with_devices(devices: Devices) -> Self {
         Self {
             inner: Mutex::new(Inner {
                 lanes: HashMap::new(),
                 claims: Vec::new(),
             }),
-            probe_configs,
+            devices: Arc::new(devices),
         }
     }
 
-    /// The probe table of the configuration file.
-    pub fn probe_configs(&self) -> &ProbeConfigs {
-        &self.probe_configs
+    /// The devices of the configuration file.
+    pub fn devices(&self) -> &Arc<Devices> {
+        &self.devices
     }
 
     /// Wait until the probe is free, then take it.
