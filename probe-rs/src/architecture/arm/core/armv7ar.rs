@@ -506,7 +506,10 @@ impl<'probe> Armv7ar<'probe> {
 
     /// Save `r<n>` if needed before it gets clobbered by instruction execution
     fn prepare_for_clobber(&mut self, reg: usize) -> Result<(), Error> {
-        if self.state.register_cache[reg].is_none() {
+        if let Some(val) = &mut self.state.register_cache[reg] {
+            // Mark cached reg as needing writeback before clobbering it
+            val.1 = true;
+        } else {
             // cache reg since we're going to clobber it
             let val: u32 = self.read_core_reg(RegisterId(reg as u16))?.try_into()?;
 
@@ -1422,7 +1425,6 @@ impl CoreDriver for Armv7ar<'_> {
             pc: pc_value.try_into()?,
         })
     }
-
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
         if self.num_breakpoints.is_none() {
