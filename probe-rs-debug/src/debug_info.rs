@@ -1329,7 +1329,7 @@ mod test {
         let mut adapter = CoreDump::load_raw(coredump).unwrap();
         let debug_info = DebugInfo::from_file(elf).unwrap();
 
-        let initial_registers = DebugRegisters::from_coredump(&adapter);
+        let initial_registers = DebugRegisters::from_core(&mut adapter);
         let exception_handler = exception_handler_for_core(adapter.core_type());
         let instruction_set = adapter.instruction_set();
 
@@ -1491,7 +1491,7 @@ mod test {
     fn unwind_snapshot(debug_info: DebugInfo, coredump_path: &Path, snapshot_name: &str) {
         let mut adapter = CoreDump::load(coredump_path).unwrap();
 
-        let initial_registers = DebugRegisters::from_coredump(&adapter);
+        let initial_registers = DebugRegisters::from_core(&mut adapter);
         let exception_handler = exception_handler_for_core(adapter.core_type());
         let instruction_set = adapter.instruction_set();
 
@@ -1505,7 +1505,7 @@ mod test {
             )
             .unwrap();
 
-        let step_registers = DebugRegisters::from_coredump(&adapter);
+        let step_registers = DebugRegisters::from_core(&mut adapter);
         let step_frames = debug_info
             .unwind(
                 &mut adapter,
@@ -1586,7 +1586,7 @@ mod test {
         let offset = (RUN_QUEUE_HEAD - range.start) as usize;
         data[offset..offset + 4].copy_from_slice(&TASK_HEADER.to_le_bytes());
 
-        let initial_registers = DebugRegisters::from_coredump(&adapter);
+        let initial_registers = DebugRegisters::from_core(&mut adapter);
         let exception_handler = exception_handler_for_core(adapter.core_type());
         let instruction_set = adapter.instruction_set();
         let mut stack_frames = debug_info
@@ -1683,7 +1683,7 @@ mod test {
         );
         let mut adapter = CoreDump::load(&coredump_path).unwrap();
 
-        let initial_registers = DebugRegisters::from_coredump(&adapter);
+        let initial_registers = DebugRegisters::from_core(&mut adapter);
         let exception_handler = exception_handler_for_core(adapter.core_type());
         let instruction_set = adapter.instruction_set();
 
@@ -1735,7 +1735,7 @@ mod test {
         let coredump_path = get_path_for_test_files(&format!("debug-unwind-tests/{coredump_file}"));
         let mut adapter = CoreDump::load(&coredump_path).unwrap();
 
-        let initial_registers = DebugRegisters::from_coredump(&adapter);
+        let initial_registers = DebugRegisters::from_core(&mut adapter);
 
         let snapshot_name = format!("{name}_static_variables");
 

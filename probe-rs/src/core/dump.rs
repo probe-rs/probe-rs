@@ -1,8 +1,10 @@
 use crate::architecture::riscv::registers::{RISCV_CORE_REGISTERS, ZERO};
 use crate::architecture::xtensa::arch::{Register as XtensaRegister, SpecialRegister};
 use crate::architecture::xtensa::registers::XTENSA_CORE_REGISTERS;
-use crate::{Core, CoreRegisters, CoreType, Error, InstructionSet, MemoryInterface, Xlen};
-use crate::{RegisterId, RegisterValue};
+use crate::{
+    Architecture, Core, CoreInterface, CoreRegister, CoreRegisters, CoreType, Error,
+    InstructionSet, MemoryInterface, RegisterId, RegisterRole, RegisterValue, Xlen,
+};
 use object::elf::PT_NOTE;
 use object::read::elf::ProgramHeader;
 use object::{Object, ObjectSegment};
@@ -380,6 +382,83 @@ impl CoreDump {
             Some(self.instruction_set),
         )
     }
+
+    fn register_with_role(&self, role: RegisterRole) -> &'static CoreRegister {
+        self.registers()
+            .all_registers()
+            .find(|register| register.register_has_role(role))
+            .unwrap_or_else(|| panic!("{:?} has no {role:?} register", self.core_type))
+    }
+}
+
+/// The error of every write to a core dump.
+fn read_only() -> Error {
+    Error::Other("A core dump is read-only".to_string())
+}
+
+impl CoreInterface for CoreDump {
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
+        self.registers.get(&address).copied().ok_or_else(|| {
+            Error::Register(format!(
+                "The core dump does not include register {address:?}"
+            ))
+        })
+    }
+
+    fn write_core_reg(&mut self, _address: RegisterId, _value: RegisterValue) -> Result<(), Error> {
+        Err(read_only())
+    }
+
+    fn registers(&self) -> &'static CoreRegisters {
+        self.registers()
+    }
+
+    fn program_counter(&self) -> &'static CoreRegister {
+        self.register_with_role(RegisterRole::ProgramCounter)
+    }
+
+    fn frame_pointer(&self) -> &'static CoreRegister {
+        self.register_with_role(RegisterRole::FramePointer)
+    }
+
+    fn stack_pointer(&self) -> &'static CoreRegister {
+        self.register_with_role(RegisterRole::StackPointer)
+    }
+
+    fn return_address(&self) -> &'static CoreRegister {
+        self.register_with_role(RegisterRole::ReturnAddress)
+    }
+
+    fn architecture(&self) -> Architecture {
+        self.core_type.architecture()
+    }
+
+    fn core_type(&self) -> CoreType {
+        self.core_type
+    }
+
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
+        Ok(self.instruction_set)
+    }
+
+    fn fpu_support(&mut self) -> Result<bool, Error> {
+        Ok(self.fpu_support)
+    }
+
+    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
+        Ok(self.floating_point_register_count.unwrap_or(0))
+    }
+
+    fn is_64_bit(&self) -> bool {
+        matches!(
+            self.instruction_set,
+            InstructionSet::A64
+                | InstructionSet::Riscv {
+                    xlen: Xlen::X64,
+                    ..
+                }
+        )
+    }
 }
 
 impl MemoryInterface for CoreDump {
@@ -432,43 +511,43 @@ impl MemoryInterface for CoreDump {
     }
 
     fn write_word_64(&mut self, _address: u64, _data: u64) -> Result<(), crate::Error> {
-        todo!()
+        Err(read_only())
     }
 
     fn write_word_32(&mut self, _address: u64, _data: u32) -> Result<(), crate::Error> {
-        todo!()
+        Err(read_only())
     }
 
     fn write_word_16(&mut self, _address: u64, _data: u16) -> Result<(), crate::Error> {
-        todo!()
+        Err(read_only())
     }
 
     fn write_word_8(&mut self, _address: u64, _data: u8) -> Result<(), crate::Error> {
-        todo!()
+        Err(read_only())
     }
 
     fn write_64(&mut self, _address: u64, _data: &[u64]) -> Result<(), crate::Error> {
-        todo!()
+        Err(read_only())
     }
 
     fn write_32(&mut self, _address: u64, _data: &[u32]) -> Result<(), crate::Error> {
-        todo!()
+        Err(read_only())
     }
 
     fn write_16(&mut self, _address: u64, _data: &[u16]) -> Result<(), crate::Error> {
-        todo!()
+        Err(read_only())
     }
 
     fn write_8(&mut self, _address: u64, _data: &[u8]) -> Result<(), crate::Error> {
-        todo!()
+        Err(read_only())
     }
 
     fn supports_8bit_transfers(&self) -> Result<bool, crate::Error> {
-        todo!()
+        Ok(true)
     }
 
     fn flush(&mut self) -> Result<(), crate::Error> {
-        todo!()
+        Ok(())
     }
 }
 
@@ -493,4 +572,58 @@ pub enum CoreDumpError {
     /// Invalid ELF file.
     #[error("Invalid ELF file.")]
     ElfCoreDumpFormat(#[from] object::read::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dump(core_type: CoreType, instruction_set: InstructionSet) -> CoreDump {
+        CoreDump {
+            registers: HashMap::new(),
+            data: Vec::new(),
+            instruction_set,
+            supports_native_64bit_access: false,
+            core_type,
+            fpu_support: false,
+            floating_point_register_count: None,
+        }
+    }
+
+    #[test]
+    fn a_dump_describes_the_registers_of_its_core() {
+        let riscv = |xlen| InstructionSet::Riscv {
+            xlen,
+            c: false,
+            f: false,
+            e: false,
+        };
+
+        for (core_type, instruction_set, [pc, fp, sp, ra]) in [
+            (CoreType::Armv7m, InstructionSet::Thumb2, [15, 7, 13, 14]),
+            (CoreType::Armv7a, InstructionSet::A32, [15, 7, 13, 14]),
+            (CoreType::Armv8a, InstructionSet::A32, [15, 7, 13, 14]),
+            (CoreType::Armv8a, InstructionSet::A64, [32, 29, 31, 30]),
+            (
+                CoreType::Riscv,
+                riscv(Xlen::X32),
+                [0x7b1, 0x1008, 0x1002, 0x1001],
+            ),
+            (
+                CoreType::Riscv64,
+                riscv(Xlen::X64),
+                [0x7b1, 0x1008, 0x1002, 0x1001],
+            ),
+        ] {
+            let dump = dump(core_type, instruction_set);
+            let registers = [
+                dump.program_counter(),
+                dump.frame_pointer(),
+                dump.stack_pointer(),
+                dump.return_address(),
+            ];
+
+            assert_eq!(registers.map(|register| register.id().0), [pc, fp, sp, ra]);
+        }
+    }
 }
