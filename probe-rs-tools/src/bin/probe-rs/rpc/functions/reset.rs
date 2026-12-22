@@ -3,16 +3,19 @@ use std::time::Duration;
 use anyhow::Context as _;
 use postcard_rpc::{header::VarHeader, server::Sender};
 use probe_rs::config::TargetSelector;
-use probe_rs::probe::{DebugProbeSelector, Probe};
+use probe_rs::probe::Probe;
 use probe_rs_rpc::probe::AttachResult;
 use probe_rs_rpc::reset::{
     ResetCoreAndHaltRequest, ResetCoreRequest, ResetMethod, ResetTargetRequest, ResetTargetResponse,
 };
 
-use crate::rpc::functions::probe::convert::from_wire_debug_probe_selector;
-use crate::rpc::functions::probe::{OpenFailure, open_probe, open_with_retry};
+use crate::rpc::functions::probe::convert::from_wire_device_query;
+use crate::rpc::functions::probe::{
+    OpenFailure, OpenOptions, find_device, open_probe, open_with_retry,
+};
 use crate::rpc::functions::{RpcContext, RpcSpawnContext, WireTxImpl, convert::lift};
 use crate::util::common_options::{LoadedProbeOptions, ProbeOptions};
+use crate::util::devices::Device;
 use probe_rs_rpc::core_ops::WireCoreInformation;
 use probe_rs_rpc::{NoResponse, ResetTargetEndpoint, RpcResult};
 
@@ -56,30 +59,26 @@ async fn reset_target_impl(
     ctx: RpcSpawnContext,
     request: ResetTargetRequest,
 ) -> ResetTargetResponse {
-    let selector = from_wire_debug_probe_selector(request.attach.probe.selector());
-    let probe_config = ctx.probe_broker().probe_configs().resolve(&selector);
-    let method = reset_method(request.method, probe_config.reset_line_connected)?;
-    match method {
-        ResetMethod::Pin => tracing::info!("Pulsing the reset line of the probe"),
-        ResetMethod::Core => tracing::info!("Resetting the core"),
-    }
-    if method == ResetMethod::Pin && request.attach.connect_under_reset {
-        tracing::warn!("A pin reset ignores connect under reset");
-    }
-
-    let wait_for_probe = request.attach.wait_for_probe.unwrap_or(Duration::ZERO);
+    let query = from_wire_device_query(request.attach.probe.clone());
+    let open_options = OpenOptions::from(&request.attach);
     let probe_options = ProbeOptions::from(&request.attach);
     let core = request.core as usize;
 
+    // Do not cycle the power for a reset that cannot work.
+    if request.attach.cycle_power
+        && let Some(device) = find_device(&ctx, &query, None).await?
+    {
+        reset_method(request.method, device.settings.reset_line_connected)?;
+    }
+
     let attempt = {
         let ctx = ctx.clone();
-        let selector = selector.clone();
-        move || reset_once(&ctx, probe_options.clone(), &selector, method, core)
+        move |device: &Device| reset_once(&ctx, probe_options.clone(), device, request.method, core)
     };
 
-    let opened = open_with_retry(&ctx, &selector, wait_for_probe, "reset", attempt).await?;
+    let opened = open_with_retry(&ctx, query, open_options, "reset", attempt).await?;
     Ok(match opened.into_opened() {
-        Ok(((), _lease)) => AttachResult::Success(()),
+        Ok(((), _lock)) => AttachResult::Success(()),
         Err(failure) => failure,
     })
 }
@@ -87,22 +86,30 @@ async fn reset_target_impl(
 fn reset_once(
     ctx: &RpcSpawnContext,
     mut probe_options: ProbeOptions,
-    selector: &DebugProbeSelector,
-    method: ResetMethod,
+    device: &Device,
+    method: Option<ResetMethod>,
     core: usize,
 ) -> RpcResult<Result<(), OpenFailure>> {
+    let method = reset_method(method, device.settings.reset_line_connected)?;
     if method == ResetMethod::Pin {
+        if probe_options.connect_under_reset {
+            tracing::warn!("A pin reset ignores connect under reset");
+        }
         // The pin reset itself drives the reset line.
         probe_options.connect_under_reset = false;
     }
 
-    let lister = ctx.lister();
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.load(&mut registry)?;
-    let mut probe = match open_probe(&lister, &loaded, selector) {
+    let loaded = probe_options.with_device(device).load(&mut registry)?;
+    let mut probe = match open_probe(ctx.devices(), &loaded, device) {
         Ok(probe) => probe,
         Err(failure) => return Ok(Err(failure)),
     };
+
+    match method {
+        ResetMethod::Pin => tracing::info!("Pulsing the reset line of the probe"),
+        ResetMethod::Core => tracing::info!("Resetting the core"),
+    }
 
     match (method, loaded.get_target_selector()?) {
         // Attaching under reset runs the reset sequences of the chip. Only targets behind an
@@ -165,7 +172,7 @@ fn pulse_reset(probe: &mut Probe) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Selects the reset method. `method` overrides the probe settings, but a line that the settings
+/// Selects the reset method. `method` overrides the device settings, but a line that the settings
 /// call unconnected cannot be pulsed.
 fn reset_method(
     method: Option<ResetMethod>,
@@ -173,7 +180,7 @@ fn reset_method(
 ) -> Result<ResetMethod, &'static str> {
     match (method, reset_line_connected) {
         (Some(ResetMethod::Pin), Some(false)) => {
-            Err("`reset_line_connected` is false in the probe settings")
+            Err("`reset_line_connected` is false in the device settings")
         }
         (Some(method), _) => Ok(method),
         (None, Some(true)) => Ok(ResetMethod::Pin),

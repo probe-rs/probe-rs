@@ -44,7 +44,8 @@ use crate::{
     },
     probe::{
         BitbangSwd, DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector,
-        IoSequenceItem, ProbeFactory, ResetLine, SwdProbe, SwdSettings, UsbSelector, WireProtocol,
+        IoSequenceItem, ProbeFactory, ResetLine, SwdProbe, SwdSettings, UsbLocation, UsbSelector,
+        WireProtocol,
         list::{ProbeListItem, usb_probe_accessibility},
         swd::{Pins, output_levels},
     },
@@ -86,9 +87,10 @@ impl ProbeFactory for JLinkFactory {
                 ""
             };
 
-            DebugProbeError::Usb(std::io::Error::other(format!(
-                "error while {while_}: {e}{help}",
-            )))
+            DebugProbeError::Usb(std::io::Error::new(
+                e.kind(),
+                format!("error while {while_}: {e}{help}"),
+            ))
         }
 
         let mut jlinks = match crate::probe::usb_util::list_usb_devices() {
@@ -1476,7 +1478,8 @@ fn list_jlink_devices() -> Vec<ProbeListItem> {
                 &JLinkFactory,
                 None,
                 false,
-            );
+            )
+            .with_usb_location(UsbLocation::of(&info));
             ProbeListItem {
                 info: debug_probe_info,
                 accessibility: usb_probe_accessibility(&info),
