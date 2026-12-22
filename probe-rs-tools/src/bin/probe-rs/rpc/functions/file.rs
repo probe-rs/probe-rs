@@ -22,7 +22,7 @@ pub async fn create_temp_file(
     let file = lift(NamedTempFile::new().context("Failed to write temporary file"))?;
     let path = file.path().to_path_buf().display().to_string();
     tracing::info!("Created temporary file {}", path);
-    let key = lift(ctx.state.add_upload(file, ctx.max_uploads))?;
+    let key = lift(ctx.state.uploads.add(file))?;
 
     Ok(probe_rs_rpc::file::TempFile { path, key })
 }
@@ -42,10 +42,7 @@ pub async fn append_temp_file(
     _header: VarHeader,
     request: AppendFileRequest,
 ) -> NoResponse {
-    lift(
-        ctx.state
-            .append_to_upload(request.key, &request.data, ctx.max_upload_size),
-    )
+    lift(ctx.state.uploads.append(request.key, &request.data))
 }
 
 #[cfg(not(feature = "remote"))]
@@ -63,7 +60,7 @@ pub async fn remove_temp_file(
     _header: VarHeader,
     request: RemoveFileRequest,
 ) -> NoResponse {
-    lift(ctx.state.remove_upload(request.key))
+    lift(ctx.state.uploads.remove(request.key))
 }
 
 #[cfg(not(feature = "remote"))]
