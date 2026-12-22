@@ -1,0 +1,1 @@
+Fixed SP of the interrupted function being 4 bytes off in ARMv6-M and ARMv7-M stack traces when the core realigned the stack on exception entry, so its local variables could show wrong values and the stack trace could stop early.
