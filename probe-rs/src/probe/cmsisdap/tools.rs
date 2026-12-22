@@ -1,6 +1,7 @@
 use super::CmsisDapDevice;
 use crate::probe::{
     BoxedProbeError, DebugProbeInfo, DebugProbeSelector, ProbeCreationError, ProbeTransport,
+    UsbLocation,
     cmsisdap::{CmsisDapFactory, commands::CmsisDapError, commands::DEFAULT_USB_TIMEOUT},
     list::{ProbeListItem, usb_probe_accessibility},
 };
@@ -151,7 +152,8 @@ fn get_cmsisdap_info(device: &DeviceInfo, list_both_versions: bool) -> Vec<Debug
                 &CmsisDapFactory,
                 selected_interface,
                 is_hid_interface,
-            );
+            )
+            .with_usb_location(UsbLocation::of(device));
 
             if is_hid_interface {
                 v1_ifaces.push(info);

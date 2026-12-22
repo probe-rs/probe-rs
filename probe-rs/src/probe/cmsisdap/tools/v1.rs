@@ -3,7 +3,10 @@
 use super::{USB_CLASS_HID, is_cmsis_dap, reject_probe_by_version};
 use crate::probe::{
     DebugProbeInfo, ProbeCreationError, ProbeTransport, UsbProbeInfo, UsbSelector,
-    cmsisdap::{CmsisDapDevice, CmsisDapFactory, commands::DEFAULT_USB_TIMEOUT},
+    cmsisdap::{
+        CmsisDapDevice, CmsisDapFactory,
+        commands::{CmsisDapError, DEFAULT_USB_TIMEOUT},
+    },
     list::ProbeListItem,
     usb_util::list_usb_devices,
 };
@@ -154,13 +157,17 @@ fn hid_may_be_cmsis_dap(interfaces: &[(u8, u8, Option<&str>)], hid: u8) -> bool 
 }
 
 /// Whether hidapi may find the device that `selector` selects: unless nusb lists a matching
-/// device, and none of the matching devices has a HID interface.
+/// device, and none of the matching devices has a HID interface. hidapi does not know the USB
+/// port, so only a device that nusb lists can match a selector with a USB port.
 pub(super) fn may_find_device(selector: &UsbSelector, devices: &[nusb::DeviceInfo]) -> bool {
     let mut matching = devices
         .iter()
         .filter(|device| selector.matches(device))
         .peekable();
-    matching.peek().is_none() || matching.any(may_have_hid_interface)
+    match matching.peek() {
+        Some(_) => matching.any(may_have_hid_interface),
+        None => selector.usb_location.is_none(),
+    }
 }
 
 /// Whether `device` can have a HID interface. A device for which nusb lists no interfaces can.
@@ -195,6 +202,18 @@ pub(super) fn open_device(
 
     let mut device_list = hid_api.device_list();
     let usb_devices = usb_devices();
+
+    // An entry of the probe list always has a serial number, which can be empty.
+    if selector.usb_location.is_some() || selector.serial_number.is_some() {
+        let any_port = UsbSelector {
+            usb_location: None,
+            ..selector.clone()
+        };
+        let identical = usb_devices.iter().filter(|device| any_port.matches(device));
+        if identical.count() > 1 {
+            return Err(CmsisDapError::IdenticalV1Probes.into());
+        }
+    }
 
     // We have to filter manually so that we can check the correct HID interface number.
     // Using HidApi::open() will return the first device which matches PID and VID,
