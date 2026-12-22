@@ -41,7 +41,7 @@ bitfield! {
     // - 0xD: Return to Thread mode using Process SP.
     /// If true, return to Thread mode, else Handler mode.
     pub return_to_thread, _: 3;
-    /// If true, return to PSP, else MSP. We can ignore this, because the processor banks the correct value in the SP register.
+    /// If true, return to PSP, else MSP. The exception frame is on the same stack.
     pub use_process_stack, _: 2;
     /// When `is_exception_flag` is 0xF, then the last two bits are always 0b01
     pub always_0b01, _: 1,0;
@@ -209,8 +209,16 @@ pub(crate) fn calling_frame_registers(
     memory: &mut dyn MemoryInterface,
     stackframe_registers: &DebugRegisters,
 ) -> Result<DebugRegisters, Error> {
+    // The handler runs on MSP. If the exception interrupted code that ran on PSP, PSP still points
+    // to the exception frame.
+    let exc_return = ExcReturn(get_stack_frame_return_address(stackframe_registers)?);
+    let frame_stack_pointer = if exc_return.use_process_stack() {
+        RegisterRole::ProcessStackPointer
+    } else {
+        RegisterRole::StackPointer
+    };
     let exception_context_address: u32 =
-        stackframe_registers.get_register_value_by_role(&RegisterRole::StackPointer)? as u32;
+        stackframe_registers.get_register_value_by_role(&frame_stack_pointer)? as u32;
 
     // Get the values of the registers pushed onto the stack.
     let mut calling_stack_registers = vec![0u32; EXCEPTION_STACK_REGISTERS.len()];
@@ -225,6 +233,10 @@ pub(crate) fn calling_frame_registers(
             .get_register_mut_by_role(register_role)?
             .value = Some(RegisterValue::U32(calling_stack_registers[i]));
     }
+    // `exception_details` moves this past the exception frame.
+    calling_frame_registers
+        .get_register_mut_by_role(&RegisterRole::StackPointer)?
+        .value = Some(RegisterValue::U32(exception_context_address));
 
     Ok(calling_frame_registers)
 }

@@ -8,6 +8,7 @@ the core in a state that the unwinder must handle. The captured fixtures are in
 | Folder | Device | Toolchain | Build | `--chip` |
 | --- | --- | --- | --- | --- |
 | `stm32u545` | STM32U545 (Cortex-M33) | 1.96.0 | `cargo test --release --no-run` | `stm32u545retx` |
+| `stm32l432` | STM32L432 (Cortex-M4F) | 1.96.0 | `cargo test --release --no-run` | `stm32l432kcux` |
 | `nrf52833` | nRF52833 (Cortex-M4F, micro:bit v2) | nightly-2024-04-23 | `cargo test --no-run` | `nrf52833_xxAA` |
 | `rp2040` | RP2040 (Cortex-M0+, Raspberry Pi Pico) | nightly-2024-04-23 | `cargo test --no-run` | `rp2040` |
 | `esp-hal-1.2` | ESP32-C3 | 1.98.0 | `cargo test --no-run --features esp32c3 --target riscv32imc-unknown-none-elf` | `esp32c3` |
