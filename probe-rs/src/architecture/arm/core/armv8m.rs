@@ -3,11 +3,13 @@
 use super::{
     CortexMState, Dfsr,
     cortex_m::{
-        IdPfr1, Mvfr0, clear_dfsr_if_set, clear_step_before_reset, exit_halt, read_debug_status,
+        IdPfr1, Mvfr0, Mvfr1, clear_dfsr_if_set, clear_step_before_reset, exit_halt,
+        read_debug_status,
     },
     registers::armv8m::{
-        V8M_BASE_SEC_FP_REGISTERS, V8M_BASE_SEC_REGISTERS, V8M_MAIN_FP_REGISTERS,
-        V8M_MAIN_REGISTERS, V8M_MAIN_SEC_FP_REGISTERS, V8M_MAIN_SEC_REGISTERS,
+        V8M_BASE_SEC_FP_REGISTERS, V8M_BASE_SEC_REGISTERS, V8M_MAIN_FP_MVE_REGISTERS,
+        V8M_MAIN_FP_REGISTERS, V8M_MAIN_REGISTERS, V8M_MAIN_SEC_FP_MVE_REGISTERS,
+        V8M_MAIN_SEC_FP_REGISTERS, V8M_MAIN_SEC_REGISTERS,
     },
     registers::cortex_m::{
         CORTEX_M_CORE_REGISTERS, CORTEX_M_WITH_FP_CORE_REGISTERS, FP, PC, RA, SP,
@@ -43,6 +45,9 @@ pub struct Armv8m<'probe> {
 
     /// True if the core implements the security extension.
     security: bool,
+
+    /// True if the core implements the M-profile Vector Extension.
+    mve: bool,
 
     sequence: Arc<dyn ArmDebugSequence>,
 }
@@ -89,12 +94,14 @@ impl<'probe> Armv8m<'probe> {
         // TODO is this stupid?
         let idpfr1 = IdPfr1(memory.read_word_32(IdPfr1::get_mmio_address())?);
         let security = idpfr1.security_present();
+        let mve = Mvfr1(memory.read_word_32(Mvfr1::get_mmio_address())?).mve_present();
 
         Ok(Self {
             memory,
             state,
             common,
             security,
+            mve,
             sequence,
         })
     }
@@ -246,6 +253,14 @@ impl CoreInterface for Armv8m<'_> {
         let main = true; // TODO m33 is mainline, no one has m23 (baseline) yet
         let security = self.security;
         let fp = self.state.fp_present;
+
+        if main && self.mve {
+            return if security {
+                &V8M_MAIN_SEC_FP_MVE_REGISTERS
+            } else {
+                &V8M_MAIN_FP_MVE_REGISTERS
+            };
+        }
 
         match (main, security, fp) {
             (true, true, true) => &V8M_MAIN_SEC_FP_REGISTERS,
