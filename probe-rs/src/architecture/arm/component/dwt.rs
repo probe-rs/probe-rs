@@ -62,7 +62,12 @@ impl<'a> Dwt<'a> {
         mask.store_unit(self.component, self.interface, unit)?;
 
         let mut function = Function::load_unit(self.component, self.interface, unit)?;
-        function.set_datavsize(0b10);
+        // This is an address comparison function. ARMv7-M C1.8.1 requires
+        // DATAVADDR1, DATAVADDR0 and DATAVSIZE to be zero (SBZ) for address
+        // comparisons; non-zero values are UNPREDICTABLE.
+        function.set_datavaddr1(0);
+        function.set_datavaddr0(0);
+        function.set_datavsize(0);
         function.set_emitrange(false);
         function.set_datavmatch(false);
         function.set_cycmatch(false);
