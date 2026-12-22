@@ -108,6 +108,11 @@ impl<R: Copy + Eq + Hash + Debug, V: Copy, D> RegisterCache<R, V, D> {
             .collect()
     }
 
+    /// Returns whether no register is in the cache.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Forgets `register`.
     pub(crate) fn remove(&mut self, register: R) {
         self.entries.remove(&register);
@@ -116,5 +121,35 @@ impl<R: Copy + Eq + Hash + Debug, V: Copy, D> RegisterCache<R, V, D> {
     /// Forgets every register.
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CachedValue, RegisterCache};
+
+    #[test]
+    fn a_dirty_register_stays_dirty_when_its_deferred_value_arrives() {
+        let mut cache = RegisterCache::<u8, u32, &str>::default();
+        cache.store_deferred(3, "read");
+        cache.mark_dirty(3);
+
+        let value = cache.resolve(3, |read| {
+            assert_eq!(read, "read");
+            Ok::<_, ()>(5)
+        });
+
+        assert_eq!(value, Some(Ok(5)));
+        assert_eq!(cache.get(3), Some(&CachedValue::Known(5)));
+        assert_eq!(cache.dirty_registers(), [3]);
+    }
+
+    #[test]
+    fn a_register_whose_deferred_read_fails_is_forgotten() {
+        let mut cache = RegisterCache::<u8, u32, ()>::default();
+        cache.store_deferred(3, ());
+
+        assert_eq!(cache.resolve(3, |()| Err("failed")), Some(Err("failed")));
+        assert!(cache.is_empty());
     }
 }
