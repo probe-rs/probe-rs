@@ -3,7 +3,7 @@ use std::{ops::DerefMut, panic::AssertUnwindSafe, sync::Arc};
 
 use crate::rpc::debug_state::ServerDebugState;
 use crate::rpc::functions::file::{append_temp_file, create_temp_file, remove_temp_file};
-use crate::rpc::probe_broker::ProbeBroker;
+use crate::rpc::probe_lock::{ProbeLock, ProbeLocks};
 use crate::rpc::{
     ConnectionState, HostReplies, Key, ObjectMarker, Session, SessionState, SharedTargetSerial,
     functions::{
@@ -38,7 +38,7 @@ use crate::rpc::{
         test::{list_tests, run_test, test_kickoff},
     },
 };
-use crate::util::probe_config::ConfiguredLister;
+use crate::util::probe_config::{ConfiguredLister, ProbeConfigs};
 use probe_rs_rpc::host_calls::HostReply;
 use probe_rs_rpc::transport::{
     MAX_REQUEST_LEN,
@@ -58,7 +58,9 @@ use probe_rs::config::Registry;
 use probe_rs::integration::ProbeLister;
 use probe_rs::probe::list::Lister;
 use probe_rs::probe::list::{AllProbesLister, ProbeListItem};
-use probe_rs::probe::{DebugProbeError, DebugProbeSelector, Probe, ProbeCreationError};
+use probe_rs::probe::{
+    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError,
+};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{
     Mutex,
@@ -89,7 +91,8 @@ pub mod write_queue;
 pub struct RpcSpawnContext {
     state: ConnectionState,
     sender: PostcardSender<WireTxImpl>,
-    probe_broker: Arc<ProbeBroker>,
+    probe_configs: ProbeConfigs,
+    probe_locks: Option<ProbeLocks>,
     lister: Arc<dyn ProbeLister + Send + Sync>,
     host_files: HostFiles,
 }
@@ -180,8 +183,19 @@ impl RpcSpawnContext {
         self.state.registry.clone().lock_owned().await
     }
 
-    pub(crate) fn probe_broker(&self) -> &Arc<ProbeBroker> {
-        &self.probe_broker
+    /// The probe table of the configuration file.
+    pub(crate) fn probe_configs(&self) -> &ProbeConfigs {
+        &self.probe_configs
+    }
+
+    /// Takes the probe. Returns `None` if another client uses it.
+    fn lock_probe(&self, probe: &DebugProbeInfo) -> RpcResult<Option<ProbeLock>> {
+        let Some(locks) = &self.probe_locks else {
+            return Ok(Some(ProbeLock::unshared()));
+        };
+        locks
+            .try_lock(&probe.debug_port())
+            .map_err(|error| format!("Failed to lock {probe}: {error}").into())
     }
 
     pub(crate) fn lister(&self) -> Lister {
@@ -197,9 +211,9 @@ impl RpcSpawnContext {
         &self,
         session: probe_rs::Session,
         target_serial: Option<SharedTargetSerial>,
-        lease: crate::rpc::probe_broker::ProbeLease,
+        lock: ProbeLock,
     ) -> Key<Session> {
-        self.state.set_session(session, target_serial, lease).await
+        self.state.set_session(session, target_serial, lock).await
     }
 
     pub async fn run_blocking<T, F, REQ, RESP>(&mut self, request: REQ, task: F) -> RESP
@@ -363,7 +377,9 @@ pub struct RpcContext {
     /// `Send + Sync` (the server future is driven via `tokio::spawn`).
     /// [`RpcContext::lister`] repackages it as an owned [`Lister`] per call.
     lister: Arc<dyn ProbeLister + Send + Sync>,
-    probe_broker: Arc<ProbeBroker>,
+    probe_configs: ProbeConfigs,
+    /// `None` if there are no other clients.
+    probe_locks: Option<ProbeLocks>,
     host_files: HostFiles,
     max_read_size: u64,
     max_upload_size: u64,
@@ -426,7 +442,8 @@ impl SpawnContext for RpcContext {
         RpcSpawnContext {
             state: self.state.clone(),
             sender: self.sender.clone().unwrap(),
-            probe_broker: self.probe_broker.clone(),
+            probe_configs: self.probe_configs.clone(),
+            probe_locks: self.probe_locks.clone(),
             lister: self.lister.clone(),
             host_files: self.host_files,
         }
@@ -436,7 +453,7 @@ impl SpawnContext for RpcContext {
 impl Drop for RpcContext {
     fn drop(&mut self) {
         // The connection is gone. Stop its requests, so that they release the session and the
-        // probe lease.
+        // probe.
         self.state.token.cancel();
     }
 }
@@ -447,20 +464,30 @@ impl RpcContext {
     /// that drive the in-process RPC server with a `FakeProbe`.
     pub fn with_lister(
         lister: Arc<dyn ProbeLister + Send + Sync>,
-        probe_broker: Arc<ProbeBroker>,
+        probe_configs: ProbeConfigs,
         host_files: HostFiles,
     ) -> Self {
-        let configs = probe_broker.probe_configs().clone();
         Self {
             state: ConnectionState::new(),
             sender: None,
-            lister: Arc::new(ConfiguredLister::new(ArcLister(lister), configs)),
-            probe_broker,
+            lister: Arc::new(ConfiguredLister::new(
+                ArcLister(lister),
+                probe_configs.clone(),
+            )),
+            probe_configs,
+            probe_locks: None,
             host_files,
             max_read_size: u64::MAX,
             max_upload_size: u64::MAX,
             max_uploads: usize::MAX,
         }
+    }
+
+    /// Keeps the client off the probes that another client with the same locks uses.
+    #[cfg(any(test, feature = "remote"))]
+    pub fn with_probe_locks(mut self, probe_locks: ProbeLocks) -> Self {
+        self.probe_locks = Some(probe_locks);
+        self
     }
 
     /// Limits the memory that one request can read to `max_read_size` bytes.
@@ -771,13 +798,13 @@ impl RpcApp {
     pub fn create_server(
         depth: usize,
         probe_access: ProbeAccess,
-        probe_broker: Arc<ProbeBroker>,
+        probe_configs: ProbeConfigs,
         host_files: HostFiles,
     ) -> (RpcServer, TxChannel, RxChannel) {
         Self::create_server_with_lister(
             depth,
             Arc::new(LimitedLister::new(probe_access)),
-            probe_broker,
+            probe_configs,
             host_files,
         )
     }
@@ -787,10 +814,10 @@ impl RpcApp {
     pub fn create_server_with_lister(
         depth: usize,
         lister: Arc<dyn ProbeLister + Send + Sync>,
-        probe_broker: Arc<ProbeBroker>,
+        probe_configs: ProbeConfigs,
         host_files: HostFiles,
     ) -> (RpcServer, TxChannel, RxChannel) {
-        let context = RpcContext::with_lister(lister, probe_broker, host_files);
+        let context = RpcContext::with_lister(lister, probe_configs, host_files);
         Self::create_server_with_context(depth, context)
     }
 
@@ -947,7 +974,8 @@ mod tests {
         let mut ctx = RpcSpawnContext {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
-            probe_broker: Arc::new(ProbeBroker::new()),
+            probe_configs: ProbeConfigs::default(),
+            probe_locks: None,
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
         };
@@ -1015,7 +1043,7 @@ mod tests {
         fn remote_context() -> RpcContext {
             RpcContext::with_lister(
                 Arc::new(LimitedLister::new(ProbeAccess::All)),
-                Arc::new(ProbeBroker::new()),
+                ProbeConfigs::default(),
                 HostFiles::Deny,
             )
         }
@@ -1203,7 +1231,8 @@ mod tests {
         let mut ctx = RpcSpawnContext {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
-            probe_broker: Arc::new(ProbeBroker::new()),
+            probe_configs: ProbeConfigs::default(),
+            probe_locks: None,
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
         };
@@ -1238,7 +1267,8 @@ mod tests {
         let mut ctx = RpcSpawnContext {
             state: ConnectionState::new(),
             sender: PostcardSender::new(WireTx::new(wire_tx), VarKeyKind::Key4),
-            probe_broker: Arc::new(ProbeBroker::new()),
+            probe_configs: ProbeConfigs::default(),
+            probe_locks: None,
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
         };

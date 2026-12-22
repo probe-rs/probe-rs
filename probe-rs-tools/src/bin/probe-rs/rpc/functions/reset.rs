@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use postcard_rpc::{header::VarHeader, server::Sender};
 use probe_rs::config::TargetSelector;
-use probe_rs::probe::{DebugProbeSelector, Probe};
+use probe_rs::probe::{DebugProbeInfo, Probe};
 use probe_rs_rpc::probe::AttachResult;
 use probe_rs_rpc::reset::{
     ResetCoreAndHaltRequest, ResetCoreRequest, ResetMethod, ResetTargetRequest, ResetTargetResponse,
@@ -57,7 +57,7 @@ async fn reset_target_impl(
     request: ResetTargetRequest,
 ) -> ResetTargetResponse {
     let selector = from_wire_debug_probe_selector(request.attach.probe.selector());
-    let probe_config = ctx.probe_broker().probe_configs().resolve(&selector);
+    let probe_config = ctx.probe_configs().resolve(&selector);
     let method = reset_method(request.method, probe_config.reset_line_connected)?;
     match method {
         ResetMethod::Pin => tracing::info!("Pulsing the reset line of the probe"),
@@ -73,13 +73,12 @@ async fn reset_target_impl(
 
     let attempt = {
         let ctx = ctx.clone();
-        let selector = selector.clone();
-        move || reset_once(&ctx, probe_options.clone(), &selector, method, core)
+        move |probe: &DebugProbeInfo| reset_once(&ctx, probe_options.clone(), probe, method, core)
     };
 
     let opened = open_with_retry(&ctx, &selector, wait_for_probe, "reset", attempt).await?;
     Ok(match opened.into_opened() {
-        Ok(((), _lease)) => AttachResult::Success(()),
+        Ok(((), _lock)) => AttachResult::Success(()),
         Err(failure) => failure,
     })
 }
@@ -87,7 +86,7 @@ async fn reset_target_impl(
 fn reset_once(
     ctx: &RpcSpawnContext,
     mut probe_options: ProbeOptions,
-    selector: &DebugProbeSelector,
+    probe: &DebugProbeInfo,
     method: ResetMethod,
     core: usize,
 ) -> RpcResult<Result<(), OpenFailure>> {
@@ -98,8 +97,8 @@ fn reset_once(
 
     let lister = ctx.lister();
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.load(&mut registry)?;
-    let mut probe = match open_probe(&lister, &loaded, selector) {
+    let loaded = probe_options.with_probe(probe).load(&mut registry)?;
+    let mut probe = match open_probe(&lister, &loaded, probe) {
         Ok(probe) => probe,
         Err(failure) => return Ok(Err(failure)),
     };

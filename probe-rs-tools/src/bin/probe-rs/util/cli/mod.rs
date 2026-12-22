@@ -281,7 +281,7 @@ impl std::error::Error for MultipleProbesFound {}
 
 /// No probe matched the selector / listing.
 #[derive(Debug, thiserror::Error)]
-#[error("Probe not found")]
+#[error("Probe not found. It may be in use by another program.")]
 pub struct ProbeNotFound;
 
 /// The selected probe is held by another session.
