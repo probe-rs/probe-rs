@@ -727,11 +727,7 @@ impl Session {
     #[tracing::instrument(level = "trace", skip(self), name = "attach_to_core")]
     pub fn core(&mut self, core_index: usize) -> Result<Core<'_>, Error> {
         // This core can reset the other ones.
-        for (index, state) in self.cores.iter_mut().enumerate() {
-            if index != core_index {
-                state.forget_registers();
-            }
-        }
+        self.forget_registers(|index| index != core_index);
 
         let combined_state = self
             .cores
@@ -800,8 +796,18 @@ impl Session {
         Ok(SwoReader::new(interface))
     }
 
+    /// Forgets the register values of the selected cores, because the caller can change them.
+    fn forget_registers(&mut self, select: impl Fn(usize) -> bool) {
+        for (index, state) in self.cores.iter_mut().enumerate() {
+            if select(index) {
+                state.forget_registers();
+            }
+        }
+    }
+
     /// Get the Arm probe interface.
     pub fn get_arm_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, ArmError> {
+        self.forget_registers(|_| true);
         let interface = match &mut self.interfaces {
             ArchitectureInterface::Arm(state) => state.deref_mut(),
             ArchitectureInterface::ArmWithRiscv { arm, .. } => arm.deref_mut(),
@@ -816,6 +822,7 @@ impl Session {
         &mut self,
         core_id: usize,
     ) -> Result<RiscvCommunicationInterface<'_>, Error> {
+        self.forget_registers(|_| true);
         // Get tap_idx first so its borrow of self ends before we borrow self.interfaces.
         let tap_idx = self.interface_idx(core_id)?;
         match &mut self.interfaces {
@@ -854,6 +861,7 @@ impl Session {
         &mut self,
         core_id: usize,
     ) -> Result<XtensaCommunicationInterface<'_>, Error> {
+        self.forget_registers(|_| true);
         let tap_idx = self.interface_idx(core_id)?;
         if let ArchitectureInterface::Jtag(probe, ifaces) = &mut self.interfaces {
             if let Some(mut chain) = probe.try_as_jtag_chain() {
@@ -980,6 +988,7 @@ impl Session {
     /// NotImplemented if no custom erase sequence exists
     /// Err(e) if the custom erase sequence failed
     pub fn sequence_erase_all(&mut self) -> Result<(), Error> {
+        self.forget_registers(|_| true);
         let interface_ref = match &mut self.interfaces {
             ArchitectureInterface::Arm(i) => i.deref_mut(),
             ArchitectureInterface::ArmWithRiscv { arm, .. } => arm.deref_mut(),
@@ -997,10 +1006,6 @@ impl Session {
         let erase_sequence = debug_sequence
             .debug_erase_sequence()
             .ok_or(Error::Arm(ArmError::NotImplemented("Debug Erase Sequence")))?;
-
-        for state in &mut self.cores {
-            state.forget_registers();
-        }
 
         tracing::info!("Trying Debug Erase Sequence");
         let erase_result = erase_sequence.erase_all(interface_ref);

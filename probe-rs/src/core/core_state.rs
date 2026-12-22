@@ -264,16 +264,9 @@ impl CombinedCoreState {
         )
     }
 
-    /// Forget the registers that a Cortex-M core cached. A reset through another core or an erase
-    /// sequence changes them.
+    /// Forgets the register values that were read, because something else can have changed them.
     pub(crate) fn forget_registers(&mut self) {
-        if let ArchCoreState::Arm {
-            core: ArmCore::V6m(state) | ArmCore::V7m(state) | ArmCore::V8m(state),
-            ..
-        } = &mut self.arch
-        {
-            state.forget_registers();
-        }
+        self.common.forget_registers();
     }
 
     pub(crate) fn attach_arm<'probe>(

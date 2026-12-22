@@ -550,7 +550,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn core_halted(&mut self) -> Result<bool, Error> {
         let halted = self.interface.core_halted()?;
         if !halted {
-            self.common.pc_written = false;
+            self.common.set_not_halted();
         }
         Ok(halted)
     }
@@ -624,7 +624,6 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
             .reset_system_and_halt(&mut self.interface, timeout)?;
         // Chip reset clears hardware breakpoint state
         self.state.hw_breakpoints_enabled = false;
-        self.common.pc_written = false;
         self.on_halted()?;
         let pc = self.interface.read_csr(0x7b1)?;
         Ok(CoreInformation { pc })
