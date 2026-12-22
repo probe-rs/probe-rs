@@ -358,9 +358,9 @@ impl Flasher {
                 .map_err(|e| FlashError::ChipEraseFailed {
                     source: Box::new(e),
                 })?;
-            // We need to reload the flasher, since the debug sequence erase
-            // may have invalidated any previously invalid state
-            self.load(session)
+            // The erase may have invalidated the loaded algorithm: load it again at the next use.
+            self.loaded = false;
+            Ok(())
         } else {
             self.run_erase(session, progress, |active, _| active.erase_all())
         };
