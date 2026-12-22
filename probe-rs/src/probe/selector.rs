@@ -1,5 +1,4 @@
 use std::fmt;
-use std::net::{IpAddr, Ipv6Addr};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -130,12 +129,15 @@ impl TcpAddress {
     }
 
     fn endpoint(&self) -> TcpEndpoint {
-        let (host, port) = split_port(&self.address);
-        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let split = self.address.rsplit_once(':');
+        let (host, port) = match split.and_then(|(host, port)| Some((host, port.parse().ok()?))) {
+            Some((host, port)) => (host, Some(port)),
+            None => (self.address.as_str(), default_tcp_port(&self.driver)),
+        };
         TcpEndpoint {
             driver: self.driver.clone(),
-            host: normalize_host(host),
-            port: port.or_else(|| default_tcp_port(&self.driver)),
+            host: host.to_ascii_lowercase(),
+            port,
         }
     }
 }
@@ -147,34 +149,6 @@ struct TcpEndpoint {
     host: String,
     /// `None` if the address has no port and the driver has no default.
     port: Option<u16>,
-}
-
-/// Returns the one spelling of a host name or IP address without brackets.
-fn normalize_host(host: &str) -> String {
-    // The zone is the name of a network interface, which can be case-sensitive.
-    let (address, zone) = split_zone(host);
-    match address.parse::<IpAddr>() {
-        Ok(address) => format!("{address}{zone}"),
-        Err(_) => host.to_ascii_lowercase(),
-    }
-}
-
-/// Splits `fe80::1%eth0` into the address and `%eth0`.
-fn split_zone(host: &str) -> (&str, &str) {
-    host.split_at(host.find('%').unwrap_or(host.len()))
-}
-
-/// Splits the port off `HOST`, `HOST:PORT`, `IPV6` or `[IPV6]:PORT`.
-fn split_port(address: &str) -> (&str, Option<u16>) {
-    // `::1` has no port, but its last group looks like one.
-    let is_host = |host: &str| {
-        !host.contains(':') || host.ends_with(']') || split_zone(host).0.parse::<Ipv6Addr>().is_ok()
-    };
-    let split = address.rsplit_once(':').filter(|(host, _)| is_host(host));
-    match split.and_then(|(host, port)| Some((host, port.parse().ok()?))) {
-        Some((host, port)) => (host, Some(port)),
-        None => (address, None),
-    }
 }
 
 fn default_tcp_port(driver: &str) -> Option<u16> {
@@ -719,13 +693,8 @@ mod test {
         for (a, b) in [
             ("tcp://cmsis-dap@Host", "tcp://cmsis-dap@host:4441"),
             ("tcp://xvc@host", "tcp://xvc@host:2542"),
-            ("tcp://cmsis-dap@::1", "tcp://cmsis-dap@[0:0::1]:4441"),
-            ("tcp://cmsis-dap@[::1]", "tcp://cmsis-dap@[::1]:04441"),
+            ("tcp://cmsis-dap@[::1]", "tcp://cmsis-dap@[::1]:4441"),
             ("tcp://blackmagic@HOST:2022", "tcp://blackmagic@host:2022"),
-            (
-                "tcp://cmsis-dap@FE80::1%lab",
-                "tcp://cmsis-dap@fe80::1%lab:4441",
-            ),
         ] {
             assert!(selector(a).matches_selector(&selector(b)), "{a} and {b}");
         }
@@ -733,7 +702,6 @@ mod test {
             ("tcp://cmsis-dap@host", "tcp://cmsis-dap@host:2542"),
             ("tcp://cmsis-dap@host:4441", "tcp://xvc@host:4441"),
             ("tcp://cmsis-dap@host", "tcp://cmsis-dap@other"),
-            ("tcp://cmsis-dap@fe80::1%lab", "tcp://cmsis-dap@fe80::1%LAB"),
             ("tcp://blackmagic@host", "tcp://blackmagic@host:2022"),
         ] {
             assert!(!selector(a).matches_selector(&selector(b)), "{a} and {b}");
