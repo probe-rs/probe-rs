@@ -3,9 +3,9 @@
 use super::{CortexMState, Dfsr};
 use crate::memory::{Operation, OperationKind};
 use crate::{
-    CoreInterface, CoreStatus, Error, HaltReason, MemoryMappedRegister,
+    CoreInterface, Error, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface},
-    core::{CommonCoreState, CoreDriver, RegisterId, VectorCatchCondition},
+    core::{CommonCoreState, RegisterId, VectorCatchCondition},
     memory_mapped_bitfield_register,
     semihosting::SemihostingCommand,
     semihosting::decode_semihosting_syscall,
@@ -503,23 +503,6 @@ pub(crate) fn is_bkpt_instruction(instruction: u16) -> bool {
     const BKPT_ENCODING: u16 = 0xBE00;
 
     instruction & BKPT_MASK == BKPT_ENCODING
-}
-
-/// Returns the size of the `BKPT` that halted `core`, see
-/// [`CoreDriver::breakpoint_instruction_size`].
-pub(crate) fn breakpoint_instruction_size(
-    core: &mut dyn CoreDriver,
-) -> Result<Option<usize>, Error> {
-    // The debug fault status does not tell a `BKPT` from a hardware breakpoint.
-    if !matches!(
-        core.common_state().status,
-        CoreStatus::Halted(HaltReason::Breakpoint(_))
-    ) {
-        return Ok(None);
-    }
-    super::instruction_size_at_pc(core, |_, instruction| {
-        is_bkpt_instruction(instruction as u16)
-    })
 }
 
 fn wait_for_core_register_transfer(
