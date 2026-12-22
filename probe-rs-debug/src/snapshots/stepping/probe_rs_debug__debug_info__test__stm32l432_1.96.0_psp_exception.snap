@@ -1,0 +1,93 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 halt<1> (inlined) @ 0x080004c2
+     at firmware/stm32l432/tests/cases.rs:25:18
+          25 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+  over steps through 0x080004c2..0x080004c6
+       stops at 0x080004c2
+  into steps through 0x080004c2..0x080004c6
+       stops at 0x080004c2
+  out  error: Function "halt<1>" is marked as `noreturn`. Cannot step out of this function.
+
+#1 psp_handler_inner @ 0x080004c2
+     at firmware/stm32l432/tests/cases.rs:65:5
+          65 |     halt::<1>()
+  out  error: Function "psp_handler_inner" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080004c2 firmware/stm32l432/tests/cases.rs:25:18
+          25 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+
+#2 psp_svcall @ 0x080004cc
+     at firmware/stm32l432/tests/cases.rs:59:5
+          59 |     psp_handler_inner();
+  out  0x080004b4 firmware/stm32l432/tests/cases.rs:53:14
+          53 |     unsafe { asm!("svc 0") };
+  into 0x080004c2 firmware/stm32l432/tests/cases.rs:25:18
+          25 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+  over returns to 0x080004ce
+
+#3 SVC @ 0x080004b5
+  exception entry
+
+#4 psp_b @ 0x080004b5
+     at firmware/stm32l432/tests/cases.rs:53:14
+          53 |     unsafe { asm!("svc 0") };
+  out  0x080004a0 core/src/ptr/mod.rs:2095:9
+
+#5 psp_a @ 0x0800049e
+     at firmware/stm32l432/tests/cases.rs:46:5
+          46 |     psp_b();
+  out  0x08000484 firmware/stm32l432/tests/cases.rs:25:18
+          25 |         unsafe { asm!("bkpt #{id}", id = const ID) };
+  into 0x080004b0 core/src/ptr/mod.rs:2095:9
+  over returns to 0x080004a0
+
+#6 run_psp_a_on_process_stack @ 0x08000482
+     at firmware/stm32l432/tests/cases.rs:85:5
+          85 |     psp_a();
+  out  error: Function "run_psp_a_on_process_stack" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0800049c firmware/stm32l432/tests/cases.rs:46:5
+          46 |     psp_b();
+  over returns to 0x08000484
+
+#7 psp_exception @ 0x0800048e
+     at firmware/stm32l432/tests/cases.rs:96:9
+          96 |         run_psp_a_on_process_stack();
+  out  0x0800049c firmware/stm32l432/tests/cases.rs:46:5
+          46 |     psp_b();
+  into 0x08000460 firmware/stm32l432/tests/cases.rs:74:9
+          74 |         asm!(
+  over returns to 0x08000490
+
+#8 __psp_exception_entrypoint @ 0x08000496
+     at firmware/stm32l432/tests/cases.rs:90:1
+          90 | #[embedded_test::tests]
+  out  error: Function "__psp_exception_entrypoint" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0800048c firmware/stm32l432/tests/cases.rs:96:9
+          96 |         run_psp_a_on_process_stack();
+  over returns to 0x08000498
+
+#9 __embedded_test_start @ 0x080009e4
+     at embedded-test-0.7.3/src/export.rs:88:13
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x08000494 firmware/stm32l432/tests/cases.rs:90:1
+          90 | #[embedded_test::tests]
+  over returns to 0x080009e6
+
+#10 ensure_linker_file_was_added_to_rustflags @ 0x080006f2
+     at embedded-test-0.7.3/src/export.rs:54:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080008d2 embedded-test-0.7.3/src/semihosting.rs:14:14
+  over returns to 0x080006f4
+
+#11 __embedded_test_entry @ 0x08000a70
+     at embedded-test-0.7.3/src/export.rs:43:5
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080006f0 embedded-test-0.7.3/src/export.rs:54:14
+  over returns to 0x08000a72
+
+#12 Reset @ 0x0800043a
+  out  error: No function DIE's at address 0x800043a.
+  into 0x08000a6e embedded-test-0.7.3/src/export.rs:43:5
+  over error: No debug information available for the instruction at 0x0800043a. Please consider using instruction level stepping.
