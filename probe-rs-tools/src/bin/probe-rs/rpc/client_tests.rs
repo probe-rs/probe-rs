@@ -7,17 +7,15 @@ use probe_rs_rpc_client::ResolvedUpload;
 use probe_rs_rpc_client::RpcClient;
 use tempfile::NamedTempFile;
 
-use std::sync::Arc;
-
 use crate::rpc::functions::{HostFiles, ProbeAccess, RpcApp};
-use crate::rpc::probe_broker::ProbeBroker;
+use crate::util::probe_config::ProbeConfigs;
 
 #[tokio::test]
 async fn local_resolve_upload_tracks_content_changes() {
     let (_server, tx, rx) = RpcApp::create_server(
         16,
         ProbeAccess::All,
-        Arc::new(ProbeBroker::new()),
+        ProbeConfigs::default(),
         HostFiles::Allow,
     );
     let client = RpcClient::new_local_from_wire(tx, rx);
@@ -51,7 +49,7 @@ async fn a_changed_file_replaces_its_upload() {
     let (server, tx, rx) = RpcApp::create_server(
         16,
         ProbeAccess::All,
-        Arc::new(ProbeBroker::new()),
+        ProbeConfigs::default(),
         HostFiles::Deny,
     );
     let handle = tokio::spawn(async move { server.run().await });
@@ -80,7 +78,7 @@ async fn local_server_schema_matches_the_client() {
     let (server, tx, rx) = RpcApp::create_server(
         16,
         ProbeAccess::All,
-        Arc::new(ProbeBroker::new()),
+        ProbeConfigs::default(),
         HostFiles::Allow,
     );
     let handle = tokio::spawn(async move { server.run().await });

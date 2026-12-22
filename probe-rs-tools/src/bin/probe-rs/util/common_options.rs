@@ -215,6 +215,12 @@ impl ProbeOptions {
         LoadedProbeOptions::new(self, registry)
     }
 
+    /// Selects exactly `probe`.
+    pub fn with_probe(mut self, probe: &DebugProbeInfo) -> Self {
+        self.probe = Some(probe.into());
+        self
+    }
+
     /// Convenience method that attaches to the specified probe, target,
     /// and target session.
     pub fn simple_attach<'r>(
@@ -444,10 +450,6 @@ impl<'r> LoadedProbeOptions<'r> {
         })?;
 
         Ok(session)
-    }
-
-    pub(crate) fn connect_under_reset(&self) -> bool {
-        self.0.connect_under_reset
     }
 
     pub(crate) fn chip(&self) -> Option<String> {

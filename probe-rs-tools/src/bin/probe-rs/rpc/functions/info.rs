@@ -3,9 +3,11 @@
 //! The information is passed as a stream of messages to the provided emitter.
 
 use std::any::Any;
+use std::time::Duration;
 
 use jep106::JEP106Code;
 use postcard_rpc::header::{VarHeader, VarSeq};
+use postcard_rpc::server::SpawnContext as _;
 use probe_rs::{
     MemoryMappedRegister as _,
     architecture::{
@@ -31,7 +33,7 @@ use probe_rs::{
             XtensaCommunicationInterface, XtensaDebugInterfaceState,
         },
     },
-    probe::{DebugProbeError, Probe, wlink::WchLink},
+    probe::{DebugProbeError, DebugProbeInfo, Probe, wlink::WchLink},
 };
 use probe_rs_rpc::info::{
     ApInfo, ComponentTreeNode, DebugPortId, DebugPortInfo, DebugPortInfoNode, DebugPortVersion,
@@ -44,7 +46,8 @@ use probe_rs_target::ScanChainElement;
 
 use crate::rpc::functions::chip::convert::{sector_groups, to_wire_memory_region};
 use crate::rpc::functions::core_ops::convert::to_wire_core_type;
-use crate::rpc::functions::probe::convert::from_wire_protocol;
+use crate::rpc::functions::probe::convert::{from_wire_debug_probe_selector, from_wire_protocol};
+use crate::rpc::functions::probe::{OpenResult, open_probe, open_with_retry};
 use crate::{
     rpc::functions::{RpcContext, convert::lift},
     util::common_options::{OperationError, ProbeOptions},
@@ -137,26 +140,37 @@ pub async fn target_info(
     _hdr: VarHeader,
     request: TargetInfoRequest,
 ) -> NoResponse {
-    let mut registry = ctx.registry().await;
-    let probe_options = ProbeOptions::from(&request).load(&mut registry)?;
-
-    let attached = probe_options.attach_probe(&ctx.lister());
-    let probe = match attached {
-        // Not an error: the probe simply cannot speak this protocol.
-        Err(OperationError::FailedToSelectProtocol {
-            source: DebugProbeError::UnsupportedProtocol(protocol),
-            ..
-        }) => {
-            lift(
-                publish_event(
-                    ctx,
-                    &InfoEvent::Message(format!("The probe does not support {protocol}.")),
-                )
-                .await,
-            )?;
-            return Ok(());
+    let selector = from_wire_debug_probe_selector(request.probe.selector());
+    let spawn_ctx = ctx.spawn_ctxt();
+    let attempt = {
+        let ctx = spawn_ctx.clone();
+        let probe_options = ProbeOptions::from(&request);
+        move |probe: &DebugProbeInfo| {
+            let mut registry = ctx.registry_blocking();
+            let loaded = probe_options
+                .clone()
+                .with_probe(probe)
+                .load(&mut registry)?;
+            Ok(open_probe(&ctx.lister(), &loaded, probe))
         }
-        result => result?,
+    };
+    let opened = open_with_retry(&spawn_ctx, &selector, Duration::ZERO, "info", attempt).await?;
+    let (probe, _lock) = match opened {
+        OpenResult::Opened(probe, lock) => (probe, lock),
+        OpenResult::InUse => return Err("Another client uses the probe".into()),
+        OpenResult::Gone => return Err(OperationError::NoProbesFound.into()),
+        OpenResult::Failed(error) => {
+            // Not an error: the probe simply cannot speak this protocol.
+            if let OperationError::FailedToSelectProtocol {
+                source: DebugProbeError::UnsupportedProtocol(protocol),
+                ..
+            } = *error
+            {
+                let message = format!("The probe does not support {protocol}.");
+                return lift(publish_event(ctx, &InfoEvent::Message(message)).await);
+            }
+            return Err((*error).into());
+        }
     };
 
     if let Err(e) = try_show_info(
@@ -164,7 +178,7 @@ pub async fn target_info(
         probe,
         request.scan_chain.clone(),
         request.protocol,
-        probe_options.connect_under_reset(),
+        request.connect_under_reset,
         request.target_sel,
     )
     .await

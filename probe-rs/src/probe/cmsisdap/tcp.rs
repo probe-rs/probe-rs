@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub(crate) const DRIVER: &str = "cmsis-dap";
 
 /// Port used when the address does not name one, the same as OpenOCD's default.
-const DEFAULT_PORT: u16 = 4441;
+pub(crate) const DEFAULT_PORT: u16 = 4441;
 
 const SIGNATURE: [u8; 4] = *b"DAP\0";
 const TYPE_REQUEST: u8 = 1;

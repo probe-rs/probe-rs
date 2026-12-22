@@ -14,6 +14,8 @@
 
 mod protocol;
 
+pub(super) use protocol::DEFAULT_PORT;
+
 use std::sync::Arc;
 
 use protocol::XvcDevice;
@@ -40,7 +42,7 @@ use crate::{
 };
 
 /// The driver name in a `tcp://` selector.
-const DRIVER: &str = "xvc";
+pub(super) const DRIVER: &str = "xvc";
 
 /// A factory for creating [`XvcProbe`] instances.
 #[derive(Debug)]
