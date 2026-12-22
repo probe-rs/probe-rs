@@ -151,7 +151,6 @@ fn access_names(access: MemoryAccess) -> String {
 mod test {
     use super::*;
     use std::future::Future;
-    use std::sync::Arc;
 
     async fn run_on_local_server<F, Fut>(f: F)
     where
@@ -161,11 +160,10 @@ mod test {
         use crate::rpc::functions::RpcApp;
 
         // Create a local server to run commands against.
-        let probe_broker = Arc::new(crate::rpc::probe_broker::ProbeBroker::new());
         let (local_server, tx, rx) = RpcApp::create_server(
             16,
             crate::rpc::functions::ProbeAccess::All,
-            probe_broker,
+            Default::default(),
             crate::rpc::functions::HostFiles::Allow,
         );
         let handle = tokio::spawn(async move { local_server.run().await });

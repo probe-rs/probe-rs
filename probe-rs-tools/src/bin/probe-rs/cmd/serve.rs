@@ -25,6 +25,7 @@ use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, list::Lister};
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
+use tempfile::TempDir;
 use tokio::{runtime::Handle, time::Instant};
 use tokio_util::bytes::Bytes;
 
@@ -35,7 +36,7 @@ use std::{collections::HashMap, fmt::Write, net::IpAddr, sync::Arc, thread, time
 use self::login::{LoginListener, PendingLogin};
 use crate::{
     rpc::functions::{HostFiles, LimitedLister, ProbeAccess, RpcApp, RpcContext},
-    rpc::probe_broker::ProbeBroker,
+    rpc::probe_lock::ProbeLocks,
     util::{probe_config::ProbeConfigs, pwr},
 };
 
@@ -89,9 +90,10 @@ impl ServerConfig {
     }
 
     /// Creates the RPC context of a connection that can use the probes in `access`.
-    fn rpc_context(&self, access: ProbeAccess, probe_broker: Arc<ProbeBroker>) -> RpcContext {
+    fn rpc_context(&self, access: ProbeAccess, probes: &SharedProbes) -> RpcContext {
         let lister = Arc::new(LimitedLister::new(access));
-        RpcContext::with_lister(lister, probe_broker, HostFiles::Deny)
+        RpcContext::with_lister(lister, probes.configs.clone(), HostFiles::Deny)
+            .with_probe_locks(ProbeLocks::new(probes.lock_dir.path()))
             .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
             .with_max_upload_size(self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE))
             .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
@@ -199,10 +201,25 @@ fn new_token() -> Result<String, getrandom::Error> {
     Ok(URL_SAFE_NO_PAD.encode(token))
 }
 
+/// What the connections know about the probes.
+struct SharedProbes {
+    configs: ProbeConfigs,
+    lock_dir: TempDir,
+}
+
+impl SharedProbes {
+    fn new(configs: ProbeConfigs) -> std::io::Result<Self> {
+        Ok(Self {
+            configs,
+            lock_dir: tempfile::tempdir()?,
+        })
+    }
+}
+
 struct ServerState {
     config: ServerConfig,
-    probe_broker: Arc<ProbeBroker>,
-    probes: ProbeList,
+    probes: SharedProbes,
+    probe_list: ProbeList,
     /// The open connections of each user that has any.
     connections: Mutex<HashMap<ServerUser, usize>>,
 }
@@ -284,7 +301,7 @@ impl ProbeList {
 
 async fn server_info(State(state): State<Arc<ServerState>>) -> Html<String> {
     Html(status_page(
-        &state.probes.get().await,
+        &state.probe_list.get().await,
         state.config.default_access(),
     ))
 }
@@ -366,23 +383,19 @@ impl Cmd {
             pwr::power_enable().await?;
         }
 
-        let probe_broker = Arc::new(ProbeBroker::new_with_config(probe_configs));
+        let probes = SharedProbes::new(probe_configs)?;
 
         #[cfg(unix)]
         if let Some(socket_path) = config.socket_path() {
             return self
-                .run_unix(&PathBuf::from(socket_path), config, probe_broker)
+                .run_unix(&PathBuf::from(socket_path), config, probes)
                 .await;
         }
 
-        self.run_tcp(config, probe_broker).await
+        self.run_tcp(config, probes).await
     }
 
-    async fn run_tcp(
-        self,
-        config: ServerConfig,
-        probe_broker: Arc<ProbeBroker>,
-    ) -> anyhow::Result<()> {
+    async fn run_tcp(self, config: ServerConfig, probes: SharedProbes) -> anyhow::Result<()> {
         let address = config.address.as_deref().unwrap_or("0.0.0.0");
         let port = config.port.unwrap_or(3000);
 
@@ -392,7 +405,7 @@ impl Cmd {
 
         tracing::info!("listening on {}", listener.local_addr().unwrap());
 
-        serve_websockets(listener, config, probe_broker).await;
+        serve_websockets(listener, config, probes).await;
 
         Ok(())
     }
@@ -402,7 +415,7 @@ impl Cmd {
         self,
         socket_path: &PathBuf,
         config: ServerConfig,
-        probe_broker: Arc<ProbeBroker>,
+        probes: SharedProbes,
     ) -> anyhow::Result<()> {
         use std::fs::{metadata, set_permissions};
         use std::os::unix::fs::PermissionsExt;
@@ -424,7 +437,7 @@ impl Cmd {
         loop {
             let (stream, _) = listener.accept().await?;
 
-            let context = config.rpc_context(ProbeAccess::All, probe_broker.clone());
+            let context = config.rpc_context(ProbeAccess::All, &probes);
             spawn_connection(async move || handle_unix_rpc(stream, context).await);
         }
     }
@@ -434,7 +447,7 @@ impl Cmd {
 async fn serve_websockets(
     listener: tokio::net::TcpListener,
     config: ServerConfig,
-    probe_broker: Arc<ProbeBroker>,
+    probes: SharedProbes,
 ) {
     let listener = LoginListener::new(
         listener,
@@ -446,8 +459,8 @@ async fn serve_websockets(
     let state = Arc::new(ServerState {
         connections: Mutex::default(),
         config,
-        probe_broker,
-        probes: ProbeList::default(),
+        probes,
+        probe_list: ProbeList::default(),
     });
 
     let app = Router::new()
@@ -629,7 +642,7 @@ async fn serve_client(
     access: ProbeAccess,
     state: &ServerState,
 ) -> bool {
-    let context = state.config.rpc_context(access, state.probe_broker.clone());
+    let context = state.config.rpc_context(access, &state.probes);
     let (server, tx, mut rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
 
     // Connect the server's channels to the websocket connection
@@ -781,6 +794,10 @@ mod tests {
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
 
+    fn no_configs() -> SharedProbes {
+        SharedProbes::new(ProbeConfigs::default()).unwrap()
+    }
+
     #[test]
     fn the_status_page_shows_probe_names_as_text() {
         let probe = DebugProbeInfo::new(
@@ -908,7 +925,7 @@ mod tests {
             max_read_size: Some(1024),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let context = config.rpc_context(ProbeAccess::All, &no_configs());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
 
@@ -958,7 +975,7 @@ mod tests {
             max_upload_size: Some(LIMIT as u64),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let context = config.rpc_context(ProbeAccess::All, &no_configs());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_from_wire(tx, rx);
@@ -990,7 +1007,7 @@ mod tests {
             max_uploads: Some(1),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, Arc::new(ProbeBroker::new()));
+        let context = config.rpc_context(ProbeAccess::All, &no_configs());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_from_wire(tx, rx);
@@ -1017,11 +1034,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         // No users, so every login fails.
-        let server = serve_websockets(
-            listener,
-            ServerConfig::default(),
-            Arc::new(ProbeBroker::new()),
-        );
+        let server = serve_websockets(listener, ServerConfig::default(), no_configs());
 
         let client = async {
             let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/worker"))
@@ -1054,11 +1067,7 @@ mod tests {
     async fn a_too_long_login_closes_the_websocket() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = serve_websockets(
-            listener,
-            ServerConfig::default(),
-            Arc::new(ProbeBroker::new()),
-        );
+        let server = serve_websockets(listener, ServerConfig::default(), no_configs());
 
         let client = async {
             let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/worker"))
@@ -1110,7 +1119,7 @@ mod tests {
             max_waiting_logins_per_ip: Some(1),
             ..ServerConfig::default()
         };
-        serve_websockets(listener, config, Arc::new(ProbeBroker::new())).await
+        serve_websockets(listener, config, no_configs()).await
     }
 
     async fn log_in(address: std::net::SocketAddr) -> ClientWebsocket {
