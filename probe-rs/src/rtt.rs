@@ -396,13 +396,38 @@ impl Rtt {
 
     /// Attempts to detect an RTT control block in the specified RAM region(s) and returns an
     /// instance if a valid control block was found.
+    ///
+    /// Uses the first valid control block of each region, and skips an RTT ID that is not part of
+    /// one, for example in memory that earlier firmware used.
     pub fn attach_region(
         memory: &mut impl MemoryInterface,
         target: &RttTarget,
         region: &ScanRegion,
     ) -> Result<Rtt, Error> {
-        let ptr = Self::find_control_block(memory, target, region)?;
-        Self::attach_at(memory, target, ptr)
+        let mut found = Vec::new();
+        let mut first_error = None;
+        for ids in Self::find_ids(memory, target, region)? {
+            for ptr in ids {
+                match Self::attach_at(memory, target, ptr) {
+                    Ok(rtt) => {
+                        found.push(rtt);
+                        break;
+                    }
+                    Err(error) => {
+                        tracing::debug!("No valid control block at {ptr:#010x}: {error}");
+                        first_error.get_or_insert(error);
+                    }
+                }
+            }
+        }
+
+        match found.len() {
+            0 => Err(first_error.unwrap_or(Error::ControlBlockNotFound)),
+            1 => Ok(found.remove(0)),
+            _ => Err(Error::MultipleControlBlocksFound(
+                found.iter().map(Rtt::ptr).collect(),
+            )),
+        }
     }
 
     /// Attempts to detect an RTT control block anywhere in the target RAM and returns an instance
@@ -418,11 +443,29 @@ impl Rtt {
         target: &RttTarget,
         region: &ScanRegion,
     ) -> Result<u64, Error> {
+        let mut instances = Self::find_ids(memory, target, region)?
+            .into_iter()
+            .filter_map(|ids| ids.first().copied())
+            .collect::<Vec<_>>();
+
+        match instances.len() {
+            0 => Err(Error::ControlBlockNotFound),
+            1 => Ok(instances.remove(0)),
+            _ => Err(Error::MultipleControlBlocksFound(instances)),
+        }
+    }
+
+    /// Returns the addresses of the RTT IDs in each of the specified RAM region(s).
+    fn find_ids(
+        memory: &mut impl MemoryInterface,
+        target: &RttTarget,
+        region: &ScanRegion,
+    ) -> Result<Vec<Vec<u64>>, Error> {
         let ranges = match region.clone() {
             ScanRegion::Exact(addr) => {
                 tracing::debug!("Scanning at exact address: {:#010x}", addr);
 
-                return Ok(addr);
+                return Ok(vec![vec![addr]]);
             }
             ScanRegion::Ram => {
                 tracing::debug!("Scanning whole RAM");
@@ -448,7 +491,7 @@ impl Rtt {
             }
         };
 
-        let mut instances = ranges
+        let ids = ranges
             .into_iter()
             .filter_map(|range| {
                 let range_len = range.end.checked_sub(range.start)?;
@@ -464,21 +507,18 @@ impl Rtt {
                 let mut mem = vec![0; range_len];
                 memory.read(range.start, &mut mem).ok()?;
 
-                let offset = mem
+                let ids = mem
                     .windows(Self::RTT_ID.len())
-                    .position(|w| w == Self::RTT_ID)?;
+                    .enumerate()
+                    .filter(|(_, w)| *w == Self::RTT_ID)
+                    .map(|(offset, _)| range.start + offset as u64)
+                    .collect();
 
-                let target_ptr = range.start + offset as u64;
-
-                Some(target_ptr)
+                Some(ids)
             })
-            .collect::<Vec<_>>();
+            .collect();
 
-        match instances.len() {
-            0 => Err(Error::ControlBlockNotFound),
-            1 => Ok(instances.remove(0)),
-            _ => Err(Error::MultipleControlBlocksFound(instances)),
-        }
+        Ok(ids)
     }
 
     /// Clear a potentially stale RTT control block at the given scan region.
@@ -708,6 +748,39 @@ mod test {
         assert_eq!(names, [Some("OCM"), Some("DDR")]);
 
         assert!(RttTarget::for_memory_port(&target, 1, false).is_none());
+    }
+
+    #[test]
+    fn attach_skips_a_stale_id() {
+        const RAM: u64 = 0x2000_0000;
+        const CONTROL_BLOCK: usize = 0x100;
+
+        let mut ram = vec![0; 0x400];
+        for (offset, buffer) in [(0, 0x1000_0000), (CONTROL_BLOCK, 0x2000_0200)] {
+            let mut block = Rtt::RTT_ID.to_vec();
+            // One up channel: name, buffer, size, write and read offsets, flags.
+            for word in [1, 0, 0, buffer, 64, 0, 0, 0] {
+                block.extend_from_slice(&u32::to_le_bytes(word));
+            }
+            ram[offset..][..block.len()].copy_from_slice(&block);
+        }
+        let target = RttTarget {
+            is_64_bit: false,
+            memory_regions: vec![MemoryRegion::Ram(crate::config::RamRegion {
+                name: None,
+                range: RAM..RAM + ram.len() as u64,
+                cores: vec![],
+                memory_ports: vec![],
+                is_alias: false,
+                access: None,
+            })],
+        };
+        let mut memory = crate::test::MockMemory::new();
+        memory.add_range(RAM, ram);
+
+        let rtt = Rtt::attach(&mut memory, &target).unwrap();
+
+        assert_eq!(rtt.ptr(), RAM + CONTROL_BLOCK as u64);
     }
 
     #[test]
