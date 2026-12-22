@@ -1287,6 +1287,10 @@ impl CoreDriver for Armv8a<'_> {
         self.common
     }
 
+    fn common_state_mut(&mut self) -> &mut CommonCoreState {
+        self.common
+    }
+
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         // Wait until halted state is active again.
         let start = Instant::now();

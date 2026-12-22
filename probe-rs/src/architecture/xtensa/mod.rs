@@ -26,7 +26,6 @@ use crate::{
         registers::{CoreRegisters, RegisterId, RegisterValue},
     },
     memory::CoreMemoryInterface,
-    semihosting::{SemihostingCommand, decode_semihosting_syscall},
 };
 
 pub(crate) mod arch;
@@ -46,11 +45,8 @@ enum CurrentInstruction {
     /// The instruction needs no special handling.
     Other,
 
-    /// A semihosting `break`, whose command has not been decoded yet.
+    /// The `break` that makes a semihosting call.
     SemihostingBreak,
-
-    /// A semihosting call.
-    Semihosting(SemihostingCommand),
 
     /// A `break` or `break.n` of the given size in bytes, other than a semihosting `break`.
     Break(u32),
@@ -268,35 +264,6 @@ impl<'probe> Xtensa<'probe> {
         Ok(self.state.current_instruction)
     }
 
-    /// Check if the current breakpoint is a semihosting call
-    // OpenOCD implementation: https://github.com/espressif/openocd-esp32/blob/93dd01511fd13d4a9fb322cd9b600c337becef9e/src/target/espressif/esp_xtensa_semihosting.c#L42-L103
-    fn check_for_semihosting(&mut self) -> Result<Option<SemihostingCommand>, Error> {
-        match self.current_instruction()? {
-            // We only want to decode the semihosting command once, since answering it might
-            // change some of the registers.
-            CurrentInstruction::Semihosting(command) => Ok(Some(command)),
-
-            CurrentInstruction::SemihostingBreak => {
-                let syscall = decode_semihosting_syscall(self)?;
-                let command = if let SemihostingCommand::Unknown(details) = syscall {
-                    self.sequence
-                        .clone()
-                        .on_unknown_semihosting_command(self, details)?
-                } else {
-                    Some(syscall)
-                };
-
-                if let Some(command) = command {
-                    self.state.current_instruction = CurrentInstruction::Semihosting(command);
-                }
-
-                Ok(command)
-            }
-
-            _ => Ok(None),
-        }
-    }
-
     fn on_halted(&mut self) -> Result<(), Error> {
         // NB: do not clear the register cache here. We clear it before resuming,
         // and clearing here would interfere with instruction stepping.
@@ -486,6 +453,10 @@ impl CoreDriver for Xtensa<'_> {
         self.common
     }
 
+    fn common_state_mut(&mut self) -> &mut CommonCoreState {
+        self.common
+    }
+
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         self.interface.wait_for_core_halted(timeout)?;
         self.on_halted()?;
@@ -511,21 +482,20 @@ impl CoreDriver for Xtensa<'_> {
         let status = if self.core_halted()? {
             let debug_cause = self.debug_cause()?;
 
-            let mut reason = debug_cause.halt_reason();
-            if reason == HaltReason::Breakpoint(BreakpointCause::Software) {
-                // Check if the breakpoint is a semihosting call
-                if let Some(cmd) = self.check_for_semihosting()? {
-                    reason = HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd));
-                }
-            }
-
-            CoreStatus::Halted(reason)
+            CoreStatus::Halted(debug_cause.halt_reason())
         } else {
             CoreStatus::Running
         };
 
         self.common.set_status(status);
         Ok(status)
+    }
+
+    // OpenOCD implementation: https://github.com/espressif/openocd-esp32/blob/93dd01511fd13d4a9fb322cd9b600c337becef9e/src/target/espressif/esp_xtensa_semihosting.c#L42-L103
+    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+        Ok(self.common.status
+            == CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
+            && self.current_instruction()? == CurrentInstruction::SemihostingBreak)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
@@ -589,7 +559,7 @@ impl CoreDriver for Xtensa<'_> {
         // instruction.
         let size = match self.current_instruction()? {
             CurrentInstruction::Break(size) => size,
-            CurrentInstruction::SemihostingBreak | CurrentInstruction::Semihosting(_) => 3,
+            CurrentInstruction::SemihostingBreak => 3,
             _ => return Ok(None),
         };
 
