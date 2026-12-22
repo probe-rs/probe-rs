@@ -144,10 +144,10 @@ pub struct CortexMState {
     /// The semihosting command that was decoded at the current program counter
     semihosting_command: Option<SemihostingCommand>,
 
-    /// Set after issuing `C_STEP` until `CoreInterface::status()` reads the halt from DFSR.
+    /// Set after issuing `C_STEP` until `CoreDriver::status()` reads the halt from DFSR.
     /// Cortex-M DFSR.HALTED is set for halt requests from both `C_HALT` and `C_STEP`, but it cannot
     /// be determined from registers alone which was the cause.
-    /// `pending_step` tracks whether we're waiting for a step so that `CoreInterface::status()`
+    /// `pending_step` tracks whether we're waiting for a step so that `CoreDriver::status()`
     /// can return `HaltReason::Step` instead of `HaltReason::Request` if a step was pending.
     pending_step: bool,
 

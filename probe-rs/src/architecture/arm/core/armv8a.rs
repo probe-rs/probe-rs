@@ -8,7 +8,7 @@ use super::{
     },
     registers::{aarch32::AARCH32_WITH_FP_32_CORE_REGISTERS, aarch64::AARCH64_CORE_REGISTERS},
 };
-use crate::core::CommonCoreState;
+use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
     Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType,
     InstructionSet, MemoryInterface,
@@ -1163,6 +1163,123 @@ impl<'probe> Armv8a<'probe> {
 }
 
 impl CoreInterface for Armv8a<'_> {
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
+        let reg_num = address.0;
+
+        // check cache
+        if (reg_num as usize) < self.state.register_cache.len()
+            && let Some(cached_result) = self.state.register_cache[reg_num as usize]
+        {
+            return Ok(cached_result.0);
+        }
+
+        let result = if self.state.is_64_bit {
+            self.read_core_reg_64(reg_num)
+        } else {
+            self.read_core_reg_32(reg_num)
+        };
+
+        if let Ok(value) = result {
+            self.state.register_cache[reg_num as usize] = Some((value, false));
+
+            Ok(value)
+        } else {
+            Err(result.err().unwrap())
+        }
+    }
+
+    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
+        let reg_num = address.0;
+        let current_mode = if self.state.is_64_bit { 64 } else { 32 };
+
+        if (reg_num as usize) >= self.state.register_cache.len() {
+            return Err(Error::Arm(
+                Armv8aError::InvalidRegisterNumber(reg_num, current_mode).into(),
+            ));
+        }
+        self.state.register_cache[reg_num as usize] = Some((value, true));
+
+        Ok(())
+    }
+
+    fn registers(&self) -> &'static CoreRegisters {
+        if self.state.is_64_bit {
+            &AARCH64_CORE_REGISTERS
+        } else {
+            &AARCH32_WITH_FP_32_CORE_REGISTERS
+        }
+    }
+
+    fn program_counter(&self) -> &'static CoreRegister {
+        if self.state.is_64_bit {
+            &super::registers::aarch64::PC
+        } else {
+            &super::registers::cortex_m::PC
+        }
+    }
+
+    fn frame_pointer(&self) -> &'static CoreRegister {
+        if self.state.is_64_bit {
+            &super::registers::aarch64::FP
+        } else {
+            &super::registers::cortex_m::FP
+        }
+    }
+
+    fn stack_pointer(&self) -> &'static CoreRegister {
+        if self.state.is_64_bit {
+            &super::registers::aarch64::SP
+        } else {
+            &super::registers::cortex_m::SP
+        }
+    }
+
+    fn return_address(&self) -> &'static CoreRegister {
+        if self.state.is_64_bit {
+            &super::registers::aarch64::RA
+        } else {
+            &super::registers::cortex_m::RA
+        }
+    }
+
+    fn architecture(&self) -> Architecture {
+        Architecture::Arm
+    }
+
+    fn core_type(&self) -> CoreType {
+        CoreType::Armv8a
+    }
+
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
+        if self.state.is_64_bit {
+            Ok(InstructionSet::A64)
+        } else {
+            let cpsr: u32 = self.read_core_reg(RegisterId(16))?.try_into()?;
+
+            // CPSR bit 5 - T - Thumb mode
+            match (cpsr >> 5) & 1 {
+                1 => Ok(InstructionSet::Thumb2),
+                _ => Ok(InstructionSet::A32),
+            }
+        }
+    }
+
+    fn fpu_support(&mut self) -> Result<bool, crate::error::Error> {
+        // Always available for v8-a
+        Ok(true)
+    }
+
+    fn floating_point_register_count(&mut self) -> Result<usize, crate::error::Error> {
+        // Always available for v8-a
+        Ok(self.state.fp_reg_count)
+    }
+
+    fn is_64_bit(&self) -> bool {
+        self.state.is_64_bit
+    }
+}
+
+impl CoreDriver for Armv8a<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -1384,45 +1501,6 @@ impl CoreInterface for Armv8a<'_> {
         })
     }
 
-    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        let reg_num = address.0;
-
-        // check cache
-        if (reg_num as usize) < self.state.register_cache.len()
-            && let Some(cached_result) = self.state.register_cache[reg_num as usize]
-        {
-            return Ok(cached_result.0);
-        }
-
-        let result = if self.state.is_64_bit {
-            self.read_core_reg_64(reg_num)
-        } else {
-            self.read_core_reg_32(reg_num)
-        };
-
-        if let Ok(value) = result {
-            self.state.register_cache[reg_num as usize] = Some((value, false));
-
-            Ok(value)
-        } else {
-            Err(result.err().unwrap())
-        }
-    }
-
-    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
-        let reg_num = address.0;
-        let current_mode = if self.state.is_64_bit { 64 } else { 32 };
-
-        if (reg_num as usize) >= self.state.register_cache.len() {
-            return Err(Error::Arm(
-                Armv8aError::InvalidRegisterNumber(reg_num, current_mode).into(),
-            ));
-        }
-        self.state.register_cache[reg_num as usize] = Some((value, true));
-
-        Ok(())
-    }
-
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
         if self.num_breakpoints.is_none() {
             let address = Eddfr::get_mmio_address_from_base(self.base_address)?;
@@ -1433,7 +1511,7 @@ impl CoreInterface for Armv8a<'_> {
         Ok(self.num_breakpoints.unwrap())
     }
 
-    /// See docs on the [`CoreInterface::hw_breakpoints`] trait
+    /// See docs on the [`CoreDriver::hw_breakpoints`] trait
     fn hw_breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error> {
         let mut breakpoints = vec![];
         let num_hw_breakpoints = self.available_breakpoint_units()? as usize;
@@ -1503,80 +1581,8 @@ impl CoreInterface for Armv8a<'_> {
         Ok(())
     }
 
-    fn registers(&self) -> &'static CoreRegisters {
-        if self.state.is_64_bit {
-            &AARCH64_CORE_REGISTERS
-        } else {
-            &AARCH32_WITH_FP_32_CORE_REGISTERS
-        }
-    }
-
-    fn program_counter(&self) -> &'static CoreRegister {
-        if self.state.is_64_bit {
-            &super::registers::aarch64::PC
-        } else {
-            &super::registers::cortex_m::PC
-        }
-    }
-
-    fn frame_pointer(&self) -> &'static CoreRegister {
-        if self.state.is_64_bit {
-            &super::registers::aarch64::FP
-        } else {
-            &super::registers::cortex_m::FP
-        }
-    }
-
-    fn stack_pointer(&self) -> &'static CoreRegister {
-        if self.state.is_64_bit {
-            &super::registers::aarch64::SP
-        } else {
-            &super::registers::cortex_m::SP
-        }
-    }
-
-    fn return_address(&self) -> &'static CoreRegister {
-        if self.state.is_64_bit {
-            &super::registers::aarch64::RA
-        } else {
-            &super::registers::cortex_m::RA
-        }
-    }
-
     fn hw_breakpoints_enabled(&self) -> bool {
         true
-    }
-
-    fn architecture(&self) -> Architecture {
-        Architecture::Arm
-    }
-
-    fn core_type(&self) -> CoreType {
-        CoreType::Armv8a
-    }
-
-    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
-        if self.state.is_64_bit {
-            Ok(InstructionSet::A64)
-        } else {
-            let cpsr: u32 = self.read_core_reg(RegisterId(16))?.try_into()?;
-
-            // CPSR bit 5 - T - Thumb mode
-            match (cpsr >> 5) & 1 {
-                1 => Ok(InstructionSet::Thumb2),
-                _ => Ok(InstructionSet::A32),
-            }
-        }
-    }
-
-    fn fpu_support(&mut self) -> Result<bool, crate::error::Error> {
-        // Always available for v8-a
-        Ok(true)
-    }
-
-    fn floating_point_register_count(&mut self) -> Result<usize, crate::error::Error> {
-        // Always available for v8-a
-        Ok(self.state.fp_reg_count)
     }
 
     #[tracing::instrument(skip(self))]
@@ -1613,10 +1619,6 @@ impl CoreInterface for Armv8a<'_> {
             .debug_core_stop(&mut *self.memory, CoreType::Armv8a)?;
 
         Ok(())
-    }
-
-    fn is_64_bit(&self) -> bool {
-        self.state.is_64_bit
     }
 }
 

@@ -1,6 +1,6 @@
 //! All the interface bits for RISC-V.
 
-use crate::core::CommonCoreState;
+use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
     CoreInterface, CoreRegister, CoreStatus, CoreType, Error, HaltReason, InstructionSet,
     MemoryInterface, MemoryMappedRegister, Xlen,
@@ -584,11 +584,152 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
             Ok(value)
         })
     }
+
+    /// Sets trigger `bp_unit_index` to halt the core when it executes the instruction at `addr`.
+    pub fn set_hw_breakpoint(&mut self, bp_unit_index: usize, addr: u64) -> Result<(), Error> {
+        let addr = X::validate_bp_address(addr)?;
+
+        const TSELECT: u16 = 0x7a0;
+        const TDATA1: u16 = 0x7a1;
+        const TDATA2: u16 = 0x7a2;
+
+        tracing::info!("Setting breakpoint {} at {:#x}", bp_unit_index, addr);
+
+        // select requested trigger
+        self.interface.write_csr(TSELECT, bp_unit_index as u64)?;
+
+        // Verify the trigger is a supported type for execution breakpoints:
+        // type 2 = mcontrol (spec 0.13), type 6 = mcontrol6 (spec 1.0).
+        let (trigger_type, _) = X::unpack_tdata1(self.interface.read_csr(TDATA1)?);
+        if trigger_type != 2 && trigger_type != 6 {
+            return Err(RiscvError::UnexpectedTriggerType(trigger_type).into());
+        }
+
+        // Build the control word. Bits 0–15 are position-compatible between
+        // mcontrol and mcontrol6, so a single Mcontrol value covers both.
+        let mut instruction_breakpoint = Mcontrol(0);
+        // Enter debug mode on trigger fire
+        instruction_breakpoint.set_action(1);
+        // Exact address match
+        instruction_breakpoint.set_match(0);
+        instruction_breakpoint.set_m(true);
+        instruction_breakpoint.set_u(true);
+        // Trigger on instruction fetch
+        instruction_breakpoint.set_execute(true);
+        // Match on address, not data value
+        instruction_breakpoint.set_select(false);
+
+        let tdata1_val = X::build_new_exec_tdata1(trigger_type, instruction_breakpoint.0);
+
+        self.interface.write_csr(TDATA1, 0)?;
+        self.interface.write_csr(TDATA2, addr)?;
+        self.interface.write_csr(TDATA1, tdata1_val)?;
+
+        Ok(())
+    }
+
+    /// Clears trigger `unit_index`. A running core is halted for the change, and resumed after.
+    pub fn clear_hw_breakpoint(&mut self, unit_index: usize) -> Result<(), Error> {
+        // This can be called w/o halting the core via Session::new -
+        // temporarily halt if not halted.
+        tracing::info!("Clearing breakpoint {}", unit_index);
+
+        let was_running = !self.core_halted()?;
+        if was_running {
+            self.halt(Duration::from_millis(100))?;
+        }
+
+        const TSELECT: u16 = 0x7a0;
+        const TDATA1: u16 = 0x7a1;
+        const TDATA2: u16 = 0x7a2;
+
+        self.interface.write_csr(TSELECT, unit_index as u64)?;
+        self.interface.write_csr(TDATA1, 0)?;
+        self.interface.write_csr(TDATA2, 0)?;
+
+        if was_running {
+            self.resume_core()?;
+        }
+
+        Ok(())
+    }
 }
 
-// ── CoreInterface implementation ──────────────────────────────────────────────
+// ── CoreInterface and CoreDriver implementations ─────────────────────────────
 
 impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
+        self.with_fpu_for(address, |interface| interface.read_csr(address.0))
+            .map(X::csr_to_register_value)
+            .map_err(Error::from)
+    }
+
+    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
+        let v = X::register_value_to_csr(value)?;
+        if address == X::program_counter().id {
+            self.state.pc_written = true;
+        }
+        self.with_fpu_for(address, |interface| interface.write_csr(address.0, v))
+            .map_err(Error::from)
+    }
+
+    fn registers(&self) -> &'static CoreRegisters {
+        let (fp_present, rv32e) = match self.state.instruction_set {
+            Some(InstructionSet::Riscv { f, e, .. }) => (f, e),
+            _ => (false, false),
+        };
+        X::registers(fp_present, rv32e)
+    }
+
+    fn program_counter(&self) -> &'static CoreRegister {
+        X::program_counter()
+    }
+
+    fn frame_pointer(&self) -> &'static CoreRegister {
+        X::frame_pointer()
+    }
+
+    fn stack_pointer(&self) -> &'static CoreRegister {
+        X::stack_pointer()
+    }
+
+    fn return_address(&self) -> &'static CoreRegister {
+        X::return_address()
+    }
+
+    fn architecture(&self) -> Architecture {
+        Architecture::Riscv
+    }
+
+    fn core_type(&self) -> CoreType {
+        X::core_type()
+    }
+
+    fn is_64_bit(&self) -> bool {
+        matches!(X::core_type(), CoreType::Riscv64)
+    }
+
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
+        Ok(self.state.instruction_set::<X>(&mut self.interface)?)
+    }
+
+    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
+        Ok(self
+            .registers()
+            .all_registers()
+            .filter(|r| r.register_has_role(crate::RegisterRole::FloatingPoint))
+            .count())
+    }
+
+    fn fpu_support(&mut self) -> Result<bool, Error> {
+        Ok(matches!(
+            self.instruction_set()?,
+            InstructionSet::Riscv { f: true, .. }
+        ))
+    }
+}
+
+impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -741,21 +882,6 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         Ok(CoreInformation { pc: pc.try_into()? })
     }
 
-    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        self.with_fpu_for(address, |interface| interface.read_csr(address.0))
-            .map(X::csr_to_register_value)
-            .map_err(Error::from)
-    }
-
-    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
-        let v = X::register_value_to_csr(value)?;
-        if address == X::program_counter().id {
-            self.state.pc_written = true;
-        }
-        self.with_fpu_for(address, |interface| interface.write_csr(address.0, v))
-            .map_err(Error::from)
-    }
-
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
         match self.state.hw_breakpoints {
             Some(bp) => Ok(bp),
@@ -767,7 +893,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         }
     }
 
-    /// See docs on the [`CoreInterface::hw_breakpoints`] trait.
+    /// See docs on the [`CoreDriver::hw_breakpoints`] trait.
     ///
     /// NOTE: For riscv, this assumes that only execution breakpoints are used.
     fn hw_breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error> {
@@ -865,130 +991,16 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         Ok(())
     }
 
-    fn set_hw_breakpoint(&mut self, bp_unit_index: usize, addr: u64) -> Result<(), Error> {
-        let addr = X::validate_bp_address(addr)?;
-
-        const TSELECT: u16 = 0x7a0;
-        const TDATA1: u16 = 0x7a1;
-        const TDATA2: u16 = 0x7a2;
-
-        tracing::info!("Setting breakpoint {} at {:#x}", bp_unit_index, addr);
-
-        // select requested trigger
-        self.interface.write_csr(TSELECT, bp_unit_index as u64)?;
-
-        // Verify the trigger is a supported type for execution breakpoints:
-        // type 2 = mcontrol (spec 0.13), type 6 = mcontrol6 (spec 1.0).
-        let (trigger_type, _) = X::unpack_tdata1(self.interface.read_csr(TDATA1)?);
-        if trigger_type != 2 && trigger_type != 6 {
-            return Err(RiscvError::UnexpectedTriggerType(trigger_type).into());
-        }
-
-        // Build the control word. Bits 0–15 are position-compatible between
-        // mcontrol and mcontrol6, so a single Mcontrol value covers both.
-        let mut instruction_breakpoint = Mcontrol(0);
-        // Enter debug mode on trigger fire
-        instruction_breakpoint.set_action(1);
-        // Exact address match
-        instruction_breakpoint.set_match(0);
-        instruction_breakpoint.set_m(true);
-        instruction_breakpoint.set_u(true);
-        // Trigger on instruction fetch
-        instruction_breakpoint.set_execute(true);
-        // Match on address, not data value
-        instruction_breakpoint.set_select(false);
-
-        let tdata1_val = X::build_new_exec_tdata1(trigger_type, instruction_breakpoint.0);
-
-        self.interface.write_csr(TDATA1, 0)?;
-        self.interface.write_csr(TDATA2, addr)?;
-        self.interface.write_csr(TDATA1, tdata1_val)?;
-
-        Ok(())
+    fn set_hw_breakpoint(&mut self, unit_index: usize, addr: u64) -> Result<(), Error> {
+        RiscvCore::set_hw_breakpoint(self, unit_index, addr)
     }
 
     fn clear_hw_breakpoint(&mut self, unit_index: usize) -> Result<(), Error> {
-        // This can be called w/o halting the core via Session::new -
-        // temporarily halt if not halted.
-        tracing::info!("Clearing breakpoint {}", unit_index);
-
-        let was_running = !self.core_halted()?;
-        if was_running {
-            self.halt(Duration::from_millis(100))?;
-        }
-
-        const TSELECT: u16 = 0x7a0;
-        const TDATA1: u16 = 0x7a1;
-        const TDATA2: u16 = 0x7a2;
-
-        self.interface.write_csr(TSELECT, unit_index as u64)?;
-        self.interface.write_csr(TDATA1, 0)?;
-        self.interface.write_csr(TDATA2, 0)?;
-
-        if was_running {
-            self.resume_core()?;
-        }
-
-        Ok(())
-    }
-
-    fn registers(&self) -> &'static CoreRegisters {
-        let (fp_present, rv32e) = match self.state.instruction_set {
-            Some(InstructionSet::Riscv { f, e, .. }) => (f, e),
-            _ => (false, false),
-        };
-        X::registers(fp_present, rv32e)
-    }
-
-    fn program_counter(&self) -> &'static CoreRegister {
-        X::program_counter()
-    }
-
-    fn frame_pointer(&self) -> &'static CoreRegister {
-        X::frame_pointer()
-    }
-
-    fn stack_pointer(&self) -> &'static CoreRegister {
-        X::stack_pointer()
-    }
-
-    fn return_address(&self) -> &'static CoreRegister {
-        X::return_address()
+        RiscvCore::clear_hw_breakpoint(self, unit_index)
     }
 
     fn hw_breakpoints_enabled(&self) -> bool {
         self.state.hw_breakpoints_enabled
-    }
-
-    fn architecture(&self) -> Architecture {
-        Architecture::Riscv
-    }
-
-    fn core_type(&self) -> CoreType {
-        X::core_type()
-    }
-
-    fn is_64_bit(&self) -> bool {
-        matches!(X::core_type(), CoreType::Riscv64)
-    }
-
-    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
-        Ok(self.state.instruction_set::<X>(&mut self.interface)?)
-    }
-
-    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
-        Ok(self
-            .registers()
-            .all_registers()
-            .filter(|r| r.register_has_role(crate::RegisterRole::FloatingPoint))
-            .count())
-    }
-
-    fn fpu_support(&mut self) -> Result<bool, Error> {
-        Ok(matches!(
-            self.instruction_set()?,
-            InstructionSet::Riscv { f: true, .. }
-        ))
     }
 
     fn reset_catch_set(&mut self) -> Result<(), Error> {

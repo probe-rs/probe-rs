@@ -26,8 +26,72 @@ pub struct CoreInformation {
     pub pc: u64,
 }
 
-/// A generic interface to control a MCU core.
+/// Access to the registers and memory of a core, and its description.
 pub trait CoreInterface: MemoryInterface {
+    /// Read the value of a core register.
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error>;
+
+    /// Write the value of a core register.
+    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error>;
+
+    /// Returns a list of all the registers of this core.
+    fn registers(&self) -> &'static CoreRegisters;
+
+    /// Returns the program counter register.
+    fn program_counter(&self) -> &'static CoreRegister;
+
+    /// Returns the frame pointer register.
+    fn frame_pointer(&self) -> &'static CoreRegister;
+
+    /// Returns the stack pointer register.
+    fn stack_pointer(&self) -> &'static CoreRegister;
+
+    /// Returns the return address register, a.k.a. link register.
+    fn return_address(&self) -> &'static CoreRegister;
+
+    /// Get the `Architecture` of the Core.
+    fn architecture(&self) -> Architecture;
+
+    /// Get the `CoreType` of the Core
+    fn core_type(&self) -> CoreType;
+
+    /// Determine the instruction set the core is operating in
+    /// This must be queried while halted as this is a runtime
+    /// decision for some core types
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error>;
+
+    /// Return which endianness the core is currently in. Some cores
+    /// allow for changing the endianness.
+    fn endianness(&mut self) -> Result<Endian, Error> {
+        // Return little endian, since that is the most common mode by far.
+        Ok(Endian::Little)
+    }
+
+    /// Determine if an FPU is present.
+    /// This must be queried while halted as this is a runtime
+    /// decision for some core types.
+    fn fpu_support(&mut self) -> Result<bool, Error>;
+
+    /// Determine the number of floating point registers.
+    /// This must be queried while halted as this is a runtime
+    /// decision for some core types.
+    fn floating_point_register_count(&mut self) -> Result<usize, Error>;
+
+    /// Check if the integer size is 64-bit
+    fn is_64_bit(&self) -> bool {
+        false
+    }
+
+    /// Spill registers into memory.
+    fn spill_registers(&mut self) -> Result<(), Error> {
+        // For most architectures, this is not necessary. Use cases include processors
+        // that have a windowed register file, where the whole register file is not visible at once.
+        Ok(())
+    }
+}
+
+/// The execution control of a core, implemented by each architecture. [`Core`] drives it.
+pub(crate) trait CoreDriver: CoreInterface {
     /// Returns the state of the core that is the same for every architecture.
     fn common_state(&self) -> &CommonCoreState;
 
@@ -64,12 +128,6 @@ pub trait CoreInterface: MemoryInterface {
     /// Steps one instruction and then enters halted state again.
     fn step(&mut self) -> Result<CoreInformation, Error>;
 
-    /// Read the value of a core register.
-    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error>;
-
-    /// Write the value of a core register.
-    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error>;
-
     /// Returns all the available breakpoint units of the core.
     fn available_breakpoint_units(&mut self) -> Result<u32, Error>;
 
@@ -87,51 +145,8 @@ pub trait CoreInterface: MemoryInterface {
     /// Clears the breakpoint configured in unit `unit_index`.
     fn clear_hw_breakpoint(&mut self, unit_index: usize) -> Result<(), Error>;
 
-    /// Returns a list of all the registers of this core.
-    fn registers(&self) -> &'static CoreRegisters;
-
-    /// Returns the program counter register.
-    fn program_counter(&self) -> &'static CoreRegister;
-
-    /// Returns the frame pointer register.
-    fn frame_pointer(&self) -> &'static CoreRegister;
-
-    /// Returns the stack pointer register.
-    fn stack_pointer(&self) -> &'static CoreRegister;
-
-    /// Returns the return address register, a.k.a. link register.
-    fn return_address(&self) -> &'static CoreRegister;
-
     /// Returns `true` if hardware breakpoints are enabled, `false` otherwise.
     fn hw_breakpoints_enabled(&self) -> bool;
-
-    /// Get the `Architecture` of the Core.
-    fn architecture(&self) -> Architecture;
-
-    /// Get the `CoreType` of the Core
-    fn core_type(&self) -> CoreType;
-
-    /// Determine the instruction set the core is operating in
-    /// This must be queried while halted as this is a runtime
-    /// decision for some core types
-    fn instruction_set(&mut self) -> Result<InstructionSet, Error>;
-
-    /// Return which endianness the core is currently in. Some cores
-    /// allow for changing the endianness.
-    fn endianness(&mut self) -> Result<Endian, Error> {
-        // Return little endian, since that is the most common mode by far.
-        Ok(Endian::Little)
-    }
-
-    /// Determine if an FPU is present.
-    /// This must be queried while halted as this is a runtime
-    /// decision for some core types.
-    fn fpu_support(&mut self) -> Result<bool, Error>;
-
-    /// Determine the number of floating point registers.
-    /// This must be queried while halted as this is a runtime
-    /// decision for some core types.
-    fn floating_point_register_count(&mut self) -> Result<usize, Error>;
 
     /// Set the reset catch setting.
     ///
@@ -157,18 +172,6 @@ pub trait CoreInterface: MemoryInterface {
     fn disable_vector_catch(&mut self, _condition: VectorCatchCondition) -> Result<(), Error> {
         Err(Error::NotImplemented("vector catch"))
     }
-
-    /// Check if the integer size is 64-bit
-    fn is_64_bit(&self) -> bool {
-        false
-    }
-
-    /// Spill registers into memory.
-    fn spill_registers(&mut self) -> Result<(), Error> {
-        // For most architectures, this is not necessary. Use cases include processors
-        // that have a windowed register file, where the whole register file is not visible at once.
-        Ok(())
-    }
 }
 
 /// Generic core handle representing a physical core on an MCU.
@@ -178,14 +181,14 @@ pub trait CoreInterface: MemoryInterface {
 /// As soon as you did your atomic task (e.g. halt the core, read the core state and all other debug relevant info) you should drop this object,
 /// to allow potential other shareholders of the session struct to grab a core handle too.
 pub struct Core<'probe> {
-    inner: Box<dyn CoreInterface + 'probe>,
+    inner: Box<dyn CoreDriver + 'probe>,
     target: &'probe Target,
 }
 
 /// The state of a core that is the same for every architecture. The session keeps it between
 /// attaches, and the architecture code keeps it up to date.
 #[derive(Debug)]
-pub struct CommonCoreState {
+pub(crate) struct CommonCoreState {
     pub(crate) id: usize,
 
     /// The status of the core when it was last read or changed.
@@ -221,13 +224,8 @@ impl CoreMemoryInterface for Core<'_> {
 }
 
 impl<'probe> Core<'probe> {
-    /// Borrow the boxed CoreInterface mutable.
-    pub fn inner_mut(&mut self) -> &mut Box<dyn CoreInterface + 'probe> {
-        &mut self.inner
-    }
-
     /// Create a new [`Core`].
-    pub(crate) fn new(target: &'probe Target, core: impl CoreInterface + 'probe) -> Core<'probe> {
+    pub(crate) fn new(target: &'probe Target, core: impl CoreDriver + 'probe) -> Core<'probe> {
         Self {
             inner: Box::new(core),
             target,
@@ -367,6 +365,12 @@ impl<'probe> Core<'probe> {
         self.inner.available_breakpoint_units()
     }
 
+    /// Returns the address of each hardware breakpoint unit, or `None` for a free unit, whether or
+    /// not breakpoints are enabled on the core.
+    pub fn hw_breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error> {
+        self.inner.hw_breakpoints()
+    }
+
     /// Enables breakpoints on this core. If a breakpoint is set, it will halt as soon as it is hit.
     fn enable_breakpoints(&mut self, state: bool) -> Result<(), Error> {
         self.inner.enable_breakpoints(state)
@@ -452,6 +456,12 @@ impl<'probe> Core<'probe> {
         self.inner.set_hw_breakpoint(unit_index, addr)
     }
 
+    /// Clears the hardware breakpoint unit `unit_index`.
+    #[tracing::instrument(skip(self))]
+    pub fn clear_hw_breakpoint_unit(&mut self, unit_index: usize) -> Result<(), Error> {
+        self.inner.clear_hw_breakpoint(unit_index)
+    }
+
     /// Set a hardware breakpoint
     ///
     /// This function will try to clear a hardware breakpoint at `address` if there exists a breakpoint at that address.
@@ -523,10 +533,6 @@ impl<'probe> Core<'probe> {
         self.inner.floating_point_register_count()
     }
 
-    pub(crate) fn reset_catch_set(&mut self) -> Result<(), Error> {
-        self.inner.reset_catch_set()
-    }
-
     pub(crate) fn reset_catch_clear(&mut self) -> Result<(), Error> {
         self.inner.reset_catch_clear()
     }
@@ -557,69 +563,12 @@ impl<'probe> Core<'probe> {
 }
 
 impl CoreInterface for Core<'_> {
-    fn common_state(&self) -> &CommonCoreState {
-        self.inner.common_state()
-    }
-
-    fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
-        self.wait_for_core_halted(timeout)
-    }
-
-    fn core_halted(&mut self) -> Result<bool, Error> {
-        self.core_halted()
-    }
-
-    fn status(&mut self) -> Result<CoreStatus, Error> {
-        self.status()
-    }
-
-    fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.halt(timeout)
-    }
-
-    fn run(&mut self) -> Result<(), Error> {
-        self.run()
-    }
-
-    fn reset(&mut self) -> Result<(), Error> {
-        self.reset()
-    }
-
-    fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.reset_and_halt(timeout)
-    }
-
-    fn step(&mut self) -> Result<CoreInformation, Error> {
-        self.step()
-    }
-
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         self.read_core_reg(address)
     }
 
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
         self.write_core_reg(address, value)
-    }
-
-    fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
-        self.available_breakpoint_units()
-    }
-
-    fn hw_breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error> {
-        self.inner.hw_breakpoints()
-    }
-
-    fn enable_breakpoints(&mut self, state: bool) -> Result<(), Error> {
-        self.enable_breakpoints(state)
-    }
-
-    fn set_hw_breakpoint(&mut self, unit_index: usize, addr: u64) -> Result<(), Error> {
-        self.set_hw_breakpoint_unit(unit_index, addr)
-    }
-
-    fn clear_hw_breakpoint(&mut self, unit_index: usize) -> Result<(), Error> {
-        self.inner.clear_hw_breakpoint(unit_index)?;
-        Ok(())
     }
 
     fn registers(&self) -> &'static CoreRegisters {
@@ -640,10 +589,6 @@ impl CoreInterface for Core<'_> {
 
     fn return_address(&self) -> &'static CoreRegister {
         self.return_address()
-    }
-
-    fn hw_breakpoints_enabled(&self) -> bool {
-        self.inner.hw_breakpoints_enabled()
     }
 
     fn architecture(&self) -> Architecture {
@@ -670,18 +615,6 @@ impl CoreInterface for Core<'_> {
 
     fn floating_point_register_count(&mut self) -> Result<usize, crate::error::Error> {
         self.floating_point_register_count()
-    }
-
-    fn reset_catch_set(&mut self) -> Result<(), Error> {
-        self.reset_catch_set()
-    }
-
-    fn reset_catch_clear(&mut self) -> Result<(), Error> {
-        self.reset_catch_clear()
-    }
-
-    fn debug_core_stop(&mut self) -> Result<(), Error> {
-        self.debug_core_stop()
     }
 
     fn is_64_bit(&self) -> bool {

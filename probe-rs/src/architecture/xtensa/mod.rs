@@ -1,6 +1,6 @@
 //! All the interface bits for Xtensa.
 
-use crate::core::CommonCoreState;
+use crate::core::{CommonCoreState, CoreDriver};
 use std::{sync::Arc, time::Duration};
 
 use probe_rs_target::{Architecture, CoreType, InstructionSet};
@@ -433,6 +433,85 @@ impl CoreMemoryInterface for Xtensa<'_> {
 }
 
 impl CoreInterface for Xtensa<'_> {
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
+        self.halted_access(|this| {
+            let register = Register::try_from(address)?;
+            let value = this.interface.read_register_untyped(register)?;
+
+            Ok(RegisterValue::U32(value))
+        })
+    }
+
+    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
+        self.halted_access(|this| {
+            let value: u32 = value.try_into()?;
+
+            if address == this.program_counter().id {
+                this.state.pc_written = true;
+            }
+
+            let register = Register::try_from(address)?;
+            this.interface.write_register_untyped(register, value)?;
+
+            Ok(())
+        })
+    }
+
+    fn registers(&self) -> &'static CoreRegisters {
+        if self.interface.has_fpu() {
+            &XTENSA_WITH_FP_CORE_REGISTERS
+        } else {
+            &XTENSA_CORE_REGISTERS
+        }
+    }
+
+    fn program_counter(&self) -> &'static CoreRegister {
+        &PC
+    }
+
+    fn frame_pointer(&self) -> &'static CoreRegister {
+        &FP
+    }
+
+    fn stack_pointer(&self) -> &'static CoreRegister {
+        &SP
+    }
+
+    fn return_address(&self) -> &'static CoreRegister {
+        &RA
+    }
+
+    fn architecture(&self) -> Architecture {
+        Architecture::Xtensa
+    }
+
+    fn core_type(&self) -> CoreType {
+        CoreType::Xtensa
+    }
+
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
+        // TODO: NX exists, too
+        Ok(InstructionSet::Xtensa)
+    }
+
+    fn fpu_support(&mut self) -> Result<bool, Error> {
+        Ok(self.interface.has_fpu())
+    }
+
+    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
+        Ok(self
+            .registers()
+            .all_registers()
+            .filter(|r| r.register_has_role(RegisterRole::FloatingPoint))
+            .count())
+    }
+
+    fn spill_registers(&mut self) -> Result<(), Error> {
+        self.spill_registers()
+    }
+}
+
+impl CoreDriver for Xtensa<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -526,30 +605,6 @@ impl CoreInterface for Xtensa<'_> {
         self.core_info()
     }
 
-    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        self.halted_access(|this| {
-            let register = Register::try_from(address)?;
-            let value = this.interface.read_register_untyped(register)?;
-
-            Ok(RegisterValue::U32(value))
-        })
-    }
-
-    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
-        self.halted_access(|this| {
-            let value: u32 = value.try_into()?;
-
-            if address == this.program_counter().id {
-                this.state.pc_written = true;
-            }
-
-            let register = Register::try_from(address)?;
-            this.interface.write_register_untyped(register, value)?;
-
-            Ok(())
-        })
-    }
-
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
         Ok(self.interface.available_breakpoint_units())
     }
@@ -624,57 +679,8 @@ impl CoreInterface for Xtensa<'_> {
         })
     }
 
-    fn registers(&self) -> &'static CoreRegisters {
-        if self.interface.has_fpu() {
-            &XTENSA_WITH_FP_CORE_REGISTERS
-        } else {
-            &XTENSA_CORE_REGISTERS
-        }
-    }
-
-    fn program_counter(&self) -> &'static CoreRegister {
-        &PC
-    }
-
-    fn frame_pointer(&self) -> &'static CoreRegister {
-        &FP
-    }
-
-    fn stack_pointer(&self) -> &'static CoreRegister {
-        &SP
-    }
-
-    fn return_address(&self) -> &'static CoreRegister {
-        &RA
-    }
-
     fn hw_breakpoints_enabled(&self) -> bool {
         self.state.breakpoints_enabled
-    }
-
-    fn architecture(&self) -> Architecture {
-        Architecture::Xtensa
-    }
-
-    fn core_type(&self) -> CoreType {
-        CoreType::Xtensa
-    }
-
-    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
-        // TODO: NX exists, too
-        Ok(InstructionSet::Xtensa)
-    }
-
-    fn fpu_support(&mut self) -> Result<bool, Error> {
-        Ok(self.interface.has_fpu())
-    }
-
-    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
-        Ok(self
-            .registers()
-            .all_registers()
-            .filter(|r| r.register_has_role(RegisterRole::FloatingPoint))
-            .count())
     }
 
     fn reset_catch_set(&mut self) -> Result<(), Error> {
@@ -688,10 +694,6 @@ impl CoreInterface for Xtensa<'_> {
     fn debug_core_stop(&mut self) -> Result<(), Error> {
         self.interface.leave_debug_mode()?;
         Ok(())
-    }
-
-    fn spill_registers(&mut self) -> Result<(), Error> {
-        self.spill_registers()
     }
 }
 

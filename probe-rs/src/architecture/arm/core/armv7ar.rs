@@ -14,7 +14,7 @@ use super::{
         cortex_m::{FP, PC, RA, SP, XPSR},
     },
 };
-use crate::core::CommonCoreState;
+use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
     Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType, Endian,
     HaltReason, InstructionSet, MemoryInterface,
@@ -558,7 +558,7 @@ impl<'probe> Armv7ar<'probe> {
         self.run()
     }
 
-    /// Reads the core status. Unlike [`CoreInterface::status`], it never resumes the core.
+    /// Reads the core status. Unlike [`CoreDriver::status`], it never resumes the core.
     fn update_status(&mut self) -> Result<CoreStatus, Error> {
         let address = Dbgdscr::get_mmio_address_from_base(self.base_address)?;
         let dbgdscr = Dbgdscr(self.memory.read_word_32(address)?);
@@ -645,7 +645,7 @@ impl<'probe> Armv7ar<'probe> {
 }
 
 // These helper functions allow access to the ARMv7-A/R core from Sequences.
-// They are also used by the `CoreInterface` to avoid code duplication.
+// They are also used by the `CoreDriver` to avoid code duplication.
 
 /// Request the core to halt. Does not wait for the core to halt.
 pub(crate) fn request_halt(
@@ -934,6 +934,213 @@ pub(crate) fn read_word_32(
 }
 
 impl CoreInterface for Armv7ar<'_> {
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
+        let reg_num = address.0;
+
+        // check cache
+        if (reg_num as usize) < self.state.register_cache.len()
+            && let Some(cached_result) = self.state.register_cache[reg_num as usize]
+        {
+            return Ok(cached_result.0);
+        }
+
+        // Generate instruction to extract register
+        let result: Result<RegisterValue, Error> = match reg_num {
+            0..=14 => {
+                // r0-r14, valid
+                // MCR p14, 0, <Rd>, c0, c5, 0 ; Write DBGDTRTXint Register
+                let instruction = build_mcr(14, 0, reg_num, 0, 5, 0);
+
+                let val = self.execute_instruction_with_result(instruction)?;
+
+                Ok(val.into())
+            }
+            15 => {
+                // PC, must access via r0
+                self.prepare_r0_for_clobber()?;
+
+                // MOV r0, PC
+                let instruction = build_mov(0, 15);
+                self.execute_instruction(instruction)?;
+
+                // Read from r0
+                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
+                let pra_plus_offset = self.execute_instruction_with_result(instruction)?;
+
+                // PC returned is PC + 8
+                Ok((pra_plus_offset - 8).into())
+            }
+            16 => {
+                // CPSR, must access via r0
+                self.prepare_r0_for_clobber()?;
+
+                // MRS r0, CPSR
+                let instruction = build_mrs(0);
+                self.execute_instruction(instruction)?;
+
+                // Read from r0
+                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
+                let cpsr = self.execute_instruction_with_result(instruction)?;
+
+                Ok(cpsr.into())
+            }
+            17..=48 => {
+                // Access via r0, r1
+                self.prepare_for_clobber(0)?;
+                self.prepare_for_clobber(1)?;
+
+                // If FPEXC.EN = 0, then these registers aren't safe to access.  Read as zero
+                let fpexc: u32 = self.read_core_reg(50.into())?.try_into()?;
+                if (fpexc & (1 << 30)) == 0 {
+                    // Disabled
+                    return Ok(0u32.into());
+                }
+
+                // VMOV r0, r1, <reg>
+                let instruction = build_vmov(1, 0, 1, reg_num - 17);
+                self.execute_instruction(instruction)?;
+
+                // Read from r0
+                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
+                let mut value = self.execute_instruction_with_result(instruction)? as u64;
+
+                // Read from r1
+                let instruction = build_mcr(14, 0, 1, 0, 5, 0);
+                value |= (self.execute_instruction_with_result(instruction)? as u64) << 32;
+
+                Ok(value.into())
+            }
+            49 => {
+                // Access via r0
+                self.prepare_for_clobber(0)?;
+
+                // If FPEXC.EN = 0, then these registers aren't safe to access.  Read as zero
+                let fpexc: u32 = self.read_core_reg(50.into())?.try_into()?;
+                if (fpexc & (1 << 30)) == 0 {
+                    // Disabled
+                    return Ok(0u32.into());
+                }
+
+                // VMRS r0, FPSCR
+                let instruction = build_vmrs(0, 1);
+                self.execute_instruction(instruction)?;
+
+                // Read from r0
+                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
+                let value = self.execute_instruction_with_result(instruction)?;
+
+                Ok(value.into())
+            }
+            50 => {
+                // Access via r0
+                self.prepare_for_clobber(0)?;
+
+                // VMRS r0, FPEXC
+                let instruction = build_vmrs(0, 0b1000);
+                self.execute_instruction(instruction)?;
+
+                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
+                let value = self.execute_instruction_with_result(instruction)?;
+
+                Ok(value.into())
+            }
+            _ => Err(Error::Arm(
+                Armv7arError::InvalidRegisterNumber(reg_num).into(),
+            )),
+        };
+
+        if let Ok(value) = result {
+            self.state.register_cache[reg_num as usize] = Some((value, false));
+
+            Ok(value)
+        } else {
+            Err(result.err().unwrap())
+        }
+    }
+
+    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
+        let reg_num = address.0;
+
+        if (reg_num as usize) >= self.state.register_cache.len() {
+            return Err(Error::Arm(
+                Armv7arError::InvalidRegisterNumber(reg_num).into(),
+            ));
+        }
+        self.state.register_cache[reg_num as usize] = Some((value, true));
+
+        Ok(())
+    }
+
+    fn registers(&self) -> &'static CoreRegisters {
+        match self.state.fp_reg_count {
+            16 => &AARCH32_WITH_FP_16_CORE_REGISTERS,
+            32 => &AARCH32_WITH_FP_32_CORE_REGISTERS,
+            _ => &AARCH32_CORE_REGISTERS,
+        }
+    }
+
+    fn program_counter(&self) -> &'static CoreRegister {
+        &PC
+    }
+
+    fn frame_pointer(&self) -> &'static CoreRegister {
+        &FP
+    }
+
+    fn stack_pointer(&self) -> &'static CoreRegister {
+        &SP
+    }
+
+    fn return_address(&self) -> &'static CoreRegister {
+        &RA
+    }
+
+    fn architecture(&self) -> Architecture {
+        Architecture::Arm
+    }
+
+    fn core_type(&self) -> CoreType {
+        self.core_type
+    }
+
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
+        let cpsr: u32 = self.read_core_reg(XPSR.id())?.try_into()?;
+
+        // CPSR bit 5 - T - Thumb mode
+        match (cpsr >> 5) & 1 {
+            1 => Ok(InstructionSet::Thumb2),
+            _ => Ok(InstructionSet::A32),
+        }
+    }
+
+    fn endianness(&mut self) -> Result<Endian, Error> {
+        if let Some(endianness) = self.endianness {
+            return Ok(endianness);
+        }
+        self.halted_access(|core| {
+            let endianness = {
+                let psr = TryInto::<u32>::try_into(core.read_core_reg(XPSR.id())?).unwrap();
+                if psr & 1 << 9 == 0 {
+                    Endian::Little
+                } else {
+                    Endian::Big
+                }
+            };
+            core.endianness = Some(endianness);
+            Ok(endianness)
+        })
+    }
+
+    fn fpu_support(&mut self) -> Result<bool, Error> {
+        Ok(self.state.fp_reg_count != 0)
+    }
+
+    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
+        Ok(self.state.fp_reg_count)
+    }
+}
+
+impl CoreDriver for Armv7ar<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -1113,143 +1320,6 @@ impl CoreInterface for Armv7ar<'_> {
         })
     }
 
-    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        let reg_num = address.0;
-
-        // check cache
-        if (reg_num as usize) < self.state.register_cache.len()
-            && let Some(cached_result) = self.state.register_cache[reg_num as usize]
-        {
-            return Ok(cached_result.0);
-        }
-
-        // Generate instruction to extract register
-        let result: Result<RegisterValue, Error> = match reg_num {
-            0..=14 => {
-                // r0-r14, valid
-                // MCR p14, 0, <Rd>, c0, c5, 0 ; Write DBGDTRTXint Register
-                let instruction = build_mcr(14, 0, reg_num, 0, 5, 0);
-
-                let val = self.execute_instruction_with_result(instruction)?;
-
-                Ok(val.into())
-            }
-            15 => {
-                // PC, must access via r0
-                self.prepare_r0_for_clobber()?;
-
-                // MOV r0, PC
-                let instruction = build_mov(0, 15);
-                self.execute_instruction(instruction)?;
-
-                // Read from r0
-                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
-                let pra_plus_offset = self.execute_instruction_with_result(instruction)?;
-
-                // PC returned is PC + 8
-                Ok((pra_plus_offset - 8).into())
-            }
-            16 => {
-                // CPSR, must access via r0
-                self.prepare_r0_for_clobber()?;
-
-                // MRS r0, CPSR
-                let instruction = build_mrs(0);
-                self.execute_instruction(instruction)?;
-
-                // Read from r0
-                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
-                let cpsr = self.execute_instruction_with_result(instruction)?;
-
-                Ok(cpsr.into())
-            }
-            17..=48 => {
-                // Access via r0, r1
-                self.prepare_for_clobber(0)?;
-                self.prepare_for_clobber(1)?;
-
-                // If FPEXC.EN = 0, then these registers aren't safe to access.  Read as zero
-                let fpexc: u32 = self.read_core_reg(50.into())?.try_into()?;
-                if (fpexc & (1 << 30)) == 0 {
-                    // Disabled
-                    return Ok(0u32.into());
-                }
-
-                // VMOV r0, r1, <reg>
-                let instruction = build_vmov(1, 0, 1, reg_num - 17);
-                self.execute_instruction(instruction)?;
-
-                // Read from r0
-                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
-                let mut value = self.execute_instruction_with_result(instruction)? as u64;
-
-                // Read from r1
-                let instruction = build_mcr(14, 0, 1, 0, 5, 0);
-                value |= (self.execute_instruction_with_result(instruction)? as u64) << 32;
-
-                Ok(value.into())
-            }
-            49 => {
-                // Access via r0
-                self.prepare_for_clobber(0)?;
-
-                // If FPEXC.EN = 0, then these registers aren't safe to access.  Read as zero
-                let fpexc: u32 = self.read_core_reg(50.into())?.try_into()?;
-                if (fpexc & (1 << 30)) == 0 {
-                    // Disabled
-                    return Ok(0u32.into());
-                }
-
-                // VMRS r0, FPSCR
-                let instruction = build_vmrs(0, 1);
-                self.execute_instruction(instruction)?;
-
-                // Read from r0
-                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
-                let value = self.execute_instruction_with_result(instruction)?;
-
-                Ok(value.into())
-            }
-            50 => {
-                // Access via r0
-                self.prepare_for_clobber(0)?;
-
-                // VMRS r0, FPEXC
-                let instruction = build_vmrs(0, 0b1000);
-                self.execute_instruction(instruction)?;
-
-                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
-                let value = self.execute_instruction_with_result(instruction)?;
-
-                Ok(value.into())
-            }
-            _ => Err(Error::Arm(
-                Armv7arError::InvalidRegisterNumber(reg_num).into(),
-            )),
-        };
-
-        if let Ok(value) = result {
-            self.state.register_cache[reg_num as usize] = Some((value, false));
-
-            Ok(value)
-        } else {
-            Err(result.err().unwrap())
-        }
-    }
-
-    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
-        let reg_num = address.0;
-
-        if (reg_num as usize) >= self.state.register_cache.len() {
-            return Err(Error::Arm(
-                Armv7arError::InvalidRegisterNumber(reg_num).into(),
-            ));
-        }
-        self.state.register_cache[reg_num as usize] = Some((value, true));
-
-        Ok(())
-    }
-
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
         if self.num_breakpoints.is_none() {
             let address = Dbgdidr::get_mmio_address_from_base(self.base_address)?;
@@ -1260,7 +1330,7 @@ impl CoreInterface for Armv7ar<'_> {
         Ok(self.num_breakpoints.unwrap())
     }
 
-    /// See docs on the [`CoreInterface::hw_breakpoints`] trait
+    /// See docs on the [`CoreDriver::hw_breakpoints`] trait
     fn hw_breakpoints(&mut self) -> Result<Vec<Option<u64>>, Error> {
         let mut breakpoints = vec![];
         let num_hw_breakpoints = self.available_breakpoint_units()? as usize;
@@ -1299,76 +1369,8 @@ impl CoreInterface for Armv7ar<'_> {
         Ok(())
     }
 
-    fn registers(&self) -> &'static CoreRegisters {
-        match self.state.fp_reg_count {
-            16 => &AARCH32_WITH_FP_16_CORE_REGISTERS,
-            32 => &AARCH32_WITH_FP_32_CORE_REGISTERS,
-            _ => &AARCH32_CORE_REGISTERS,
-        }
-    }
-
-    fn program_counter(&self) -> &'static CoreRegister {
-        &PC
-    }
-
-    fn frame_pointer(&self) -> &'static CoreRegister {
-        &FP
-    }
-
-    fn stack_pointer(&self) -> &'static CoreRegister {
-        &SP
-    }
-
-    fn return_address(&self) -> &'static CoreRegister {
-        &RA
-    }
-
     fn hw_breakpoints_enabled(&self) -> bool {
         true
-    }
-
-    fn architecture(&self) -> Architecture {
-        Architecture::Arm
-    }
-
-    fn core_type(&self) -> CoreType {
-        self.core_type
-    }
-
-    fn instruction_set(&mut self) -> Result<InstructionSet, Error> {
-        let cpsr: u32 = self.read_core_reg(XPSR.id())?.try_into()?;
-
-        // CPSR bit 5 - T - Thumb mode
-        match (cpsr >> 5) & 1 {
-            1 => Ok(InstructionSet::Thumb2),
-            _ => Ok(InstructionSet::A32),
-        }
-    }
-
-    fn endianness(&mut self) -> Result<Endian, Error> {
-        if let Some(endianness) = self.endianness {
-            return Ok(endianness);
-        }
-        self.halted_access(|core| {
-            let endianness = {
-                let psr = TryInto::<u32>::try_into(core.read_core_reg(XPSR.id())?).unwrap();
-                if psr & 1 << 9 == 0 {
-                    Endian::Little
-                } else {
-                    Endian::Big
-                }
-            };
-            core.endianness = Some(endianness);
-            Ok(endianness)
-        })
-    }
-
-    fn fpu_support(&mut self) -> Result<bool, Error> {
-        Ok(self.state.fp_reg_count != 0)
-    }
-
-    fn floating_point_register_count(&mut self) -> Result<usize, Error> {
-        Ok(self.state.fp_reg_count)
     }
 
     #[tracing::instrument(skip(self))]

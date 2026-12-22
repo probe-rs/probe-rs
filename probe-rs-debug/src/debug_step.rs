@@ -4,7 +4,7 @@ use super::{
     source_instructions::line_address_ranges,
 };
 use probe_rs::{
-    CoreInterface, CoreStatus, Error, HaltReason, InstructionSet,
+    Core, CoreInterface, CoreStatus, Error, HaltReason, InstructionSet,
     architecture::{
         arm::ArmError, riscv::communication_interface::RiscvError,
         xtensa::communication_interface::XtensaError,
@@ -392,7 +392,7 @@ impl SteppingMode {
     ///   accept that stepping may be diverted by the interrupt processing on the core.
     pub fn step(
         &self,
-        core: &mut impl CoreInterface,
+        core: &mut Core<'_>,
         debug_info: Option<&DebugInfo>,
     ) -> Result<(CoreStatus, u64), DebugError> {
         if !matches!(core.status()?, CoreStatus::Halted(_)) {
@@ -442,7 +442,7 @@ impl SteppingMode {
     /// epilogue. Then this steps one instruction and tries again, a few times.
     fn plan_with_retries(
         &self,
-        core: &mut impl CoreInterface,
+        core: &mut Core<'_>,
         debug_info: &DebugInfo,
     ) -> Result<StepPlan, DebugError> {
         for _ in 0..10 {
@@ -690,14 +690,13 @@ pub(crate) trait StepCore {
     fn clear_breakpoint(&mut self, unit: usize) -> Result<(), Error>;
 }
 
-impl<T: CoreInterface> StepCore for T {
+impl StepCore for Core<'_> {
     fn core_status(&mut self) -> Result<CoreStatus, Error> {
         self.status()
     }
 
     fn program_counter_value(&mut self) -> Result<u64, DebugError> {
-        let value = self.read_core_reg(self.program_counter().id())?;
-        Ok(value.try_into()?)
+        Ok(self.read_core_reg(self.program_counter().id())?)
     }
 
     fn in_it_block(&mut self) -> Result<bool, DebugError> {
@@ -707,7 +706,7 @@ impl<T: CoreInterface> StepCore for T {
         let Some(status) = self.registers().psr() else {
             return Ok(false);
         };
-        let status: u32 = self.read_core_reg(status.id())?.try_into()?;
+        let status: u32 = self.read_core_reg(status.id())?;
         // The IT bits of xPSR and CPSR: IT[1:0] in bits 26:25, IT[7:2] in bits 15:10.
         Ok(status & 0x0600_fc00 != 0)
     }
@@ -733,11 +732,11 @@ impl<T: CoreInterface> StepCore for T {
     }
 
     fn set_breakpoint(&mut self, unit: usize, address: u64) -> Result<(), Error> {
-        self.set_hw_breakpoint(unit, address)
+        self.set_hw_breakpoint_unit(unit, address)
     }
 
     fn clear_breakpoint(&mut self, unit: usize) -> Result<(), Error> {
-        self.clear_hw_breakpoint(unit)
+        self.clear_hw_breakpoint_unit(unit)
     }
 }
 
