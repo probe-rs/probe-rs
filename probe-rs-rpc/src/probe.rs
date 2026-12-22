@@ -197,7 +197,8 @@ pub type SelectProbeResponse = RpcResult<SelectProbeResult>;
 
 #[derive(Serialize, Deserialize, Schema)]
 pub enum AttachResult<T = Key<Session>> {
-    Success(T),
+    /// The second value is the probe that the server chose, if it had a choice.
+    Success(T, Option<Box<DebugProbeEntry>>),
     ProbeNotFound,
     FailedToOpenProbe(String),
     ProbeInUse,

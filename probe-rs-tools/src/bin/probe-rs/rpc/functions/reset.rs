@@ -69,7 +69,7 @@ async fn reset_target_impl(
 
     let opened = open_with_retry(&ctx, query, open_options, "reset", attempt).await?;
     Ok(match opened.into_opened() {
-        Ok(((), _lease)) => AttachResult::Success(()),
+        Ok(((), _lease, chosen)) => AttachResult::Success((), chosen),
         Err(failure) => failure,
     })
 }

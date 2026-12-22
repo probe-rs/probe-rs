@@ -156,8 +156,9 @@ pub async fn target_info(
     };
     let opened =
         open_with_retry(&spawn_ctx, query, OpenOptions::default(), "info", attempt).await?;
-    let (probe, _lease) = match opened {
-        OpenResult::Opened(probe, lease) => (probe, lease),
+    // The probe closes before the next client gets the lease.
+    let (_lease, probe, chosen) = match opened {
+        OpenResult::Opened(probe, lease, chosen) => (lease, probe, chosen),
         OpenResult::InUse => return Err("Another client uses the probe".into()),
         OpenResult::Gone => return Err(OperationError::NoProbesFound.into()),
         OpenResult::Failed(error) => {
@@ -173,6 +174,10 @@ pub async fn target_info(
             return Err((*error).into());
         }
     };
+
+    if let Some(chosen) = chosen {
+        lift(publish_event(ctx, &InfoEvent::ChosenProbe(chosen)).await)?;
+    }
 
     if let Err(e) = try_show_info(
         ctx,

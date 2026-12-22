@@ -64,7 +64,12 @@ pub async fn attach_probe(
 /// Returns the success value of `result`, or the failure as an error.
 pub async fn attach_outcome<T>(client: &RpcClient, result: AttachResult<T>) -> anyhow::Result<T> {
     match result {
-        AttachResult::Success(value) => Ok(value),
+        AttachResult::Success(value, chosen) => {
+            if let Some(probe) = chosen {
+                logging::eprintln(format!("Using {probe}"));
+            }
+            Ok(value)
+        }
         AttachResult::ProbeNotFound => {
             print_setup_hints_if_relevant(client).await;
             Err(ProbeNotFound.into())

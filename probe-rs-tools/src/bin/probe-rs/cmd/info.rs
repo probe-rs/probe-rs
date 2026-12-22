@@ -23,6 +23,7 @@ use probe_rs_rpc::info::{
     JtagTapInfo, MinDpSupport, RiscvDebugModuleInfo, RiscvDebugModuleVersion, RiscvHartIsa,
     TargetInfoRequest,
 };
+use probe_rs_rpc::probe::DebugProbeSelector;
 use probe_rs_rpc_client::RpcClient;
 
 const JEP_ARM: JEP106Code = JEP106Code::new(4, 0x3b);
@@ -78,7 +79,7 @@ impl Cmd {
                 ]
             };
 
-            let probe = select_probe(
+            let mut probe = select_probe(
                 &client,
                 to_wire_device_query(self.common.probe.into()),
                 self.common.non_interactive,
@@ -106,6 +107,11 @@ impl Cmd {
                 };
 
                 let result = client.info(req, async |message| events.push(message)).await;
+
+                // The other protocols are for the same target.
+                if let Some(chosen) = events.iter().find_map(chosen_probe) {
+                    probe.probe = Some(chosen);
+                }
 
                 if let Err(error) = result {
                     println!("Error while probing target: {error}");
@@ -159,6 +165,13 @@ impl Cmd {
     }
 }
 
+fn chosen_probe(event: &InfoEvent) -> Option<DebugProbeSelector> {
+    match event {
+        InfoEvent::ChosenProbe(entry) => Some(entry.selector()),
+        _ => None,
+    }
+}
+
 fn is_success(event: &InfoEvent) -> bool {
     matches!(
         event,
@@ -202,6 +215,9 @@ fn format_info_event(event: &InfoEvent) -> String {
     match event {
         InfoEvent::Message(message) => {
             writeln!(output, "{message}").unwrap();
+        }
+        InfoEvent::ChosenProbe(entry) => {
+            writeln!(output, "Using {entry}").unwrap();
         }
         InfoEvent::ProtocolNotSupportedByArch {
             architecture,

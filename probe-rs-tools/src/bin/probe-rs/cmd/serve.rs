@@ -1059,10 +1059,10 @@ mod tests {
         let broker = Arc::new(ProbeBroker::new());
         let client = client_without_probe_time(lister.clone(), broker.clone()).await;
         let attached = client.attach_probe(test_request(&lister, None)).await;
-        assert!(matches!(attached, Ok(AttachResult::Success(_))));
+        assert!(matches!(attached, Ok(AttachResult::Success(..))));
         client.list_probes().await.expect("nobody waits yet");
 
-        let next_client = broker.acquire(&lister.info);
+        let next_client = broker.acquire(vec![lister.info.clone()]);
         tokio::time::timeout(Duration::from_secs(5), next_client)
             .await
             .expect("the client kept the probe");
@@ -1083,7 +1083,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
 
-        let next_client = broker.acquire(&lister.info);
+        let next_client = broker.acquire(vec![lister.info.clone()]);
         tokio::time::timeout(Duration::from_secs(5), next_client)
             .await
             .expect("the client kept the probe");

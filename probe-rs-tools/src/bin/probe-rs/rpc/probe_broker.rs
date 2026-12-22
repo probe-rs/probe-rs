@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use probe_rs::probe::{DebugPort, DebugProbeInfo};
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 
@@ -15,58 +15,99 @@ use crate::util::devices::Devices;
 /// waiters arrived.
 ///
 /// [`ProbeBroker::acquire`] carries no deadline: a caller that no longer wants
-/// the probe drops the future, which takes it out of the queue.
+/// a probe drops the future, which takes it out of the queue.
 pub struct ProbeBroker {
     inner: Mutex<Inner>,
     devices: Arc<Devices>,
 }
 
+#[derive(Default)]
 struct Inner {
-    lanes: HashMap<DebugPort, Lane>,
+    holders: HashMap<DebugPort, Holder>,
+    waiters: VecDeque<Waiter>,
+    next_ticket: u64,
     /// The debug ports whose user has the whole probe.
     claims: Vec<DebugPort>,
 }
 
-impl Inner {
-    fn is_claimed(&self, port: &DebugPort) -> bool {
-        self.claims.iter().any(|claim| claim.same_probe(port))
-    }
-
-    /// Hands the debug port to its next waiter, or marks it free if nobody wants it.
-    fn pass_on(&mut self, port: &DebugPort) {
-        let Some(lane) = self.lanes.get_mut(port) else {
-            return;
-        };
-
-        while let Some(waiter) = lane.waiters.pop_front() {
-            if waiter.grant.send(()).is_ok() {
-                lane.occupied = true;
-                return;
-            }
-        }
-
-        self.lanes.remove(port);
-    }
-}
-
-struct Lane {
+struct Holder {
+    /// The ticket of the waiter that got the probe.
+    ticket: u64,
     probe: DebugProbeInfo,
-    occupied: bool,
-    waiters: VecDeque<Waiter>,
-    next_ticket: u64,
-    /// Notifies the holder of the probe about each new waiter.
-    arrivals: Arc<Notify>,
+    granted: Instant,
+    /// Tells a holder that is over its time limit to go. `None` before the limit.
+    expire: Option<oneshot::Sender<()>>,
+    /// The holder was told to go.
+    leaving: bool,
 }
 
 struct Waiter {
     ticket: u64,
-    grant: oneshot::Sender<()>,
+    /// The waiter takes any one of these.
+    probes: Vec<DebugProbeInfo>,
+    grant: oneshot::Sender<DebugProbeInfo>,
+}
+
+impl Inner {
+    fn is_free(&self, port: &DebugPort) -> bool {
+        !self.holders.contains_key(port) && !self.claims.iter().any(|claim| claim.same_probe(port))
+    }
+
+    /// Hands the free debug ports to the waiters.
+    fn grant_free(&mut self) {
+        for waiter in std::mem::take(&mut self.waiters) {
+            let is_free = |probe: &&DebugProbeInfo| self.is_free(&probe.debug_port());
+            let Some(probe) = waiter.probes.iter().find(is_free).cloned() else {
+                self.waiters.push_back(waiter);
+                continue;
+            };
+            let holder = Holder {
+                ticket: waiter.ticket,
+                probe: probe.clone(),
+                granted: Instant::now(),
+                expire: None,
+                leaving: false,
+            };
+            self.holders.insert(probe.debug_port(), holder);
+            // `Waiting` leaves the queue before it drops the receiver.
+            _ = waiter.grant.send(probe);
+        }
+    }
+
+    /// Tells holders over their time limit to go: for each waiter only the one that has held its
+    /// probe the longest.
+    fn expire_holders(&mut self) {
+        let is_leaving = |(_, holder): &(&DebugPort, &Holder)| holder.leaving;
+        let leaving = self.holders.iter().filter(is_leaving);
+        let mut leaving = leaving.map(|(port, _)| port.clone()).collect::<Vec<_>>();
+
+        for waiter in &self.waiters {
+            let ports = waiter.probes.iter().map(DebugProbeInfo::debug_port);
+            let ports = ports.collect::<Vec<_>>();
+            if let Some(index) = leaving.iter().position(|port| ports.contains(port)) {
+                leaving.swap_remove(index);
+                continue;
+            }
+
+            let over_limit = self
+                .holders
+                .iter_mut()
+                .filter(|(port, holder)| holder.expire.is_some() && ports.contains(port));
+            if let Some((_, holder)) = over_limit.min_by_key(|(_, holder)| holder.granted)
+                && let Some(expire) = holder.expire.take()
+            {
+                holder.leaving = true;
+                _ = expire.send(());
+            }
+        }
+    }
 }
 
 /// Exclusive use of one probe. Dropping it passes the probe to the next waiter.
 pub struct ProbeLease {
     broker: Arc<ProbeBroker>,
-    port: DebugPort,
+    ticket: u64,
+    probe: DebugProbeInfo,
     granted: Instant,
     time_limit: Option<JoinHandle<()>>,
 }
@@ -85,10 +126,7 @@ impl ProbeBroker {
 
     pub fn with_devices(devices: Devices) -> Self {
         Self {
-            inner: Mutex::new(Inner {
-                lanes: HashMap::new(),
-                claims: Vec::new(),
-            }),
+            inner: Mutex::default(),
             devices: Arc::new(devices),
         }
     }
@@ -98,144 +136,112 @@ impl ProbeBroker {
         &self.devices
     }
 
-    /// Wait until the probe is free, then take it.
+    /// Waits until one of `probes` is free, then takes it. Prefers the first ones.
     ///
     /// Drop the future to leave the queue.
-    pub async fn acquire(self: &Arc<Self>, probe: &DebugProbeInfo) -> ProbeLease {
-        let port = probe.debug_port();
-        let (ticket, granted) = {
+    pub async fn acquire(self: &Arc<Self>, probes: Vec<DebugProbeInfo>) -> ProbeLease {
+        let (grant, granted) = oneshot::channel();
+        let ticket = {
             let mut inner = self.inner.lock();
-            let claimed = inner.is_claimed(&port);
-            let lane = inner.lanes.entry(port.clone()).or_insert_with(|| Lane {
-                probe: probe.clone(),
-                occupied: false,
-                waiters: VecDeque::new(),
-                next_ticket: 0,
-                arrivals: Arc::default(),
+            let ticket = inner.next_ticket;
+            inner.next_ticket += 1;
+            inner.waiters.push_back(Waiter {
+                ticket,
+                probes,
+                grant,
             });
-
-            let ticket = lane.next_ticket;
-            lane.next_ticket += 1;
-
-            if !claimed && !lane.occupied && lane.waiters.is_empty() {
-                lane.occupied = true;
-                return self.lease(port);
-            }
-
-            let (grant, granted) = oneshot::channel();
-            lane.waiters.push_back(Waiter { ticket, grant });
-            lane.arrivals.notify_waiters();
-            (ticket, granted)
+            inner.grant_free();
+            inner.expire_holders();
+            ticket
         };
 
-        // The guard leaves the queue if this future is dropped before the probe
-        // is handed over.
-        let mut guard = WaitGuard {
+        let mut waiting = Waiting {
             broker: self,
-            port: port.clone(),
             ticket,
-            defused: false,
+            granted,
         };
-
-        let _ = granted.await;
-        guard.defused = true;
-
-        self.lease(port)
+        let probe = (&mut waiting.granted)
+            .await
+            .expect("the broker grants a probe before it drops the waiter");
+        ProbeLease {
+            broker: Arc::clone(self),
+            ticket,
+            probe,
+            granted: Instant::now(),
+            time_limit: None,
+        }
     }
 
     /// The probes that are in use. Some of them drop out of the probe list.
     pub fn probes_in_use(&self) -> Vec<DebugProbeInfo> {
         let inner = self.inner.lock();
         inner
-            .lanes
+            .holders
             .values()
-            .map(|lane| lane.probe.clone())
+            .map(|holder| holder.probe.clone())
             .collect()
     }
 
-    fn queued(&self, port: &DebugPort) -> usize {
-        self.inner
-            .lock()
-            .lanes
-            .get(port)
-            .map_or(0, |lane| lane.waiters.len())
-    }
-
-    fn lease(self: &Arc<Self>, port: DebugPort) -> ProbeLease {
-        ProbeLease {
-            broker: Arc::clone(self),
-            port,
-            granted: Instant::now(),
-            time_limit: None,
-        }
-    }
-
     fn release(&self, port: &DebugPort) {
-        self.inner.lock().pass_on(port);
+        let mut inner = self.inner.lock();
+        inner.holders.remove(port);
+        inner.grant_free();
     }
 }
 
-/// Removes a waiter that gave up. If the waiter is no longer queued, the probe
-/// was already handed to it, so the lane must be passed on instead.
-struct WaitGuard<'a> {
-    broker: &'a Arc<ProbeBroker>,
-    port: DebugPort,
+/// Leaves the queue when it is dropped. A probe that the broker granted in the meantime goes to the
+/// next waiter.
+struct Waiting<'a> {
+    broker: &'a ProbeBroker,
     ticket: u64,
-    defused: bool,
+    granted: oneshot::Receiver<DebugProbeInfo>,
 }
 
-impl Drop for WaitGuard<'_> {
+impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        if self.defused {
-            return;
-        }
+        let mut inner = self.broker.inner.lock();
+        inner.waiters.retain(|waiter| waiter.ticket != self.ticket);
+        drop(inner);
 
-        let queued = {
-            let mut inner = self.broker.inner.lock();
-            let Some(lane) = inner.lanes.get_mut(&self.port) else {
-                return;
-            };
-
-            let queued = lane.waiters.iter().any(|w| w.ticket == self.ticket);
-            lane.waiters.retain(|w| w.ticket != self.ticket);
-            if queued && !lane.occupied && lane.waiters.is_empty() {
-                inner.lanes.remove(&self.port);
-            }
-            queued
-        };
-
-        if !queued {
-            self.broker.release(&self.port);
+        // Nothing is left here after `acquire` took the grant.
+        if let Ok(probe) = self.granted.try_recv() {
+            self.broker.release(&probe.debug_port());
         }
     }
 }
 
 impl ProbeLease {
-    pub fn port(&self) -> &DebugPort {
-        &self.port
+    pub fn probe(&self) -> &DebugProbeInfo {
+        &self.probe
+    }
+
+    pub fn port(&self) -> DebugPort {
+        self.probe.debug_port()
     }
 
     /// Keeps other clients from the other debug ports of the probe. Returns `None` if another
     /// client uses one.
     pub fn claim_probe(&self) -> Option<ProbeClaim> {
+        let port = self.port();
         let mut inner = self.broker.inner.lock();
         let in_use = inner
-            .lanes
-            .iter()
-            .any(|(port, lane)| lane.occupied && *port != self.port && port.same_probe(&self.port));
+            .holders
+            .keys()
+            .any(|other| *other != port && other.same_probe(&port));
         if in_use {
             return None;
         }
-        inner.claims.push(self.port.clone());
+        inner.claims.push(port.clone());
         Some(ProbeClaim {
             broker: Arc::clone(&self.broker),
-            port: self.port.clone(),
+            port,
         })
     }
 
-    /// Runs `on_expired` when the lease is at least `limit` old and another client asks for the
+    /// Runs `on_expired` when the lease is at least `limit` old and another client needs its
     /// probe, unless the lease was dropped before. A client that gave up before the limit does
-    /// not count.
+    /// not count. If the client can take several probes, only the longest lease over its limit
+    /// expires.
     pub fn set_time_limit(&mut self, limit: Duration, on_expired: impl FnOnce() + Send + 'static) {
         let expired = self.expired(limit);
         self.time_limit = Some(tokio::spawn(async move {
@@ -246,19 +252,27 @@ impl ProbeLease {
 
     fn expired(&self, limit: Duration) -> impl Future<Output = ()> + Send + use<> {
         let broker = Arc::clone(&self.broker);
-        let port = self.port.clone();
+        let port = self.port();
+        let ticket = self.ticket;
         let granted = self.granted;
-        // The lane exists as long as the lease does.
-        let arrivals = broker.inner.lock().lanes[&port].arrivals.clone();
 
         async move {
             sleep(limit.saturating_sub(granted.elapsed())).await;
 
-            // Listen before the check, so that no waiter comes in between. A client that does not
-            // want to wait leaves the queue at once, so do not check the queue again.
-            let arrival = arrivals.notified();
-            if broker.queued(&port) == 0 {
-                arrival.await;
+            let (expire, expired) = oneshot::channel();
+            {
+                let mut inner = broker.inner.lock();
+                // The next holder can have the probe already.
+                if let Some(holder) = inner.holders.get_mut(&port)
+                    && holder.ticket == ticket
+                {
+                    holder.expire = Some(expire);
+                }
+                inner.expire_holders();
+            }
+            if expired.await.is_err() {
+                // The lease is gone.
+                std::future::pending::<()>().await;
             }
         }
     }
@@ -269,7 +283,7 @@ impl Drop for ProbeLease {
         if let Some(time_limit) = &self.time_limit {
             time_limit.abort();
         }
-        self.broker.release(&self.port);
+        self.broker.release(&self.port());
     }
 }
 
@@ -283,16 +297,7 @@ impl Drop for ProbeClaim {
     fn drop(&mut self) {
         let mut inner = self.broker.inner.lock();
         inner.claims.retain(|claim| *claim != self.port);
-
-        let free = inner
-            .lanes
-            .iter()
-            .filter(|(port, lane)| !lane.occupied && port.same_probe(&self.port))
-            .map(|(port, _)| port.clone())
-            .collect::<Vec<_>>();
-        for port in free {
-            inner.pass_on(&port);
-        }
+        inner.grant_free();
     }
 }
 
@@ -305,7 +310,7 @@ impl fmt::Debug for ProbeBroker {
 impl fmt::Debug for ProbeLease {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ProbeLease")
-            .field("port", &self.port)
+            .field("probe", &self.probe)
             .finish_non_exhaustive()
     }
 }
@@ -335,36 +340,36 @@ mod tests {
     #[tokio::test]
     async fn free_probe_is_granted_immediately() {
         let broker = Arc::new(ProbeBroker::new());
-        let lease = timeout(Duration::ZERO, broker.acquire(&probe("a"))).await;
+        let lease = timeout(Duration::ZERO, broker.acquire(vec![probe("a")])).await;
         assert!(lease.is_ok());
     }
 
     #[tokio::test]
     async fn busy_probe_is_not_granted_immediately() {
         let broker = Arc::new(ProbeBroker::new());
-        let _lease = broker.acquire(&probe("a")).await;
+        let _lease = broker.acquire(vec![probe("a")]).await;
 
-        let denied = timeout(Duration::ZERO, broker.acquire(&probe("a"))).await;
+        let denied = timeout(Duration::ZERO, broker.acquire(vec![probe("a")])).await;
         assert!(denied.is_err());
     }
 
     #[tokio::test]
     async fn different_probes_do_not_block_each_other() {
         let broker = Arc::new(ProbeBroker::new());
-        let _lease = broker.acquire(&probe("a")).await;
+        let _lease = broker.acquire(vec![probe("a")]).await;
 
-        let other = timeout(Duration::ZERO, broker.acquire(&probe("b"))).await;
+        let other = timeout(Duration::ZERO, broker.acquire(vec![probe("b")])).await;
         assert!(other.is_ok());
     }
 
     #[tokio::test]
     async fn release_on_drop_wakes_next_waiter() {
         let broker = Arc::new(ProbeBroker::new());
-        let lease = broker.acquire(&probe("a")).await;
+        let lease = broker.acquire(vec![probe("a")]).await;
 
         let waiter = tokio::spawn({
             let broker = Arc::clone(&broker);
-            async move { broker.acquire(&probe("a")).await }
+            async move { broker.acquire(vec![probe("a")]).await }
         });
 
         tokio::task::yield_now().await;
@@ -376,7 +381,7 @@ mod tests {
     #[tokio::test]
     async fn waiters_are_served_in_order() {
         let broker = Arc::new(ProbeBroker::new());
-        let lease = broker.acquire(&probe("a")).await;
+        let lease = broker.acquire(vec![probe("a")]).await;
 
         let (order_tx, mut order_rx) = tokio::sync::mpsc::unbounded_channel();
         let mut waiters = Vec::new();
@@ -384,7 +389,7 @@ mod tests {
             let broker = Arc::clone(&broker);
             let order_tx = order_tx.clone();
             waiters.push(tokio::spawn(async move {
-                let lease = broker.acquire(&probe("a")).await;
+                let lease = broker.acquire(vec![probe("a")]).await;
                 order_tx.send(id).unwrap();
                 lease
             }));
@@ -412,17 +417,17 @@ mod tests {
     #[tokio::test]
     async fn dropping_a_waiter_removes_it_from_the_queue() {
         let broker = Arc::new(ProbeBroker::new());
-        let lease = broker.acquire(&probe("a")).await;
+        let lease = broker.acquire(vec![probe("a")]).await;
 
         // This waiter gives up before the probe is free.
-        timeout(Duration::from_millis(10), broker.acquire(&probe("a")))
+        timeout(Duration::from_millis(10), broker.acquire(vec![probe("a")]))
             .await
             .unwrap_err();
-        assert_eq!(broker.queued(&probe("a").debug_port()), 0);
+        assert!(broker.inner.lock().waiters.is_empty());
 
         let waiter = tokio::spawn({
             let broker = Arc::clone(&broker);
-            async move { broker.acquire(&probe("a")).await }
+            async move { broker.acquire(vec![probe("a")]).await }
         });
         tokio::task::yield_now().await;
         drop(lease);
@@ -435,12 +440,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_lease_expires_at_the_limit_while_a_client_waits() {
         let broker = Arc::new(ProbeBroker::new());
-        let a = probe("a");
-        let lease = broker.acquire(&a).await;
+        let lease = broker.acquire(vec![probe("a")]).await;
         let start = Instant::now();
 
         tokio::select! {
-            _ = broker.acquire(&a) => panic!("the probe was free"),
+            _ = broker.acquire(vec![probe("a")]) => panic!("the probe was free"),
             _ = lease.expired(LIMIT) => {}
         }
 
@@ -448,25 +452,40 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn the_time_limit_of_a_dropped_lease_does_not_touch_the_next_one() {
+        let broker = Arc::new(ProbeBroker::new());
+        let first = broker.acquire(vec![probe("a")]).await;
+        let stale = first.expired(LIMIT);
+        drop(first);
+        let second = broker.acquire(vec![probe("a")]).await;
+        let mut waiter = std::pin::pin!(broker.acquire(vec![probe("a")]));
+
+        tokio::select! {
+            _ = stale => panic!("the lease is gone"),
+            _ = second.expired(LIMIT * 2) => {}
+            _ = &mut waiter => panic!("the probe was free"),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_lease_over_the_limit_expires_when_a_client_arrives() {
         let broker = Arc::new(ProbeBroker::new());
-        let a = probe("a");
-        let lease = broker.acquire(&a).await;
+        let lease = broker.acquire(vec![probe("a")]).await;
         let mut expired = std::pin::pin!(lease.expired(LIMIT));
 
         // A client that gave up before the limit, and a client of another probe.
-        timeout(LIMIT / 2, broker.acquire(&probe("a")))
+        timeout(LIMIT / 2, broker.acquire(vec![probe("a")]))
             .await
             .unwrap_err();
         timeout(LIMIT * 2, &mut expired).await.unwrap_err();
-        let _other = broker.acquire(&probe("b")).await;
-        timeout(LIMIT, broker.acquire(&probe("b")))
+        let _other = broker.acquire(vec![probe("b")]).await;
+        timeout(LIMIT, broker.acquire(vec![probe("b")]))
             .await
             .unwrap_err();
         timeout(LIMIT, &mut expired).await.unwrap_err();
 
         // This client does not wait for the probe.
-        timeout(Duration::ZERO, broker.acquire(&probe("a")))
+        timeout(Duration::ZERO, broker.acquire(vec![probe("a")]))
             .await
             .unwrap_err();
         timeout(Duration::ZERO, expired).await.unwrap();
@@ -475,16 +494,15 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_limit_starts_when_the_probe_is_granted() {
         let broker = Arc::new(ProbeBroker::new());
-        let first = broker.acquire(&probe("a")).await;
+        let first = broker.acquire(vec![probe("a")]).await;
 
-        let a = probe("a");
-        let mut second = std::pin::pin!(broker.acquire(&a));
+        let mut second = std::pin::pin!(broker.acquire(vec![probe("a")]));
         timeout(LIMIT * 2, &mut second).await.unwrap_err();
         drop(first);
         let second = second.await;
 
         tokio::select! {
-            _ = broker.acquire(&a) => panic!("the probe was free"),
+            _ = broker.acquire(vec![probe("a")]) => panic!("the probe was free"),
             _ = second.expired(LIMIT) => panic!("the time in the queue counted"),
             _ = sleep(LIMIT / 2) => {}
         }
@@ -493,13 +511,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_dropped_lease_does_not_expire() {
         let broker = Arc::new(ProbeBroker::new());
-        let mut lease = broker.acquire(&probe("a")).await;
+        let mut lease = broker.acquire(vec![probe("a")]).await;
         let (expired_tx, expired) = oneshot::channel();
         lease.set_time_limit(LIMIT, move || expired_tx.send(()).unwrap());
         drop(lease);
 
-        let _next = broker.acquire(&probe("a")).await;
-        timeout(LIMIT * 2, broker.acquire(&probe("a")))
+        let _next = broker.acquire(vec![probe("a")]).await;
+        timeout(LIMIT * 2, broker.acquire(vec![probe("a")]))
             .await
             .unwrap_err();
 
@@ -519,16 +537,15 @@ mod tests {
     #[tokio::test]
     async fn a_claim_keeps_others_from_the_other_targets_of_the_probe() {
         let broker = Arc::new(ProbeBroker::new());
-        let lease = broker.acquire(&target(0)).await;
+        let lease = broker.acquire(vec![target(0)]).await;
         let claim = lease.claim_probe().expect("nobody uses the probe");
 
-        let other_target = target(1);
-        let mut other = std::pin::pin!(broker.acquire(&other_target));
+        let mut other = std::pin::pin!(broker.acquire(vec![target(1)]));
         timeout(Duration::from_millis(10), &mut other)
             .await
             .unwrap_err();
         assert!(
-            timeout(Duration::ZERO, broker.acquire(&probe("b")))
+            timeout(Duration::ZERO, broker.acquire(vec![probe("b")]))
                 .await
                 .is_ok()
         );
@@ -540,11 +557,51 @@ mod tests {
     #[tokio::test]
     async fn a_probe_with_another_user_cannot_be_claimed() {
         let broker = Arc::new(ProbeBroker::new());
-        let lease = broker.acquire(&target(0)).await;
-        let other = broker.acquire(&target(1)).await;
+        let lease = broker.acquire(vec![target(0)]).await;
+        let other = broker.acquire(vec![target(1)]).await;
         assert!(lease.claim_probe().is_none());
 
         drop(other);
         assert!(lease.claim_probe().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_waiter_for_several_probes_gets_the_first_free_one() {
+        let broker = Arc::new(ProbeBroker::new());
+        let pool = || vec![probe("a"), probe("b")];
+        let first = broker.acquire(pool()).await;
+        let second = broker.acquire(pool()).await;
+        assert_eq!(*first.probe(), probe("a"));
+        assert_eq!(*second.probe(), probe("b"));
+
+        let mut waiter = std::pin::pin!(broker.acquire(pool()));
+        timeout(Duration::from_millis(10), &mut waiter)
+            .await
+            .unwrap_err();
+        drop(second);
+        let third = timeout(Duration::from_secs(5), waiter).await.unwrap();
+        assert_eq!(*third.probe(), probe("b"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_waiter_expires_only_the_longest_lease() {
+        let broker = Arc::new(ProbeBroker::new());
+        let pool = || vec![probe("a"), probe("b")];
+        let b = broker.acquire(vec![probe("b")]).await;
+        sleep(LIMIT / 2).await;
+        let a = broker.acquire(vec![probe("a")]).await;
+        let mut b_expired = std::pin::pin!(b.expired(LIMIT));
+        let mut a_expired = std::pin::pin!(a.expired(LIMIT));
+        timeout(LIMIT * 2, &mut b_expired).await.unwrap_err();
+        timeout(LIMIT * 2, &mut a_expired).await.unwrap_err();
+
+        let mut first = std::pin::pin!(broker.acquire(pool()));
+        timeout(Duration::ZERO, &mut first).await.unwrap_err();
+        timeout(Duration::ZERO, b_expired).await.unwrap();
+        timeout(LIMIT, &mut a_expired).await.unwrap_err();
+
+        let mut second = std::pin::pin!(broker.acquire(pool()));
+        timeout(Duration::ZERO, &mut second).await.unwrap_err();
+        timeout(Duration::ZERO, a_expired).await.unwrap();
     }
 }

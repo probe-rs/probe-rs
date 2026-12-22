@@ -11,6 +11,7 @@ use probe_rs::probe::{
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::rpc::functions::ProbeAccess;
+use crate::util::common_options::OperationError;
 use crate::util::device_settings::DeviceSettings;
 
 /// The devices of the configuration file, keyed by name.
@@ -53,6 +54,16 @@ pub struct DeviceConfig {
 }
 
 impl DeviceConfig {
+    /// Whether `probe` and `usb_port` describe one probe, so that a second match is a mistake.
+    fn names_one_probe(&self) -> bool {
+        match &self.probe {
+            DebugProbeSelector::Usb(usb) => usb.serial_number.is_some() || self.usb_port.is_some(),
+            DebugProbeSelector::Tcp(_)
+            | DebugProbeSelector::Unix(_)
+            | DebugProbeSelector::Device(_) => true,
+        }
+    }
+
     fn list_probes(&self, lister: &dyn ProbeLister) -> Vec<ProbeListItem> {
         let mut probes = lister.list_with_access(Some(&self.probe));
         if let Some(usb_port) = &self.usb_port {
@@ -289,6 +300,32 @@ impl DeviceFinder {
         found
     }
 
+    /// Finds the one device of `query`. Returns several only if `query` is the name of a device
+    /// whose `probe` leaves the choice to probe-rs, and none if no probe is connected.
+    pub fn resolve(&self, query: &DeviceQuery) -> Result<Vec<Device>, OperationError> {
+        let found = self.find(query);
+        let [first, _, ..] = found.as_slice() else {
+            return Ok(found);
+        };
+        let (Some(name), None) = (&query.name, &query.probe) else {
+            return Err(OperationError::MultipleProbesFound { list: found });
+        };
+
+        let port = first.debug_port();
+        let is_one_probe = |device: &Device| device.debug_port().same_probe(&port);
+        let config = self.devices.0.get(name);
+        if config.is_some_and(DeviceConfig::names_one_probe) && !found.iter().all(is_one_probe) {
+            return Err(OperationError::AmbiguousDevice {
+                name: name.clone(),
+                usb_ports: found
+                    .iter()
+                    .filter_map(|device| usb_port_of(device.probe()))
+                    .collect(),
+            });
+        }
+        Ok(found)
+    }
+
     /// The names that `access` allows but that are not among `found`, the devices of an empty
     /// query.
     pub fn not_connected(&self, found: &[Device]) -> Vec<String> {
@@ -467,6 +504,44 @@ pub(crate) mod tests {
         assert_eq!(find(&finder, ""), ["-", "shelf"]);
         let found = finder.find(&query("shelf"));
         assert_eq!(usb_port_of(found[0].probe()).as_deref(), Some("1-2"));
+    }
+
+    #[test]
+    fn only_a_name_with_an_open_selector_is_a_pool() {
+        let probes = vec![probe(1, "A", 1), probe(1, "A", 2)];
+        let devices = "any.probe = \"0012:0001\"\none.probe = \"0012:0001:A\"";
+        let finder = finder(probes, devices);
+
+        assert_eq!(finder.resolve(&query("any")).unwrap().len(), 2);
+        let Err(OperationError::AmbiguousDevice { usb_ports, .. }) = finder.resolve(&query("one"))
+        else {
+            panic!("expected an ambiguous device");
+        };
+        assert_eq!(usb_ports, ["1-1", "1-2"]);
+
+        for text in ["", "0012:0001"] {
+            let result = finder.resolve(&query(text));
+            assert!(
+                matches!(result, Err(OperationError::MultipleProbesFound { .. })),
+                "{text}"
+            );
+        }
+        assert!(finder.resolve(&query("other")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_targets_of_one_probe_are_a_pool() {
+        let target = |interface| {
+            let mut probe = with_interface(probe(1, "A", 1), interface);
+            let ProbeTransport::Usb(usb) = &mut probe.transport else {
+                unreachable!()
+            };
+            usb.target_interface = usb.interface;
+            probe
+        };
+        let finder = finder(vec![target(0), target(1)], "board.probe = \"0012:0001:A\"");
+
+        assert_eq!(finder.resolve(&query("board")).unwrap().len(), 2);
     }
 
     #[test]

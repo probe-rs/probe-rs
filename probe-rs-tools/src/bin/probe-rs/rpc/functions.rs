@@ -198,12 +198,12 @@ impl RpcSpawnContext {
         host_calls.then(|| self.state.host_replies()).transpose()
     }
 
-    /// Waits until the probe is free, then takes it for at most the time limit of the client.
-    pub(crate) async fn acquire_probe(&self, probe: &DebugProbeInfo) -> ProbeLease {
-        let mut lease = self.probe_broker.acquire(probe).await;
+    /// Waits until one of `probes` is free, then takes it for at most the time limit of the client.
+    pub(crate) async fn acquire_probe(&self, probes: Vec<DebugProbeInfo>) -> ProbeLease {
+        let mut lease = self.probe_broker.acquire(probes).await;
         if let Some(limit) = &self.probe_time_limit {
             let expired = limit.expired.clone();
-            let selector = DebugProbeSelector::from(probe);
+            let selector = DebugProbeSelector::from(lease.probe());
             // A full channel already ends the connection.
             lease.set_time_limit(limit.max, move || _ = expired.try_send(selector));
         }
@@ -943,7 +943,7 @@ mod tests {
             None,
             false,
         );
-        let _lease = broker.acquire(&probe).await;
+        let _lease = broker.acquire(vec![probe.clone()]).await;
         let lister = ServerLister::new(broker);
         let list = |selector: &str| lister.list(Some(&selector.parse().unwrap()));
 

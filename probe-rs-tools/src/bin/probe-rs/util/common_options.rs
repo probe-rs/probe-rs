@@ -316,22 +316,48 @@ impl<'r> LoadedProbeOptions<'r> {
     }
 
     /// Finds the device of the options. If there are several, the user chooses, unless started in
-    /// non-interactive mode.
-    fn find_device(&self, devices: &DeviceFinder) -> Result<Device, OperationError> {
-        let mut found = devices.find(&DeviceQuery::from(self.0.probe.clone()));
-        if found.len() > 1 {
-            if self.0.non_interactive {
-                return Err(OperationError::MultipleProbesFound { list: found });
+    /// non-interactive mode. Returns several only if probe-rs can take any of them.
+    fn find_devices(&self, devices: &DeviceFinder) -> Result<Vec<Device>, OperationError> {
+        let found = match devices.resolve(&DeviceQuery::from(self.0.probe.clone())) {
+            Err(OperationError::MultipleProbesFound { mut list }) if !self.0.non_interactive => {
+                let index = select_interactively(&list)?.ok_or(OperationError::NoProbesFound)?;
+                vec![list.swap_remove(index)]
             }
-            let index = select_interactively(&found)?.ok_or(OperationError::NoProbesFound)?;
-            return Ok(found.swap_remove(index));
+            found => found?,
+        };
+        if found.is_empty() {
+            return Err(match &self.0.probe {
+                Some(ProbeQuery::Name(name)) => {
+                    OperationError::DeviceNotConnected { name: name.clone() }
+                }
+                _ => OperationError::NoProbesFound,
+            });
         }
-        found.pop().ok_or_else(|| match &self.0.probe {
-            Some(ProbeQuery::Name(name)) => {
-                OperationError::DeviceNotConnected { name: name.clone() }
+        Ok(found)
+    }
+
+    /// Opens the first of `found` that is not in use.
+    fn open_any(
+        &self,
+        devices: &DeviceFinder,
+        mut found: Vec<Device>,
+    ) -> Result<(Probe, Device), OperationError> {
+        let is_pool = found.len() > 1;
+        loop {
+            let device = found.remove(0);
+            match self.open_device(devices, &device) {
+                Ok(probe) => {
+                    if is_pool {
+                        eprintln!("Using {device}");
+                    }
+                    return Ok((probe, device));
+                }
+                Err(error) if found.is_empty() || !probe_may_become_available(&error) => {
+                    return Err(error);
+                }
+                Err(_) => {}
             }
-            _ => OperationError::NoProbesFound,
-        })
+        }
     }
 
     /// Finds the device of the options and opens its probe, waiting for it while
@@ -346,8 +372,8 @@ impl<'r> LoadedProbeOptions<'r> {
 
         loop {
             let opened = self
-                .find_device(devices)
-                .and_then(|device| Ok((self.open_device(devices, &device)?, device)));
+                .find_devices(devices)
+                .and_then(|found| self.open_any(devices, found));
 
             let error = match opened {
                 Ok((probe, device)) => {
@@ -600,6 +626,15 @@ pub enum OperationError {
 
     #[error("{} probes were found: {}", .list.len(), print_list(.list))]
     MultipleProbesFound { list: Vec<Device> },
+
+    #[error(
+        "The device '{name}' matches several probes. Set its `usb_port` to one of: {}.",
+        .usb_ports.join(", ")
+    )]
+    AmbiguousDevice {
+        name: String,
+        usb_ports: Vec<String>,
+    },
 
     #[error("No connected device has the name '{name}'.")]
     DeviceNotConnected { name: String },

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chip::{JEP106Code, MemoryRegion};
 use crate::core_ops::WireCoreType;
-use crate::probe::{DeviceQuery, WireProtocol};
+use crate::probe::{DebugProbeEntry, DeviceQuery, WireProtocol};
 use crate::{Key, RpcResult, Session};
 
 /// Adjacent flash sectors of `blocksize` bytes each, at absolute addresses.
@@ -90,6 +90,8 @@ pub enum InfoEvent {
         family_name: String,
         chip_id: u32,
     },
+    /// The server chose this probe, because the device of the request matches several.
+    ChosenProbe(Box<DebugProbeEntry>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Schema)]

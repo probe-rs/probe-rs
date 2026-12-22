@@ -77,6 +77,7 @@ pub(crate) fn render_diagnostics(registry: &Registry, error: OperationError) {
                 "You can select a probe with the `--probe` argument. See `--help` for how to use it.".into()
             ],
         ),
+        OperationError::AmbiguousDevice { .. } => (error.to_string(), vec![]),
         OperationError::DeviceNotConnected { .. } => (
             error.to_string(),
             vec!["`probe-rs list` shows the devices of the configuration file.".into()],
