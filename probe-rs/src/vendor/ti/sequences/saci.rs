@@ -483,8 +483,8 @@ pub fn erase_command(
     let words = [make_header(command, parameters), cmd::FLASH_KEY];
     send_words(interface, &words, Duration::from_millis(200))?;
 
-    // An erase answers within about 25 ms.
-    let response = read_response(interface, Duration::from_secs(5))?;
+    // An erase answers within about 35 ms, or never: see `erase_chip`.
+    let response = read_response(interface, Duration::from_millis(500))?;
     // The retained sector masks follow.
     let mut retained = Vec::new();
     for _ in 0..response >> 24 {

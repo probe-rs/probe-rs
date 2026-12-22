@@ -190,39 +190,32 @@ impl CC23xxCC27xx {
         // In practice, this should take less time and bails early, timeout only prevents forever loop
         const EXIT_SACI_TIMEOUT: Duration = Duration::from_secs(2);
 
-        let status = if self.run_after_reset.load(Ordering::SeqCst) {
-            saci::send_command(interface, saci::cmd::BLDR_APP_EXIT_SACI_RUN)?;
-            saci::wait_for_device_status(
-                interface,
-                EXIT_SACI_TIMEOUT,
-                DeviceStatusRegister::ahb_ap_available,
-            )
+        let run = self.run_after_reset.load(Ordering::SeqCst);
+        let command = if run {
+            saci::cmd::BLDR_APP_EXIT_SACI_RUN
         } else {
-            saci::send_command(interface, saci::cmd::DEBUG_EXIT_SACI_HALT)?;
-            saci::wait_for_device_status(
-                interface,
-                EXIT_SACI_TIMEOUT,
-                DeviceStatusRegister::in_wait_loop,
-            )
+            saci::cmd::DEBUG_EXIT_SACI_HALT
         };
+        saci::send_command(interface, command)?;
 
-        // A timeout is not fatal here: the caller checks the status it gets back.
-        let status = status.or_else(|_| saci::read_device_status(interface))?;
-
-        // The ROM refused the command and answered it. Read the answer, or the next SACI command
-        // would read it as its own.
-        if !status.ahb_ap_available() {
-            match saci::read_response(interface, Duration::from_millis(100)) {
-                Ok(response) => tracing::debug!(
-                    "CC23xx/CC27xx: exit from SACI refused: {:?}",
-                    SaciResult::from(((response >> 16) & 0xFF) as u8)
-                ),
-                Err(error) => {
-                    tracing::debug!("CC23xx/CC27xx: exit from SACI not answered: {error}")
-                }
+        // The ROM answers at once. If it refuses, the wanted state never comes.
+        if let Ok(response) = saci::read_response(interface, Duration::from_millis(100)) {
+            let result = SaciResult::from(((response >> 16) & 0xFF) as u8);
+            if result != SaciResult::Success {
+                tracing::debug!("CC23xx/CC27xx: exit from SACI refused: {result:?}");
+                return saci::read_device_status(interface);
             }
         }
-        Ok(status)
+
+        // A timeout is not fatal here: the caller checks the status it gets back.
+        saci::wait_for_device_status(interface, EXIT_SACI_TIMEOUT, |status| {
+            if run {
+                status.ahb_ap_available()
+            } else {
+                status.in_wait_loop()
+            }
+        })
+        .or_else(|_| saci::read_device_status(interface))
     }
 }
 
@@ -375,7 +368,7 @@ impl ArmDebugSequence for CC23xxCC27xx {
             hsm_provisioned: Arc::clone(&self.hsm_provisioned),
             hsm_download: AtomicBool::new(false),
             xcfgs_pending: AtomicU8::new(0),
-            retained: Mutex::new([u32::MAX; 4]),
+            retained: Mutex::new(Vec::new()),
             pipeline: Mutex::new(None),
             last_main_page: Mutex::new(None),
         }))
@@ -499,7 +492,7 @@ pub struct CC23xxCC27xxFlashSequence {
     xcfgs_pending: AtomicU8,
     /// The VIMS WEPR values that the last erase left: the ROM write-protects the sectors that it
     /// kept until the next reset.
-    retained: Mutex<[u32; 4]>,
+    retained: Mutex<Vec<u32>>,
     /// The FLASH_PROG_MAIN_PIPELINED command that the next MAIN sector can continue.
     pipeline: Mutex<Option<Pipeline>>,
     /// The address of the last MAIN page of the download, if any. The flasher programs
@@ -649,36 +642,39 @@ fn last_main_page_of<'a>(
 }
 
 /// Whether the data `blocks`, as (address, data) pairs, cover all of `range`.
-/// VIMS WEPRA, WEPRB0, WEPRB1 and WEPRAUX: the flash write/erase protection, sticky 0. A 0 bit
+/// VIMS WEPRA and WEPRB0 to WEPRB3: the write/erase protection of the MAIN sectors. A 0 bit
 /// protects.
-const VIMS_WEPR: u64 = 0x4002_4410;
+const VIMS_WEPR: [u64; 5] = [
+    0x4002_4410,
+    0x4002_4414,
+    0x4002_4418,
+    0x4002_4438,
+    0x4002_443C,
+];
+/// VIMS WEPRAUX: the protection of the configuration sectors.
+const VIMS_WEPRAUX: u64 = 0x4002_441C;
 /// The WEPRAUX bit of the CCFG sector.
 const WEPRAUX_CCFG: u32 = 1 << 0;
 const MAIN_SECTOR_SIZE: u64 = 0x800;
 
-/// Whether MAIN sector `sector` is write-protected, as driverlib's `FlashGetProtection` reads it:
-/// WEPRA protects sectors 0 to 31 one by one, WEPRB0 and WEPRB1 groups of 8 sectors.
-fn main_sector_protected(wepr: &[u32; 4], sector: u64) -> bool {
-    let (register, bit) = match sector {
-        0..32 => (wepr[0], sector),
-        32..256 => (wepr[1], sector / 8),
-        256..512 => (wepr[2], sector / 8 % 32),
-        _ => return false,
+/// Whether MAIN sector `sector` is write-protected. `wepr` holds WEPRA, with a bit per sector for
+/// sectors 0 to 31, then WEPRB0 and up, with a bit per 8 sectors.
+fn main_sector_protected(wepr: &[u32], sector: u64) -> bool {
+    let (index, bit) = if sector < 32 {
+        (0, sector)
+    } else {
+        (1 + sector as usize / 256, sector / 8 % 32)
     };
-    register & (1 << bit) == 0
+    wepr.get(index).is_some_and(|mask| mask & (1 << bit) == 0)
 }
 
-/// The VIMS WEPR values for the chipEraseRetain masks of an erase response, as
-/// [`main_sector_protected`] reads them: the ROM writes the inverted masks there. CC23x0 returns 2
-/// masks, and its second one starts at sector 32 instead of 0.
-fn retained_wepr(masks: &[u32]) -> [u32; 4] {
-    let mask = |i| masks.get(i).copied().unwrap_or(0);
-    let weprb0 = if masks.len() == 2 {
-        mask(1) << 4
-    } else {
-        mask(1)
-    };
-    [!mask(0), !weprb0, !mask(2), u32::MAX]
+/// The WEPR values that the ROM sets for the chipEraseRetain masks of an erase response: the
+/// inverted masks. CC23x0 returns 2 masks, and its second one starts at sector 32 instead of 0.
+fn retained_wepr(masks: &[u32]) -> Vec<u32> {
+    match *masks {
+        [mask0, mask1] => vec![!mask0, !(mask1 << 4)],
+        _ => masks.iter().map(|mask| !mask).collect(),
+    }
 }
 
 fn covers<'a>(blocks: impl Iterator<Item = (u64, &'a [u8])>, range: &Range<u64>) -> bool {
@@ -732,11 +728,21 @@ impl CC23xxCC27xxFlashSequence {
         loader: &FlashLoader,
         sectors: &ConfigSectors,
     ) -> Result<Option<String>, crate::Error> {
-        let mut wepr = [0u32; 4];
-        session.core(0)?.read_32(VIMS_WEPR, &mut wepr)?;
-        tracing::debug!("CC23xx/CC27xx: VIMS write/erase protection {wepr:08x?}");
+        let mut core = session.core(0)?;
+        // WEPRA, then one WEPRB for every 256 sectors.
+        let main_end = sectors.main.iter().map(|main| main.end).max().unwrap_or(0);
+        let count = 1 + main_end.div_ceil(256 * MAIN_SECTOR_SIZE) as usize;
+        let wepr = VIMS_WEPR[..count]
+            .iter()
+            .map(|&address| core.read_word_32(address))
+            .collect::<Result<Vec<_>, _>>()?;
+        let wepraux = core.read_word_32(VIMS_WEPRAUX)?;
+        drop(core);
+        tracing::debug!(
+            "CC23xx/CC27xx: VIMS write/erase protection {wepr:08x?}, WEPRAUX {wepraux:08x}"
+        );
 
-        if wepr[3] & WEPRAUX_CCFG == 0
+        if wepraux & WEPRAUX_CCFG == 0
             && Self::writes(loader, &sectors.ccfg)
             && Self::differs(session, loader, &sectors.ccfg)?
         {
@@ -1408,13 +1414,13 @@ mod tests {
     #[test]
     fn main_sector_protection() {
         // A CC2755P10 with the HSM firmware, which protects sectors 464 to 511.
-        let wepr = [0xffff_ffff, 0xffff_ffff, 0x03ff_ffff, 0x0000_0001];
+        let wepr = [0xffff_ffff, 0xffff_ffff, 0x03ff_ffff];
         assert!(!main_sector_protected(&wepr, 0));
         assert!(!main_sector_protected(&wepr, 463));
         assert!(main_sector_protected(&wepr, 464));
         assert!(main_sector_protected(&wepr, 511));
 
-        let wepr = [!(1 << 3), !(1 << 5), !(1 << 0), 0];
+        let wepr = [!(1 << 3), !(1 << 5), !(1 << 0), !(1 << 2), !(1 << 31)];
         assert!(main_sector_protected(&wepr, 3));
         assert!(!main_sector_protected(&wepr, 4));
         assert!(main_sector_protected(&wepr, 40));
@@ -1422,6 +1428,13 @@ mod tests {
         assert!(!main_sector_protected(&wepr, 48));
         assert!(main_sector_protected(&wepr, 256));
         assert!(!main_sector_protected(&wepr, 264));
+        assert!(!main_sector_protected(&wepr, 527));
+        assert!(main_sector_protected(&wepr, 528));
+        assert!(main_sector_protected(&wepr, 535));
+        assert!(!main_sector_protected(&wepr, 536));
+        assert!(!main_sector_protected(&wepr, 1015));
+        assert!(main_sector_protected(&wepr, 1016));
+        assert!(main_sector_protected(&wepr, 1023));
     }
 
     #[test]
@@ -1438,6 +1451,12 @@ mod tests {
         assert!(!main_sector_protected(&wepr, 40));
         assert!(!main_sector_protected(&wepr, 463));
         assert!(main_sector_protected(&wepr, 464));
+        // CC2746R20Q1: sector 0, and the HSM in sectors 976-1023.
+        let wepr = retained_wepr(&[1, 0, 0, 0, 0xFC00_0000]);
+        assert!(main_sector_protected(&wepr, 0));
+        assert!(!main_sector_protected(&wepr, 975));
+        assert!(main_sector_protected(&wepr, 976));
+        assert!(main_sector_protected(&wepr, 1023));
         // No retain.
         assert!(!main_sector_protected(&retained_wepr(&[]), 0));
     }
