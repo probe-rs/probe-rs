@@ -109,6 +109,14 @@ pub(crate) mod aarch32 {
 
         ret
     }
+    pub(crate) fn build_vmsr(reg_source: u16, ctrl_reg: u8) -> u32 {
+        let mut ret = 0b1110_1110_1110_0000_0000_1010_0001_0000;
+
+        ret |= (reg_source as u32) << 12;
+        ret |= (ctrl_reg as u32) << 16;
+
+        ret
+    }
 
     pub(crate) fn build_vmov(op: u8, reg1: u16, reg2: u16, vreg: u16) -> u32 {
         let mut ret = 0b1110_1100_0100_0000_0000_1011_0001_0000;

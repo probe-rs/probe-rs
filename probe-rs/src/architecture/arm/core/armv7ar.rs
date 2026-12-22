@@ -4,7 +4,7 @@ use super::{
     CortexARState,
     instructions::aarch32::{
         build_ldc, build_mcr, build_mov, build_mrc, build_mrs, build_mrs_spsr, build_msr,
-        build_stc, build_vmov, build_vmrs,
+        build_stc, build_vmov, build_vmrs, build_vmsr,
     },
     registers::{
         aarch32::{
@@ -333,6 +333,15 @@ impl<'probe> Armv7ar<'probe> {
         Ok(())
     }
 
+    fn drain_stale_dtrrx(&mut self) -> Result<(), Error> {
+        let address = Dbgdscr::get_mmio_address_from_base(self.base_address)?;
+        let dbgdscr = Dbgdscr(self.memory.read_word_32(address)?);
+        if dbgdscr.rxfull() || dbgdscr.rxfull_l() {
+            self.execute_instruction(build_mrc(14, 0, 0, 0, 5, 0))?;
+        }
+        Ok(())
+    }
+
     /// Execute an instruction
     fn execute_instruction(&mut self, instruction: u32) -> Result<Dbgdscr, ArmError> {
         if !self.common.status.is_halted() {
@@ -350,7 +359,11 @@ impl<'probe> Armv7ar<'probe> {
             self.itr_enabled = true;
         }
 
-        execute_instruction(&mut *self.memory, self.base_address, instruction)
+        let result = execute_instruction(&mut *self.memory, self.base_address, instruction);
+        if result.is_err() {
+            self.state.dcc_maybe_full = true;
+        }
+        result
     }
 
     /// Execute an instruction on the CPU and return the result
@@ -382,6 +395,10 @@ impl<'probe> Armv7ar<'probe> {
         instruction: u32,
         value: u32,
     ) -> Result<(), Error> {
+        if self.state.dcc_maybe_full {
+            self.drain_stale_dtrrx()?;
+            self.state.dcc_maybe_full = false;
+        }
         // Move `value`, and see whether the core has it
         let address = Dbgdtrrx::get_mmio_address_from_base(self.base_address)?;
         let mut dbgdscr =
@@ -411,7 +428,10 @@ impl<'probe> Armv7ar<'probe> {
 
     /// Sync any updated registers back to the core
     fn writeback_registers(&mut self) -> Result<(), Error> {
-        let writeback_iter = (17u16..=48).chain(15u16..=16).chain(0u16..=14);
+        let writeback_iter = (17u16..=48)
+            .chain(15u16..=16)
+            .chain(0u16..=14)
+            .chain(49u16..=50);
 
         for i in writeback_iter {
             if let Some((val, writeback)) = self.state.register_cache[i as usize]
@@ -436,9 +456,11 @@ impl<'probe> Armv7ar<'probe> {
                         self.execute_instruction(instruction)?;
                     }
                     16 => {
-                        // msr cpsr_fsxc, r0
+                        // Move the DTRRX value into r0, then msr cpsr_fsxc, r0.
+                        let load = build_mrc(14, 0, 0, 0, 5, 0);
+                        self.execute_instruction_with_input(load, val.try_into()?)?;
                         let instruction = build_msr(0);
-                        self.execute_instruction_with_input(instruction, val.try_into()?)?;
+                        self.execute_instruction(instruction)?;
                     }
                     17..=48 => {
                         // Move value to r0, r1
@@ -454,6 +476,15 @@ impl<'probe> Armv7ar<'probe> {
 
                         // VMOV
                         let instruction = build_vmov(0, 0, 1, i - 17);
+                        self.execute_instruction(instruction)?;
+                    }
+                    49 | 50 => {
+                        // Move value to r0, then VMSR FPSCR/FPEXC, r0.
+                        let instruction = build_mrc(14, 0, 0, 0, 5, 0);
+                        self.execute_instruction_with_input(instruction, val.try_into()?)?;
+
+                        let control = if i == 49 { 0b0001 } else { 0b1000 };
+                        let instruction = build_vmsr(0, control);
                         self.execute_instruction(instruction)?;
                     }
                     _ => {
@@ -715,6 +746,19 @@ pub(crate) fn core_halted(
     Ok(dbgdscr.halted())
 }
 
+fn breakpoint_bas(thumb_state: bool, addr: u32) -> u32 {
+    if !thumb_state {
+        // ARM instruction addresses are word-aligned; all bytes must be selected.
+        0b1111
+    } else if addr & 2 != 0 {
+        // Select only the upper halfword of the word (DDI 0406C.b Table C3-2).
+        0b1100
+    } else {
+        // Select only the lower halfword of the word.
+        0b0011
+    }
+}
+
 /// Set and enable a specific breakpoint. If the breakpoint is in use, it
 /// will be cleared.
 pub(crate) fn set_hw_breakpoint(
@@ -722,6 +766,7 @@ pub(crate) fn set_hw_breakpoint(
     base_address: u64,
     bp_unit_index: usize,
     addr: u32,
+    thumb_state: bool,
 ) -> Result<(), ArmError> {
     let bp_value_addr = Dbgbvr::get_mmio_address_from_base(base_address)?
         + (bp_unit_index * size_of::<u32>()) as u64;
@@ -734,8 +779,10 @@ pub(crate) fn set_hw_breakpoint(
     // Match on all modes
     bp_control.set_hmc(true);
     bp_control.set_pmc(0b11);
-    // Match on all bytes
-    bp_control.set_bas(0b1111);
+    // In ARM state BAS must be 0b1111. In Thumb state select only the
+    // halfword containing addr so the other halfword in the same word does
+    // not also trigger the breakpoint (DDI 0406C.b Table C3-2).
+    bp_control.set_bas(breakpoint_bas(thumb_state, addr));
     // Enable
     bp_control.set_e(true);
 
@@ -897,6 +944,27 @@ fn get_instruction_result(
     memory.read_word_32(address)
 }
 
+/// Consume a stale DBGDTRRX value left behind by an instruction that
+/// aborted or was interrupted by a target reset.
+pub(crate) fn clear_stale_dtrrx(
+    memory: &mut dyn ArmMemoryInterface,
+    base_address: u64,
+) -> Result<(), ArmError> {
+    let address = Dbgdscr::get_mmio_address_from_base(base_address)?;
+    let dbgdscr = Dbgdscr(memory.read_word_32(address)?);
+    if dbgdscr.rxfull() || dbgdscr.rxfull_l() {
+        // Execute MRC p14, 0, r0, c0, c5, 0 to drain DBGDTRRX.
+        execute_instruction(memory, base_address, build_mrc(14, 0, 0, 0, 5, 0))?;
+        let dbgdscr = Dbgdscr(memory.read_word_32(address)?);
+        if dbgdscr.rxfull() || dbgdscr.rxfull_l() {
+            return Err(ArmError::Armv7ar(
+                crate::architecture::arm::armv7ar::Armv7arError::DataAbort,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Write a 32-bit value to main memory. Assumes that the core is halted. Note that
 /// this clobbers $r0.
 pub(crate) fn write_word_32(
@@ -959,6 +1027,12 @@ impl CoreInterface for Armv7ar<'_> {
                 // PC, must access via r0
                 self.prepare_r0_for_clobber()?;
 
+                // The offset added to the preferred return address depends on
+                // the instruction set state at Debug state entry: 8 in ARM
+                // state, 4 in Thumb/ThumbEE state (DDI 0406C.b Table C5-1).
+                let cpsr: u32 = self.read_core_reg(RegisterId(16))?.try_into()?;
+                let offset = if cpsr & (1 << 5) != 0 { 4 } else { 8 };
+
                 // MOV r0, PC
                 let instruction = build_mov(0, 15);
                 self.execute_instruction(instruction)?;
@@ -967,8 +1041,7 @@ impl CoreInterface for Armv7ar<'_> {
                 let instruction = build_mcr(14, 0, 0, 0, 5, 0);
                 let pra_plus_offset = self.execute_instruction_with_result(instruction)?;
 
-                // PC returned is PC + 8
-                Ok((pra_plus_offset - 8).into())
+                Ok((pra_plus_offset - offset).into())
             }
             16 => {
                 // CPSR, must access via r0
@@ -1175,6 +1248,12 @@ impl CoreDriver for Armv7ar<'_> {
         // Update core status
         let _ = self.update_status()?;
 
+        // A reset or aborted debug instruction can leave DBGDTRRX full.
+        if self.state.dcc_maybe_full {
+            self.drain_stale_dtrrx()?;
+            self.state.dcc_maybe_full = false;
+        }
+
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
 
@@ -1212,6 +1291,7 @@ impl CoreDriver for Armv7ar<'_> {
 
         // Reset our cached values
         self.reset_register_cache();
+        self.state.dcc_maybe_full = true;
 
         // Recompute / verify current state
         self.set_core_status(CoreStatus::Running);
@@ -1246,6 +1326,7 @@ impl CoreDriver for Armv7ar<'_> {
         self.wait_for_core_halted(timeout)?;
 
         self.reset_register_cache();
+        self.state.dcc_maybe_full = true;
 
         // Clear any cached semihosting command from before reset
         self.state.semihosting_command = None;
@@ -1285,11 +1366,33 @@ impl CoreDriver for Armv7ar<'_> {
         // Match on all modes
         bp_control.set_hmc(true);
         bp_control.set_pmc(0b11);
-        // Match on all bytes
-        bp_control.set_bas(0b1111);
+        // Select the current halfword in Thumb state so that PC advancing
+        // by 2 bytes within the same word is seen as a mismatch. In ARM
+        // state BAS must be 0b1111 (DDI 0406C.b C3.3.4, Table C3-2).
+        let cpsr: u32 = self.read_core_reg(crate::RegisterId(16))?.try_into()?;
+        bp_control.set_bas(breakpoint_bas(cpsr & (1 << 5) != 0, current_pc));
         // Enable
         bp_control.set_e(true);
 
+        // A synchronous watchpoint at the current instruction would fire again
+        // before the step completes. Disable enabled watchpoints for the single
+        // step and restore them afterwards.
+        let dbgdidr = Dbgdidr(
+            self.memory
+                .read_word_32(Dbgdidr::get_mmio_address_from_base(self.base_address)?)?,
+        );
+        let watchpoint_count = dbgdidr.wrps() as usize + 1;
+        let watchpoint_control_base = self.base_address + 0x1C0;
+        let mut temporarily_disabled_watchpoints = Vec::new();
+        for unit_index in 0..watchpoint_count {
+            let control_addr = watchpoint_control_base + (unit_index * size_of::<u32>()) as u64;
+            let control_value = self.memory.read_word_32(control_addr)?;
+            if control_value & 1 != 0 {
+                temporarily_disabled_watchpoints.push((control_addr, control_value));
+                self.memory
+                    .write_word_32(control_addr, control_value & !1)?;
+            }
+        }
         self.memory.write_word_32(bp_value_addr, current_pc)?;
         self.memory
             .write_word_32(bp_control_addr, bp_control.into())?;
@@ -1299,12 +1402,15 @@ impl CoreDriver for Armv7ar<'_> {
             .restart()
             .and_then(|()| self.wait_for_core_halted(Duration::from_millis(100)));
 
-        // Reset breakpoints
+        // Reset breakpoints and watchpoints
         self.memory.write_word_32(bp_value_addr, saved_bp_value)?;
         self.memory
             .write_word_32(bp_control_addr, saved_bp_control)?;
         for (address, control) in disabled {
             self.memory.write_word_32(address, control)?;
+        }
+        for (control_addr, control_value) in temporarily_disabled_watchpoints {
+            self.memory.write_word_32(control_addr, control_value)?;
         }
         stepped?;
 
@@ -1316,6 +1422,7 @@ impl CoreDriver for Armv7ar<'_> {
             pc: pc_value.try_into()?,
         })
     }
+
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
         if self.num_breakpoints.is_none() {
@@ -1357,7 +1464,15 @@ impl CoreDriver for Armv7ar<'_> {
 
     fn set_hw_breakpoint(&mut self, bp_unit_index: usize, addr: u64) -> Result<(), Error> {
         let addr = valid_32bit_address(addr)?;
-        set_hw_breakpoint(&mut *self.memory, self.base_address, bp_unit_index, addr)?;
+        let cpsr: u32 = self.read_core_reg(crate::RegisterId(16))?.try_into()?;
+        let thumb_state = cpsr & (1 << 5) != 0;
+        set_hw_breakpoint(
+            &mut *self.memory,
+            self.base_address,
+            bp_unit_index,
+            addr,
+            thumb_state,
+        )?;
         Ok(())
     }
 
@@ -1490,7 +1605,9 @@ impl Armv7ar<'_> {
     ) -> Result<Vec<(u64, u32)>, Error> {
         let mut disabled = Vec::new();
         for (unit, breakpoint) in self.hw_breakpoints()?.into_iter().enumerate() {
-            if unit == except || breakpoint != Some(address) {
+            if unit == except
+                || !matches!(breakpoint, Some(bp) if (bp & !3) == (address & !3))
+            {
                 continue;
             }
             let control_address = Dbgbcr::get_mmio_address_from_base(self.base_address)?
@@ -2054,6 +2171,12 @@ mod test {
     }
 
     fn add_read_pc_expectations(probe: &mut MockProbe, value: u32) {
+        add_read_pc_expectations_with_cpsr(probe, value, 0);
+    }
+
+    fn add_read_pc_expectations_with_cpsr(probe: &mut MockProbe, value: u32, cpsr: u32) {
+        add_read_cpsr_expectations(probe, cpsr);
+
         let mut dbgdscr = Dbgdscr(0);
         dbgdscr.set_instrcoml_l(true);
         dbgdscr.set_txfull_l(true);
@@ -2066,8 +2189,9 @@ mod test {
             Dbgdscr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
             dbgdscr.into(),
         );
-        // + 8 to add expected offset on halt
-        add_read_reg_expectations(probe, 0, value + 8);
+        // ARM state reads PC+8, Thumb state reads PC+4 (DDI0406C.b Table C5-1).
+        let offset = if cpsr & (1 << 5) != 0 { 4 } else { 8 };
+        add_read_reg_expectations(probe, 0, value + offset);
     }
 
     fn add_read_fp_count_expectations(probe: &mut MockProbe) {
@@ -2591,6 +2715,40 @@ mod test {
     }
 
     #[test]
+    fn armv7a_read_core_reg_pc_thumb() {
+        const REG_VALUE: u32 = 0xABCD;
+
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let mut state = CortexARState::new();
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
+
+        add_status_expectations(&mut probe, true);
+        add_vector_catch_expectations(&mut probe);
+        add_enable_itr_expectations(&mut probe);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_fp_count_expectations(&mut probe);
+
+        add_read_pc_expectations_with_cpsr(&mut probe, REG_VALUE, 1 << 5);
+
+        let mock_mem = Box::new(probe) as _;
+
+        let mut armv7ar = Armv7ar::new(
+            mock_mem,
+            &mut state,
+            &mut common,
+            TEST_BASE_ADDRESS,
+            DefaultArmSequence::create(),
+            CoreType::Armv7a,
+        )
+        .unwrap();
+
+        assert_eq!(
+            RegisterValue::from(REG_VALUE),
+            armv7ar.read_core_reg(RegisterId(15)).unwrap()
+        );
+    }
+
+    #[test]
     fn armv7a_read_core_reg_cpsr() {
         const REG_VALUE: u32 = 0xABCD;
 
@@ -2874,6 +3032,7 @@ mod test {
         add_enable_itr_expectations(&mut probe);
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_fp_count_expectations(&mut probe);
+        add_read_cpsr_expectations(&mut probe, 0);
 
         // Update BP value and control
         let mut dbgbcr = Dbgbcr(0);
@@ -2883,6 +3042,57 @@ mod test {
         // Match on all bytes
         dbgbcr.set_bas(0b1111);
         // Enable
+        dbgbcr.set_e(true);
+
+        probe.expected_write(
+            Dbgbvr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
+            BP_VALUE as u32,
+        );
+        probe.expected_write(
+            Dbgbcr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
+            dbgbcr.into(),
+        );
+
+        let mock_mem = Box::new(probe) as _;
+
+        let mut armv7ar = Armv7ar::new(
+            mock_mem,
+            &mut state,
+            &mut common,
+            TEST_BASE_ADDRESS,
+            DefaultArmSequence::create(),
+            CoreType::Armv7a,
+        )
+        .unwrap();
+
+        armv7ar.set_hw_breakpoint(0, BP_VALUE).unwrap();
+    }
+
+    #[test]
+    fn armv7r_breakpoint_bas_uses_thumb_halfword() {
+        assert_eq!(breakpoint_bas(false, 0x1000), 0b1111);
+        assert_eq!(breakpoint_bas(true, 0x1000), 0b0011);
+        assert_eq!(breakpoint_bas(true, 0x1002), 0b1100);
+    }
+
+    #[test]
+    fn armv7a_set_hw_breakpoint_thumb_upper_halfword() {
+        const BP_VALUE: u64 = 0x2346;
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let mut state = CortexARState::new();
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
+
+        add_status_expectations(&mut probe, true);
+        add_vector_catch_expectations(&mut probe);
+        add_enable_itr_expectations(&mut probe);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_fp_count_expectations(&mut probe);
+        add_read_cpsr_expectations(&mut probe, 1 << 5);
+
+        let mut dbgbcr = Dbgbcr(0);
+        dbgbcr.set_hmc(true);
+        dbgbcr.set_pmc(0b11);
+        dbgbcr.set_bas(0b1100);
         dbgbcr.set_e(true);
 
         probe.expected_write(
@@ -2945,6 +3155,27 @@ mod test {
         .unwrap();
 
         armv7ar.clear_hw_breakpoint(0).unwrap();
+    }
+
+    #[test]
+    fn clear_stale_dtrrx_drains_a_full_receive_register() {
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let dscr_addr = Dbgdscr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap();
+
+        let mut stale = Dbgdscr(0);
+        stale.set_rxfull_l(true);
+        probe.expected_read(dscr_addr, stale.into());
+
+        let mut done = Dbgdscr(0);
+        done.set_instrcoml_l(true);
+        probe.expected_write(
+            Dbgitr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
+            build_mrc(14, 0, 0, 0, 5, 0),
+        );
+        probe.expected_read(dscr_addr, done.into());
+        probe.expected_read(dscr_addr, done.into());
+
+        clear_stale_dtrrx(&mut probe, TEST_BASE_ADDRESS).unwrap();
     }
 
     #[test]
