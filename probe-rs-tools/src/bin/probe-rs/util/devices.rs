@@ -78,6 +78,13 @@ impl<'de> Deserialize<'de> for Devices {
         if let Some(name) = devices.keys().find(|name| !is_device_name(name)) {
             return Err(serde::de::Error::custom(InvalidDeviceName(name.clone())));
         }
+        let is_usb = |device: &DeviceConfig| matches!(device.probe, DebugProbeSelector::Usb(_));
+        let mut not_usb = devices.iter().filter(|(_, device)| !is_usb(device));
+        if let Some((name, _)) = not_usb.find(|(_, device)| device.usb_port.is_some()) {
+            return Err(serde::de::Error::custom(format!(
+                "the device `{name}` has a `usb_port`, but its `probe` is not a USB probe"
+            )));
+        }
         Ok(Self(devices))
     }
 }
@@ -520,6 +527,7 @@ pub(crate) mod tests {
             "\"0012:0001\".probe = \"0012:0001\"",
             "board.chip = \"esp32c3\"",
             "board.probe = \"not a selector\"",
+            "board = { probe = \"tcp://cmsis-dap@host\", usb_port = \"1-2\" }",
             "board = { probe = \"0012:0001\", speed = 4000 }",
         ] {
             assert!(parse(devices).is_err(), "{devices}");
