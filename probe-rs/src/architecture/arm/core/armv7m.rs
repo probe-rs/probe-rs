@@ -537,12 +537,17 @@ impl From<FpRev1CompX> for u32 {
 }
 
 impl FpRev1CompX {
+    /// Returns `true` if the comparator remaps an instruction, which firmware uses to patch ROM code.
+    fn is_remap(&self) -> bool {
+        self.enable() && self.replace() == 0b00
+    }
+
     /// Get the correct comparator value stored at the given address
     /// This will adjust the `FpRev1CompX.comp() result based on the `FpRev1CompX.replace()` specification
     /// NOTE: Does not support a `replace value of '11'
     fn get_breakpoint_comparator(register_value: u32) -> Result<u32, Error> {
         let fp1_val = FpRev1CompX::from(register_value);
-        if fp1_val.replace() == 0b01 {
+        if fp1_val.replace() == 0b01 || fp1_val.is_remap() {
             Ok(fp1_val.comp() << 2)
         } else if fp1_val.replace() == 0b10 {
             Ok((fp1_val.comp() << 2) | 0x2)
@@ -688,6 +693,12 @@ impl<'probe> Armv7m<'probe> {
             common,
             sequence,
         })
+    }
+
+    /// Returns `true` if the comparator at `reg_addr` holds a remap that belongs to the firmware.
+    fn is_remap_unit(&mut self, ctrl_reg: FpCtrl, reg_addr: u64) -> Result<bool, Error> {
+        // Only revision 1 of the FPB can remap.
+        Ok(ctrl_reg.rev() == 0 && FpRev1CompX(self.memory.read_word_32(reg_addr)?).is_remap())
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
@@ -1174,6 +1185,12 @@ impl CoreDriver for Armv7m<'_> {
         // address spaces than Rev1.
         let reg_addr = FpRev1CompX::get_mmio_address() + (bp_unit_index * size_of::<u32>()) as u64;
 
+        if self.is_remap_unit(ctrl_reg, reg_addr)? {
+            return Err(Error::Other(format!(
+                "Breakpoint unit {bp_unit_index} is in use by the firmware to remap an instruction"
+            )));
+        }
+
         self.memory.write_word_32(reg_addr, val)?;
 
         Ok(())
@@ -1184,6 +1201,12 @@ impl CoreDriver for Armv7m<'_> {
         val.set_enable(false);
 
         let reg_addr = FpRev1CompX::get_mmio_address() + (bp_unit_index * size_of::<u32>()) as u64;
+
+        let ctrl_reg = FpCtrl(self.memory.read_word_32(FpCtrl::get_mmio_address())?);
+        if self.is_remap_unit(ctrl_reg, reg_addr)? {
+            tracing::debug!("Keeping the firmware's remap in breakpoint unit {bp_unit_index}");
+            return Ok(());
+        }
 
         self.memory.write_word_32(reg_addr, val.into())?;
 
@@ -1260,4 +1283,82 @@ fn unsupported_breakpoint_address() {
     let address: u32 = 0x2000_0000;
 
     FpRev1CompX::breakpoint_configuration(address).unwrap_err();
+}
+
+#[cfg(test)]
+mod remap_tests {
+    use super::*;
+    use crate::architecture::arm::{core::mock::MockProbe, sequences::DefaultArmSequence};
+
+    /// An enabled comparator that remaps the instructions at `0x0001_1998`.
+    const REMAP: u32 = 0x0001_1999;
+    const FP_COMP0: u64 = 0xE000_2008;
+
+    /// Runs `test` on a halted core. `rev` is the FPB revision in FP_CTRL, which has two comparators.
+    fn with_core(
+        rev: u32,
+        expect: impl FnOnce(&mut MockProbe, u32),
+        test: impl FnOnce(&mut Armv7m),
+    ) {
+        let mut probe = MockProbe::new(FpCtrl::get_mmio_address());
+        expect(&mut probe, (rev << 28) | (2 << 4) | 1);
+
+        let mut state = CortexMState::new();
+        state.initialize();
+        let mut common = CommonCoreState::for_test(CoreStatus::Halted(HaltReason::Request));
+        let mut core = Armv7m::new(
+            Box::new(probe),
+            &mut state,
+            &mut common,
+            DefaultArmSequence::create(),
+        )
+        .unwrap();
+        test(&mut core);
+    }
+
+    #[test]
+    fn remap_occupies_its_unit() {
+        with_core(
+            0,
+            |probe, ctrl| {
+                probe.expected_read(FpCtrl::get_mmio_address(), ctrl);
+                probe.expected_read(FpCtrl::get_mmio_address(), ctrl);
+                probe.expected_read(FP_COMP0, REMAP);
+                probe.expected_read(FpCtrl::get_mmio_address(), ctrl);
+                probe.expected_read(FP_COMP0 + 4, 0);
+            },
+            |core| assert_eq!(core.hw_breakpoints().unwrap(), [Some(0x0001_1998), None]),
+        );
+    }
+
+    #[test]
+    fn remap_is_not_cleared_or_overwritten() {
+        // The mock panics on a write.
+        with_core(
+            0,
+            |probe, ctrl| {
+                for _ in 0..2 {
+                    probe.expected_read(FpCtrl::get_mmio_address(), ctrl);
+                    probe.expected_read(FP_COMP0, REMAP);
+                }
+            },
+            |core| {
+                core.clear_hw_breakpoint(0).unwrap();
+                core.set_hw_breakpoint(0, 0x0800_0000).unwrap_err();
+            },
+        );
+    }
+
+    #[test]
+    fn revision_2_breakpoint_is_cleared() {
+        // Revision 2 has no remapping: the same value is a breakpoint on 0x0001_1998.
+        with_core(
+            1,
+            |probe, ctrl| {
+                probe.expected_read(FpCtrl::get_mmio_address(), ctrl);
+                probe.expected_write(FP_COMP0, 0);
+            },
+            |core| core.clear_hw_breakpoint(0).unwrap(),
+        );
+    }
 }
