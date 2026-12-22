@@ -1,4 +1,10 @@
 //! FTDI-based debug probes.
+//!
+//! JTAG is the default. Select SWD for adapters with SK (DBUS0) wired to
+//! SWCLK and both DO (DBUS1) and DI (DBUS2) wired to SWDIO, e.g. a TUMPA
+//! with its SWD jumper fitted. DO becomes an input while the target drives
+//! SWDIO. The other GPIOs remain inputs. Adapters which need a separate
+//! buffer enable signal require additional support.
 use crate::{
     architecture::{
         arm::{
@@ -13,7 +19,7 @@ use crate::{
         },
     },
     probe::{
-        BitbangSwd, DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector,
+        BitSequence, BitbangSwd, DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector,
         IoSequenceItem, JtagChain, JtagChainAccess, JtagChainState, JtagOp, JtagProbe,
         ProbeCreationError, ProbeFactory, ProbeTransport, ResetLine, SwdProbe, SwdSettings,
         UsbProbeInfo, UsbSelector, WireProtocol,
@@ -101,17 +107,21 @@ impl JtagAdapter {
         })
     }
 
-    pub fn attach(&mut self) -> Result<(), FtdiError> {
+    pub fn attach(&mut self, protocol: WireProtocol) -> Result<(), FtdiError> {
         self.device.usb_reset()?;
-        // 0x0B configures pins for JTAG
-        self.device.set_bitmode(0x0b, ftdaye::BitMode::Mpsse)?;
+        let pins = if protocol.is_jtag() { 0x0b } else { 0x03 };
+        self.device.set_bitmode(pins, ftdaye::BitMode::Mpsse)?;
         self.device.set_latency_timer(1)?;
         self.device.usb_purge_buffers()?;
 
         let mut junk = vec![];
         let _ = self.device.read_to_end(&mut junk);
 
-        let (output, direction) = self.pin_layout();
+        let (output, direction) = if protocol.is_jtag() {
+            self.pin_layout()
+        } else {
+            (0x02, 0x03) // SK low, DO high
+        };
         self.device.set_pins(output, direction)?;
 
         self.apply_clock_speed(self.speed_khz)?;
@@ -392,6 +402,7 @@ impl ProbeFactory for FtdiProbeFactory {
 
         let probe = FtdiProbe {
             adapter: JtagAdapter::open(ftdi, probes.pop().unwrap(), selector.interface)?,
+            protocol: WireProtocol::Jtag,
             jtag_state: JtagChainState::default(),
             swd_settings: SwdSettings::default(),
             config: FtdiConfig::default(),
@@ -490,6 +501,7 @@ const UART_RESET_PULSE: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 pub struct FtdiProbe {
     adapter: JtagAdapter,
+    protocol: WireProtocol,
     jtag_state: JtagChainState,
     swd_settings: SwdSettings,
     config: FtdiConfig,
@@ -549,7 +561,7 @@ impl DebugProbe for FtdiProbe {
     fn attach(&mut self) -> Result<(), DebugProbeError> {
         tracing::debug!("Attaching...");
 
-        self.adapter.attach()?;
+        self.adapter.attach(self.protocol)?;
         Ok(())
     }
 
@@ -592,20 +604,27 @@ impl DebugProbe for FtdiProbe {
     }
 
     fn select_protocol(&mut self, protocol: WireProtocol) -> Result<(), DebugProbeError> {
-        if protocol != WireProtocol::Jtag {
-            Err(DebugProbeError::UnsupportedProtocol(protocol))
-        } else {
-            Ok(())
+        if protocol.is_cjtag() {
+            return Err(DebugProbeError::UnsupportedProtocol(protocol));
         }
+        self.protocol = protocol;
+        Ok(())
     }
 
     fn active_protocol(&self) -> Option<WireProtocol> {
-        // Only supports JTAG
-        Some(WireProtocol::Jtag)
+        Some(self.protocol)
     }
 
     fn try_as_jtag_chain(&mut self) -> Option<JtagChain<'_>> {
-        Some(JtagChain::new(self))
+        self.protocol.is_jtag().then(|| JtagChain::new(self))
+    }
+
+    fn try_as_swd_probe(self: Box<Self>) -> Result<Box<dyn SwdProbe>, Box<dyn DebugProbe>> {
+        if self.protocol.is_jtag() {
+            Err(self)
+        } else {
+            Ok(self)
+        }
     }
 
     fn try_as_swd_probe_mut(&mut self) -> Option<&mut dyn SwdProbe> {
@@ -613,17 +632,23 @@ impl DebugProbe for FtdiProbe {
     }
 
     fn try_as_jtag_chain_access_mut(&mut self) -> Option<&mut dyn JtagChainAccess> {
-        Some(self)
+        self.protocol.is_jtag().then_some(self)
     }
 
     fn try_get_riscv_interface_builder<'probe>(
         &'probe mut self,
     ) -> Result<Box<dyn RiscvInterfaceBuilder<'probe> + 'probe>, RiscvError> {
+        if !self.protocol.is_jtag() {
+            return Err(DebugProbeError::InterfaceNotAvailable {
+                interface_name: "JTAG",
+            }
+            .into());
+        }
         Ok(Box::new(JtagDtmBuilder::new(self)))
     }
 
     fn has_riscv_interface(&self) -> bool {
-        true
+        self.protocol.is_jtag()
     }
 
     fn into_probe(self: Box<Self>) -> Box<dyn DebugProbe> {
@@ -635,9 +660,11 @@ impl DebugProbe for FtdiProbe {
         sequence: Arc<dyn ArmDebugSequence>,
     ) -> Result<Box<dyn ArmDebugInterface + 'probe>, (Box<dyn DebugProbe>, ArmError)> {
         let settings = SwdProbe::swd_settings(self.as_ref());
-        Ok(ArmCommunicationInterface::create_jtag(
-            self, settings, sequence, true,
-        ))
+        Ok(if self.protocol.is_jtag() {
+            ArmCommunicationInterface::create_jtag(self, settings, sequence, true)
+        } else {
+            ArmCommunicationInterface::create_swd(self, settings, sequence, true)
+        })
     }
 
     fn has_arm_interface(&self) -> bool {
@@ -648,11 +675,17 @@ impl DebugProbe for FtdiProbe {
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
+        if !self.protocol.is_jtag() {
+            return Err(DebugProbeError::InterfaceNotAvailable {
+                interface_name: "JTAG",
+            }
+            .into());
+        }
         Ok(XtensaCommunicationInterface::new(self, state))
     }
 
     fn has_xtensa_interface(&self) -> bool {
-        true
+        self.protocol.is_jtag()
     }
 }
 
@@ -678,11 +711,59 @@ impl JtagProbe for FtdiProbe {
     }
 }
 
+fn swd_commands(items: &[IoSequenceItem]) -> Vec<Command> {
+    let mut commands = Vec::new();
+    for run in items.chunk_by(|a, b| (*a == IoSequenceItem::Input) == (*b == IoSequenceItem::Input))
+    {
+        if run[0] == IoSequenceItem::Input {
+            // Five clocks for a write ACK or 38 for a read including data.
+            commands.push(Command::SwdRead(run.len()));
+        } else {
+            // Leave room for the header and tail in the smallest (128-byte) FIFO.
+            for chunk in run.chunks(512) {
+                let mut bits = BitSequence::with_capacity(chunk.len());
+                for item in chunk {
+                    bits.push(*item == IoSequenceItem::Output(true));
+                }
+                commands.extend(Command::encode_tdi_exchange(&bits, false, false));
+            }
+        }
+    }
+    commands
+}
+
+// MPSSE samples on the rising edge, including the first turnaround clock.
+// BitbangSwd expects the ACK at the first input position of each transfer.
+fn swd_response(items: &[IoSequenceItem], captured: &BitSlice) -> Vec<bool> {
+    let mut response = vec![false; items.len()];
+    let mut bits = captured.iter().by_vals();
+    let mut turnaround = true;
+    for (i, item) in items.iter().enumerate() {
+        if *item == IoSequenceItem::Input {
+            let bit = bits.next().unwrap();
+            if !turnaround {
+                response[i - 1] = bit;
+            }
+            turnaround = false;
+        } else {
+            turnaround = true;
+        }
+    }
+    response
+}
+
 impl BitbangSwd for FtdiProbe {
     fn swd_io<S>(&mut self, swdio: S) -> Result<Vec<bool>, DebugProbeError>
     where
         S: IntoIterator<Item = IoSequenceItem>,
     {
+        if self.protocol == WireProtocol::Swd {
+            let items: Vec<_> = swdio.into_iter().collect();
+            self.adapter.append_commands(&swd_commands(&items))?;
+            let captured = self.adapter.read_captured_bits()?;
+            return Ok(swd_response(&items, &captured));
+        }
+
         let levels = output_levels(swdio)?;
         self.adapter
             .append_commands(&Command::encode_tms_path(&levels, false))?;
@@ -918,6 +999,60 @@ mod select_channel_tests {
         assert_eq!(select("0403:6010"), ["0403:6010:A", "0403:6010:B"]);
         assert_eq!(select("0403:6010-1:B"), ["0403:6010-1:B"]);
         assert!(select("0403:6014-1").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod swd_tests {
+    use super::*;
+    use crate::probe::swd::{
+        Direction, Port, SwdTransferError, parse_transfer_response, transfer_io_sequence,
+    };
+
+    #[test]
+    fn read_idcode_releases_do_and_samples_38_clocks() {
+        let items = transfer_io_sequence(Port::Dp, 0, Direction::Read, 0);
+        let mut bytes = Vec::new();
+        let mut counts = Vec::new();
+        for cmd in swd_commands(&items) {
+            cmd.encode(&mut bytes);
+            cmd.add_captured_bits(&mut counts);
+        }
+        assert_eq!(
+            bytes,
+            [
+                0x19, 0, 0, 0xa5, // IDCODE request
+                0x80, 0, 1, // DO high impedance
+                0x28, 3, 0, // four bytes in
+                0x2a, 5, // six bits in
+                0x80, 2, 3, // DO driven again
+            ]
+        );
+        assert_eq!(counts, [8, 8, 8, 8, 6]);
+    }
+
+    #[test]
+    fn each_ack_skips_its_own_turnaround_in_a_batch() {
+        let mut items = transfer_io_sequence(Port::Dp, 0, Direction::Read, 0);
+        let next = items.len();
+        items.extend(transfer_io_sequence(Port::Ap, 4, Direction::Write, 0));
+        let id = 0x1ba01477u32;
+        // First turnaround high, OK, IDCODE, parity and final turnaround.
+        let mut captured = bitvec![1, 1, 0, 0];
+        captured.extend_from_bitslice(id.view_bits::<Lsb0>());
+        captured.push(id.count_ones() % 2 == 1);
+        captured.push(false);
+        // Second turnaround low, WAIT and final turnaround.
+        captured.extend(bits![0, 0, 1, 0, 1].iter().by_vals());
+        let reply = swd_response(&items, &captured);
+        assert_eq!(
+            parse_transfer_response(&reply[8..], Direction::Read),
+            Ok(id)
+        );
+        assert_eq!(
+            parse_transfer_response(&reply[next + 8..], Direction::Write),
+            Err(SwdTransferError::WaitResponse)
+        );
     }
 }
 

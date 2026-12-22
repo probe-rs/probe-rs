@@ -6,6 +6,9 @@ pub enum Command {
     #[default]
     None,
 
+    /// Release DO, clock SWDIO in on DI, then drive DO again.
+    SwdRead(usize),
+
     /// Output one or more (<= 7) TMS bits.
     TmsBits {
         bit_count: usize,
@@ -103,6 +106,7 @@ impl Command {
     pub fn len(&self) -> usize {
         match self {
             Self::None => 0,
+            Self::SwdRead(bits) => 6 + 3 * usize::from(*bits >= 8) + 2 * usize::from(bits % 8 != 0),
             Self::TmsBits { .. } | Self::TdiBits { .. } => 3,
 
             Self::TdiSequence {
@@ -125,6 +129,18 @@ impl Command {
     pub fn encode(&self, out: &mut Vec<u8>) {
         match self {
             Self::None => {}
+            Self::SwdRead(bits) => {
+                // MPSSE, LSB first on rising edges. Keep SK low across direction changes.
+                out.extend_from_slice(&[0x80, 0, 0x01]);
+                if *bits >= 8 {
+                    let [lo, hi] = ((bits / 8 - 1) as u16).to_le_bytes();
+                    out.extend_from_slice(&[0x28, lo, hi]);
+                }
+                if bits % 8 != 0 {
+                    out.extend_from_slice(&[0x2a, (bits % 8 - 1) as u8]);
+                }
+                out.extend_from_slice(&[0x80, 0x02, 0x03]);
+            }
             Self::TmsBits {
                 tms_bits,
                 tdi,
@@ -196,6 +212,7 @@ impl Command {
     pub fn add_captured_bits(&self, bits: &mut Vec<usize>) {
         let capture = match self {
             Self::None => false,
+            Self::SwdRead(_) => true,
 
             Self::TmsBits { capture, .. }
             | Self::TdiBits { capture, .. }
@@ -208,6 +225,12 @@ impl Command {
 
         match self {
             Self::None => {}
+            Self::SwdRead(count) => {
+                Self::add_bytes_to_captured_bits(bits, count / 8);
+                if count % 8 != 0 {
+                    bits.push(count % 8);
+                }
+            }
             Self::TmsBits { bit_count, .. } => bits.push(*bit_count),
             Self::TdiBits { bit_count, .. } => {
                 Self::add_data_bits_to_captured_bits(bits, *bit_count);
