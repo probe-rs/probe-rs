@@ -2,8 +2,8 @@ mod callstack;
 mod flat;
 
 use probe_rs::config::Registry;
-use probe_rs::probe::list::Lister;
 
+use crate::util::devices::DeviceFinder;
 use crate::util::flash::{build_loader, run_flash_download};
 use tracing::info;
 
@@ -37,9 +37,9 @@ enum ProfileType {
 }
 
 impl ProfileCmd {
-    pub fn run(self, registry: &mut Registry, lister: &Lister) -> anyhow::Result<()> {
+    pub fn run(self, registry: &mut Registry, devices: &DeviceFinder) -> anyhow::Result<()> {
         let (mut session, probe_options) =
-            self.run.probe_options.simple_attach(registry, lister)?;
+            self.run.probe_options.simple_attach(registry, devices)?;
 
         // Profiling runs without the RPC server, so the loader opens the files of this host.
         let loader = build_loader(

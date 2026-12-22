@@ -11,6 +11,8 @@ use crate::{Key, RpcResult, Session};
 // Separate from DebugProbeInfo because we can't serialize a &dyn ProbeFactory
 #[derive(Debug, Serialize, Deserialize, Clone, Schema, PartialEq)]
 pub struct DebugProbeEntry {
+    /// The name of the device in the configuration file of the server.
+    pub name: Option<String>,
     /// The name of the debug probe.
     pub identifier: String,
     /// How the probe is reached.
@@ -87,9 +89,27 @@ pub struct UsbProbeEntry {
     /// The serial number of the debug probe.
     pub serial_number: String,
 
-    /// USB bus ID and device address, if known.
+    /// The USB port, if known.
     /// See `probe_rs::probe::UsbProbeInfo::usb_location`.
-    pub usb_location: Option<(String, u8)>,
+    pub usb_location: Option<UsbLocation>,
+}
+
+/// A physical USB port of the server. See `probe_rs::probe::UsbLocation`.
+#[derive(Debug, Serialize, Deserialize, Clone, Schema, PartialEq)]
+pub struct UsbLocation {
+    pub bus: String,
+    pub ports: Vec<u8>,
+}
+
+impl Display for UsbLocation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-", self.bus.trim_start_matches('0'))?;
+        for (i, port) in self.ports.iter().enumerate() {
+            let separator = if i == 0 { "" } else { "." };
+            write!(f, "{separator}{port}")?;
+        }
+        Ok(())
+    }
 }
 
 impl Display for ProbeTransport {
@@ -120,6 +140,14 @@ impl Display for DebugProbeEntry {
 }
 
 impl DebugProbeEntry {
+    /// Selects this entry.
+    pub fn query(&self) -> DeviceQuery {
+        DeviceQuery {
+            name: self.name.clone(),
+            probe: Some(self.selector()),
+        }
+    }
+
     pub fn selector(&self) -> DebugProbeSelector {
         match &self.transport {
             ProbeTransport::Usb(usb) => DebugProbeSelector::Usb(UsbSelector {
@@ -136,11 +164,27 @@ impl DebugProbeEntry {
     }
 }
 
-pub type ListProbesResponse = RpcResult<Vec<DebugProbeEntry>>;
+/// The devices that the client may use.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Schema, PartialEq)]
+pub struct ProbeList {
+    pub probes: Vec<DebugProbeEntry>,
+    /// The named devices without a connected probe.
+    pub not_connected: Vec<String>,
+}
+
+pub type ListProbesResponse = RpcResult<ProbeList>;
+
+/// Selects devices of the server. An empty query selects every device.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Schema)]
+pub struct DeviceQuery {
+    /// The name of the device in the configuration file of the server.
+    pub name: Option<String>,
+    pub probe: Option<DebugProbeSelector>,
+}
 
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub struct SelectProbeRequest {
-    pub probe: Option<DebugProbeSelector>,
+    pub query: DeviceQuery,
 }
 
 #[derive(Debug, Serialize, Deserialize, Schema)]
@@ -207,9 +251,9 @@ pub struct UsbSelector {
     pub interface: Option<u8>,
     /// The the serial number of the debug probe to be used.
     pub serial_number: Option<String>,
-    /// USB bus ID and device address, if known.
+    /// The USB port, if known.
     /// See `probe_rs::probe::UsbProbeInfo::usb_location`.
-    pub usb_location: Option<(String, u8)>,
+    pub usb_location: Option<UsbLocation>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Schema)]
@@ -219,12 +263,14 @@ pub struct AttachRequest {
     /// the image is built for a different chip than the target.
     pub image: Option<ServerPath>,
     pub protocol: Option<WireProtocol>,
-    pub probe: DebugProbeEntry,
+    pub probe: DeviceQuery,
     pub speed: Option<u32>,
     pub connect_under_reset: bool,
     pub allow_erase_all: bool,
     pub resume_target: bool,
     pub wait_for_probe: Option<Duration>,
+    /// Cycle the USB power of the probe before the attach.
+    pub cycle_power: bool,
     /// Open the serial port to the target.
     pub target_serial: bool,
 }

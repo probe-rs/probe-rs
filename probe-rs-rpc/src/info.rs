@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chip::{JEP106Code, MemoryRegion};
 use crate::core_ops::WireCoreType;
-use crate::probe::{DebugProbeEntry, WireProtocol};
+use crate::probe::{DeviceQuery, WireProtocol};
 use crate::{Key, RpcResult, Session};
 
 /// Adjacent flash sectors of `blocksize` bytes each, at absolute addresses.
@@ -38,7 +38,7 @@ pub struct TargetMetadataRequest {
 
 #[derive(Clone, Serialize, Deserialize, Schema)]
 pub struct TargetInfoRequest {
-    pub probe: DebugProbeEntry,
+    pub probe: DeviceQuery,
     pub speed: Option<u32>,
     pub connect_under_reset: bool,
     pub target_sel: Option<u32>,

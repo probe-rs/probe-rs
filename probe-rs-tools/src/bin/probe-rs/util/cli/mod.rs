@@ -10,10 +10,7 @@ use ratatui::crossterm::style::Stylize;
 
 use crate::rpc::Key;
 use crate::rpc::RttClient;
-use crate::rpc::functions::probe::convert::{
-    from_wire_debug_probe_selector, to_wire_debug_probe_selector, to_wire_protocol,
-};
-use crate::util::pwr::power_reset;
+use crate::rpc::functions::probe::convert::{to_wire_device_query, to_wire_protocol};
 use crate::util::{
     common_options::{BinaryDownloadOptions, ProbeOptions},
     flash::CliProgressBars,
@@ -28,7 +25,8 @@ use probe_rs_rpc::CancelTopic;
 use probe_rs_rpc::flash::{BootInfo, DownloadOptions, FlashLayout, ProgressEvent};
 use probe_rs_rpc::format::FormatOptions;
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, DebugProbeEntry, DebugProbeSelector, SelectProbeResult,
+    AttachRequest, AttachResult, DebugProbeEntry, DeviceQuery, ProbeList, ProbeTransport,
+    SelectProbeResult,
 };
 use probe_rs_rpc::rtt_client::ScanRegion;
 use probe_rs_rpc::stack_trace::StackTrace;
@@ -88,8 +86,7 @@ pub async fn attach_outcome<T>(client: &RpcClient, result: AttachResult<T>) -> a
     }
 }
 
-/// Sends the chip description of `probe_options` to the server, selects the probe and cycles its
-/// power if `probe_options` say so.
+/// Sends the chip description of `probe_options` to the server and selects the probe.
 pub async fn attach_request(
     client: &RpcClient,
     mut probe_options: ProbeOptions,
@@ -109,9 +106,9 @@ pub async fn attach_request(
         client.load_chip_family(file).await?;
     }
 
-    let mut probe = match select_probe(
+    let probe = match select_probe(
         client,
-        probe_options.probe.map(to_wire_debug_probe_selector),
+        to_wire_device_query(probe_options.probe.into()),
         probe_options.non_interactive,
     )
     .await
@@ -123,21 +120,6 @@ pub async fn attach_request(
         }
     };
 
-    let mut wait_for_probe = probe_options.attach_timeout;
-    if probe_options.cycle_power {
-        power_reset(
-            from_wire_debug_probe_selector(probe.selector()),
-            Duration::from_secs(1),
-        )
-        .await?;
-        // The probe gets a new USB device address when it enumerates again.
-        if let probe_rs_rpc::probe::ProbeTransport::Usb(usb) = &mut probe.transport {
-            usb.usb_location = None;
-        }
-        // The probe is gone until it enumerates again and udev gives access to it.
-        wait_for_probe = wait_for_probe.max(Some(Duration::from_secs(10)));
-    }
-
     Ok(AttachRequest {
         chip: probe_options.chip,
         image: None,
@@ -147,7 +129,8 @@ pub async fn attach_request(
         connect_under_reset: probe_options.connect_under_reset,
         allow_erase_all: probe_options.allow_erase_all,
         resume_target,
-        wait_for_probe,
+        wait_for_probe: probe_options.attach_timeout,
+        cycle_power: probe_options.cycle_power,
         target_serial: probe_options.target_serial,
     })
 }
@@ -194,7 +177,9 @@ pub async fn with_slow_attach_feedback<F: Future>(attach: F) -> F::Output {
 /// missing probe) prints the hint, while a busy-but-accessible probe does not.
 async fn print_setup_hints_if_relevant(client: &RpcClient) {
     let relevant = match client.list_probes().await {
-        Ok(probes) => probes.is_empty() || probes.iter().any(|probe| probe.inaccessible),
+        Ok(ProbeList { probes, .. }) => {
+            probes.is_empty() || probes.iter().any(|probe| probe.inaccessible)
+        }
         // If we can't even list, something setup-related is plausible.
         Err(_) => true,
     };
@@ -203,26 +188,27 @@ async fn print_setup_hints_if_relevant(client: &RpcClient) {
     }
 }
 
+/// Returns the query of one device: `query`, or the choice of the user if `query` selects several.
 pub async fn select_probe(
     client: &RpcClient,
-    probe: Option<DebugProbeSelector>,
+    query: DeviceQuery,
     non_interactive: bool,
-) -> anyhow::Result<DebugProbeEntry> {
+) -> anyhow::Result<DeviceQuery> {
     use anyhow::Context as _;
     use std::io::Write as _;
 
-    match client.select_probe(probe).await? {
-        SelectProbeResult::Success(probe) => Ok(probe),
+    match client.select_probe(query.clone()).await? {
+        SelectProbeResult::Success(_) => Ok(query),
         SelectProbeResult::MultipleProbes(list) => {
             if non_interactive {
                 return Err(MultipleProbesFound {
-                    list: list.iter().map(|probe| probe.to_string()).collect(),
+                    list: describe_entries(&list),
                 }
                 .into());
             }
 
             eprintln!("Available Probes:");
-            for (i, probe_info) in list.iter().enumerate() {
+            for (i, probe_info) in describe_entries(&list).iter().enumerate() {
                 eprintln!("{i}: {probe_info}");
             }
 
@@ -238,7 +224,7 @@ pub async fn select_probe(
             if read == 0 {
                 eprintln!();
                 return Err(MultipleProbesFound {
-                    list: list.iter().map(|probe| probe.to_string()).collect(),
+                    list: describe_entries(&list),
                 }
                 .into());
             }
@@ -252,14 +238,38 @@ pub async fn select_probe(
                 .get(probe_idx)
                 .ok_or_else(|| anyhow::anyhow!("Probe not found"))?;
 
-            match client.select_probe(Some(probe.selector())).await? {
-                SelectProbeResult::Success(probe) => Ok(probe),
-                SelectProbeResult::MultipleProbes(_) => {
-                    anyhow::bail!("Did not expect multiple probes")
-                }
-            }
+            Ok(probe.query())
         }
     }
+}
+
+/// Describes `entries` for a list. Names are shown if there are any, and USB ports only for probes
+/// that look the same without them.
+pub fn describe_entries(entries: &[DebugProbeEntry]) -> Vec<String> {
+    let has_names = entries.iter().any(|entry| entry.name.is_some());
+    let name = |entry: &DebugProbeEntry| entry.name.clone().unwrap_or("(unknown)".to_owned());
+    let width = entries.iter().map(|entry| name(entry).len()).max();
+    let width = width.unwrap_or_default();
+
+    entries
+        .iter()
+        .map(|entry| {
+            let mut line = entry.to_string();
+            let looks_same = |other: &&DebugProbeEntry| {
+                other.transport != entry.transport && other.to_string() == line
+            };
+            if entries.iter().find(looks_same).is_some()
+                && let ProbeTransport::Usb(usb) = &entry.transport
+                && let Some(location) = &usb.usb_location
+            {
+                line += &format!(" on USB port {location}");
+            }
+            if has_names {
+                line = format!("{:width$}  {line}", name(entry));
+            }
+            line
+        })
+        .collect()
 }
 
 /// More than one probe matched, and interactive selection was disabled.
@@ -276,7 +286,7 @@ impl std::fmt::Display for MultipleProbesFound {
         }
         write!(
             f,
-            "\nUse '--probe VID:PID' or '--probe VID:PID:Serial' to select one."
+            "\nUse '--probe NAME', '--probe VID:PID' or '--probe VID:PID:Serial' to select one."
         )
     }
 }
@@ -285,7 +295,7 @@ impl std::error::Error for MultipleProbesFound {}
 
 /// No probe matched the selector / listing.
 #[derive(Debug, thiserror::Error)]
-#[error("Probe not found")]
+#[error("Probe not found. It may be in use by another program.")]
 pub struct ProbeNotFound;
 
 /// The selected probe is held by another session.
@@ -592,4 +602,54 @@ where
     };
 
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use probe_rs_rpc::probe::{UsbLocation, UsbProbeEntry};
+
+    fn entry(name: Option<&str>, serial_number: &str, port: u8) -> DebugProbeEntry {
+        DebugProbeEntry {
+            name: name.map(str::to_owned),
+            identifier: "DAP".to_owned(),
+            transport: ProbeTransport::Usb(UsbProbeEntry {
+                vendor_id: 0x0d28,
+                product_id: 0x0204,
+                interface: None,
+                serial_number: serial_number.to_owned(),
+                usb_location: Some(UsbLocation {
+                    bus: "001".to_owned(),
+                    ports: vec![4, port],
+                }),
+            }),
+            probe_type: "CMSIS-DAP".to_owned(),
+            inaccessible: false,
+        }
+    }
+
+    #[test]
+    fn the_usb_port_is_shown_for_probes_that_look_the_same() {
+        let entries = [entry(None, "A", 1), entry(None, "", 2), entry(None, "", 3)];
+        assert_eq!(
+            describe_entries(&entries),
+            [
+                "DAP -- 0d28:0204:A (CMSIS-DAP)",
+                "DAP -- 0d28:0204: (CMSIS-DAP) on USB port 1-4.2",
+                "DAP -- 0d28:0204: (CMSIS-DAP) on USB port 1-4.3",
+            ]
+        );
+    }
+
+    #[test]
+    fn names_are_shown_if_there_are_any() {
+        let entries = [entry(Some("microbit"), "A", 1), entry(None, "B", 2)];
+        assert_eq!(
+            describe_entries(&entries),
+            [
+                "microbit   DAP -- 0d28:0204:A (CMSIS-DAP)",
+                "(unknown)  DAP -- 0d28:0204:B (CMSIS-DAP)",
+            ]
+        );
+    }
 }
