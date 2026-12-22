@@ -340,7 +340,7 @@ impl ExceptionReason {
             }
             ExceptionReason::MemoryManagementFault => {
                 if let Some(source) = Cfsr(memory.read_word_32(Cfsr::get_mmio_address())?)
-                    .usage_fault_description()?
+                    .memory_management_fault_description(memory)?
                 {
                     Ok(source)
                 } else {
@@ -641,4 +641,30 @@ fn get_stack_frame_return_address(stackframe_registers: &DebugRegisters) -> Resu
         .try_into()?;
 
     Ok(return_address)
+}
+
+#[cfg(test)]
+mod test {
+    use probe_rs::test::MockMemory;
+
+    use super::ArmV8MExceptionHandler;
+    use crate::exception_handling::ExceptionInterface;
+
+    #[test]
+    fn mem_manage_fault_names_its_cause() {
+        let mut memory = MockMemory::new();
+        // CFSR: DACCVIOL and MMARVALID
+        memory.add_word_range(0xe000_ed28, &[0x82]);
+        // MMFAR
+        memory.add_word_range(0xe000_ed34, &[0x2000_1234]);
+
+        let description = ArmV8MExceptionHandler
+            .exception_description(4, &mut memory)
+            .unwrap();
+
+        assert_eq!(
+            description,
+            "MemManage Fault(Data access violation) at location: 0x20001234"
+        );
+    }
 }
