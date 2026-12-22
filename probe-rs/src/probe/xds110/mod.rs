@@ -38,7 +38,7 @@ use crate::{
     probe::{
         DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector, JtagChain,
         JtagChainAccess, JtagChainState, ProbeCreationError, ProbeError, ProbeFactory, ResetLine,
-        SwdProbe, WireProtocol,
+        SwdProbe, UsbLocation, WireProtocol,
         list::{ProbeListItem, usb_probe_accessibility},
         usb_util::{BulkReadExt, BulkWriteExt},
     },
@@ -215,7 +215,8 @@ impl ProbeFactory for Xds110Factory {
                     &Xds110Factory,
                     Some(interface),
                     false,
-                );
+                )
+                .with_usb_location(UsbLocation::of(&device));
                 Some(ProbeListItem {
                     info,
                     accessibility: usb_probe_accessibility(&device),

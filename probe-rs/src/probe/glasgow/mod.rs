@@ -7,9 +7,9 @@ use crate::probe::{Pins, ResetLine};
 
 use super::{
     BatchError, BatchExecutionError, BitSequence, CommandResult, DebugProbe, DebugProbeError,
-    DebugProbeInfo, DebugProbeSelector, ProbeFactory, ProbeTransport, Results, UsbProbeInfo,
-    UsbSelector, WireProtocol,
-    list::ProbeListItem,
+    DebugProbeInfo, DebugProbeSelector, ProbeCreationError, ProbeFactory, ProbeTransport, Results,
+    UsbLocation, WireProtocol,
+    list::{ProbeListItem, usb_probe_accessibility},
     swd::{Direction, Port, SwdBatch, SwdOp, SwdProbe, SwdTransferError},
 };
 
@@ -57,35 +57,32 @@ impl ProbeFactory for GlasgowFactory {
             _ => {}
         }
 
-        // Return exactly the specified probe, if it has the option string (which is referred to
-        // here as the serial number).
-        if let Some(DebugProbeSelector::Usb(UsbSelector {
-            vendor_id,
-            product_id,
-            serial_number: serial_number @ Some(_),
-            interface,
-            usb_location: _,
-        })) = selector
-            && *vendor_id == usb::VID_QIHW
-            && *product_id == usb::PID_GLASGOW
-        {
-            // The probe is built from the selector, so there is no enumerated device to check
-            // accessibility against here.
-            return vec![ProbeListItem::accessible(DebugProbeInfo {
-                identifier: "Glasgow".to_owned(),
-                transport: ProbeTransport::Usb(UsbProbeInfo {
-                    vendor_id: *vendor_id,
-                    product_id: *product_id,
-                    serial_number: serial_number.clone(),
-                    is_hid_interface: false,
-                    interface: *interface,
-                    usb_location: None,
-                }),
-                probe_factory: &Self,
-            })];
-        }
-
-        vec![]
+        let Some(DebugProbeSelector::Usb(selector)) = selector else {
+            return vec![];
+        };
+        let device = match usb::SelectedDevice::find(selector) {
+            Ok(device) => device.info,
+            Err(ProbeCreationError::NotFound) => return vec![],
+            Err(error) => {
+                tracing::warn!("Invalid Glasgow selector {selector}: {error}");
+                return vec![];
+            }
+        };
+        // Return exactly the specified probe, with the option string (which is referred to here
+        // as the serial number).
+        let info = DebugProbeInfo::new(
+            "Glasgow",
+            selector.vendor_id,
+            selector.product_id,
+            selector.serial_number.clone(),
+            &Self,
+            selector.interface,
+            false,
+        );
+        vec![ProbeListItem {
+            info: info.with_usb_location(UsbLocation::of(&device)),
+            accessibility: usb_probe_accessibility(&device),
+        }]
     }
 }
 

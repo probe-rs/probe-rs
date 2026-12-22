@@ -19,16 +19,15 @@ use figment2::providers::{Data, Format as _, Json, Toml, Yaml};
 use figment2::value::Value;
 use itertools::Itertools;
 use probe_rs::config::Registry;
-use probe_rs::probe::list::{AllProbesLister, Lister};
+use probe_rs::probe::list::AllProbesLister;
 use report::Report;
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, UtcOffset};
 
 use crate::rpc::functions::RpcApp;
-use crate::rpc::probe_broker::ProbeBroker;
 use crate::util::cli::FirmwareExited;
+use crate::util::devices::{DeviceFinder, Devices};
 use crate::util::logging::setup_logging;
-use crate::util::probe_config::{ConfiguredLister, ProbeConfigs};
 use probe_rs_rpc_client::{RemoteParams, RpcClient};
 
 const MAX_LOG_FILES: usize = 20;
@@ -67,8 +66,8 @@ pub(crate) struct Config {
     /// A named set of `--key=value` pairs.
     pub presets: HashMap<String, ConfigPreset>,
 
-    /// Settings for each probe, keyed by probe selector.
-    pub probes: ProbeConfigs,
+    /// The devices of this machine, by name.
+    pub devices: Devices,
 }
 
 #[derive(clap::Parser)]
@@ -137,19 +136,27 @@ struct Cli {
 
 impl Cli {
     async fn run(self, client: RpcClient, config: Config, utc_offset: UtcOffset) -> Result<()> {
-        let lister = Lister::with_lister(Box::new(ConfiguredLister::new(
-            AllProbesLister::new(),
-            config.probes.clone(),
-        )));
+        let devices = DeviceFinder::new(
+            Arc::new(AllProbesLister::new()),
+            Arc::new(config.devices.clone()),
+            rpc::functions::ProbeAccess::All,
+        );
         let mut registry = Registry::from_builtin_families();
         match self.subcommand {
             Subcommand::DapServer(cmd) => {
                 let log_path = self.log_file.as_deref();
-                cmd::dap_server::run(cmd, Some(client), None, config.probes, utc_offset, log_path)
-                    .await
+                cmd::dap_server::run(
+                    cmd,
+                    Some(client),
+                    None,
+                    config.devices,
+                    utc_offset,
+                    log_path,
+                )
+                .await
             }
             #[cfg(feature = "remote")]
-            Subcommand::Serve(cmd) => cmd.run(config.server, config.probes).await,
+            Subcommand::Serve(cmd) => cmd.run(config.server, config.devices, self.log_file).await,
             Subcommand::List(cmd) => cmd.run(client).await,
             Subcommand::Info(cmd) => cmd.run(client).await,
             Subcommand::Gdb(cmd) => cmd.run(client).await,
@@ -160,14 +167,14 @@ impl Cli {
             Subcommand::Attach(cmd) => cmd.run(client, utc_offset).await,
             Subcommand::Verify(cmd) => cmd.run(client).await,
             Subcommand::Erase(cmd) => cmd.run(client).await,
-            Subcommand::Trace(cmd) => cmd.run(&mut registry, &lister),
-            Subcommand::Itm(cmd) => cmd.run(&mut registry, &lister),
+            Subcommand::Trace(cmd) => cmd.run(&mut registry, &devices),
+            Subcommand::Itm(cmd) => cmd.run(&mut registry, &devices),
             Subcommand::Chip(cmd) => cmd.run(client).await,
-            Subcommand::Benchmark(cmd) => cmd.run(&mut registry, &lister),
-            Subcommand::Profile(cmd) => cmd.run(&mut registry, &lister),
+            Subcommand::Benchmark(cmd) => cmd.run(&mut registry, &devices),
+            Subcommand::Profile(cmd) => cmd.run(&mut registry, &devices),
             Subcommand::Read(cmd) => cmd.run(client).await,
             Subcommand::Write(cmd) => cmd.run(client).await,
-            Subcommand::Complete(cmd) => cmd.run(&lister),
+            Subcommand::Complete(cmd) => cmd.run(&devices),
             Subcommand::Mi(cmd) => cmd.run(client).await,
         }
     }
@@ -333,10 +340,18 @@ fn multicall_check(args: &[OsString], want: &str) -> Option<Vec<OsString>> {
     None
 }
 
+#[cfg(feature = "remote")]
+#[global_allocator]
+static ALLOCATOR: util::memory_limit::LimitedAllocator = util::memory_limit::LimitedAllocator;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
+        #[cfg(feature = "remote")]
+        Err(error) if error.is::<cmd::serve::worker::TimeLimitReached>() => {
+            ExitCode::from(cmd::serve::worker::TIME_LIMIT_EXIT_CODE)
+        }
         Err(error) => {
             if let Some(error) = error.downcast_ref::<FirmwareExited>() {
                 // not a probe-rs error, don't print "Error:"
@@ -364,6 +379,15 @@ async fn run() -> Result<()> {
 
     let args: Vec<_> = std::env::args_os().collect();
 
+    #[cfg(target_os = "linux")]
+    if let Some(args) = multicall_check(&args, util::pwr::POWER_CYCLE_PROCESS) {
+        return util::pwr::run_power_cycle_process(&args);
+    }
+    #[cfg(feature = "remote")]
+    if let Some(args) = multicall_check(&args, cmd::serve::worker::WORKER_PROCESS) {
+        return cmd::serve::worker::run_worker(args.get(1).map(Path::new)).await;
+    }
+
     let config = load_config().context("Failed to load configuration.")?;
 
     // Special-case `cargo-embed` and `cargo-flash`.
@@ -390,6 +414,10 @@ async fn run() -> Result<()> {
         cli.log_file = Some(location);
     };
     let log_path = cli.log_file.clone();
+    if let Some(log_path) = &log_path {
+        // The logger appends, because the processes of `probe-rs serve` share the file.
+        fs::File::create(log_path)?;
+    }
 
     let _logger_guard = if matches!(cli.subcommand, Subcommand::DapServer(_)) {
         // The DAP server has special logging requirements, so skip initializing the logger for it.
@@ -423,13 +451,13 @@ async fn run() -> Result<()> {
             cmd,
             None,
             connection_params,
-            config.probes,
+            config.devices,
             utc_offset,
             log_path,
         )
         .await
     } else {
-        run_app(connection_params, config.probes.clone(), async |client| {
+        run_app(connection_params, config.devices.clone(), async |client| {
             anyhow::ensure!(
                 client.is_local_session() || cli.subcommand.is_remote_cmd(),
                 "The subcommand is not supported in remote mode."
@@ -451,7 +479,7 @@ async fn run() -> Result<()> {
 /// Runs the callback using either a local or remote RPC client.
 async fn run_app<R>(
     #[cfg_attr(not(feature = "remote"), expect(unused_variables))] connection_params: RemoteParams,
-    probe_configs: ProbeConfigs,
+    devices: Devices,
     cb: impl AsyncFnOnce(RpcClient) -> Result<R>,
 ) -> Result<R> {
     #[cfg(feature = "remote")]
@@ -470,11 +498,10 @@ async fn run_app<R>(
     }
 
     // Create a local server to run commands against.
-    let probe_broker = Arc::new(ProbeBroker::new_with_config(probe_configs));
     let (local_server, tx, rx) = RpcApp::create_server(
         16,
         rpc::functions::ProbeAccess::All,
-        probe_broker,
+        devices,
         rpc::functions::HostFiles::Allow,
     );
     let handle = tokio::spawn(async move { local_server.run().await });

@@ -1,37 +1,35 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use postcard_rpc::{header::VarHeader, server::Sender};
 use probe_rs::config::TargetSelector;
 use probe_rs::meta::ImageChip;
-use probe_rs::probe::{
-    DebugProbeSelector, Probe,
-    list::{Lister, default_probe_index},
-};
+use probe_rs::probe::{DebugPort, DebugProbeInfo, Probe, ProbeTransport};
 use probe_rs_rpc::file::ServerPath;
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, DebugProbeEntry, ListProbesResponse, SelectProbeRequest,
+    AttachRequest, AttachResult, ListProbesResponse, ProbeList, SelectProbeRequest,
     SelectProbeResponse, SelectProbeResult, WireProtocol,
 };
 
 use crate::rpc::SharedTargetSerial;
-use crate::rpc::functions::{RpcContext, RpcSpawnContext, WireTxImpl};
-use crate::rpc::probe_broker::ProbeLease;
+use crate::rpc::functions::{HostFiles, RpcContext, RpcSpawnContext, WireTxImpl, convert::lift};
+use crate::rpc::probe_lock::{LockScope, ProbeLock};
 use crate::util::common_options::{
-    LoadedProbeOptions, OPEN_RETRY_INTERVAL, OperationError, ProbeOptions,
+    LoadedProbeOptions, OPEN_RETRY_INTERVAL, OperationError, ProbeOptions, is_access_denied,
     probe_may_become_available,
 };
-use crate::util::probe_config::SerialConfig;
+use crate::util::device_settings::SerialConfig;
+use crate::util::devices::{Device, DeviceFinder, DeviceQuery};
+use crate::util::pwr::power_cycle;
 use probe_rs_rpc::{AttachEndpoint, RpcResult};
 
 pub fn list_probes(ctx: &mut RpcContext, _header: VarHeader, _request: ()) -> ListProbesResponse {
-    let lister = ctx.lister();
-    let probes = lister.list_all_with_access();
-
-    Ok(probes
-        .into_iter()
-        .map(convert::to_wire_debug_probe_entry)
-        .collect::<Vec<_>>())
+    let found = ctx.devices().find(&DeviceQuery::default());
+    Ok(ProbeList {
+        not_connected: ctx.devices().not_connected(&found),
+        probes: convert::to_wire_probe_entries(&found),
+    })
 }
 
 pub async fn select_probe(
@@ -39,26 +37,20 @@ pub async fn select_probe(
     _header: VarHeader,
     request: SelectProbeRequest,
 ) -> SelectProbeResponse {
-    let lister = ctx.lister();
+    let query = convert::from_wire_device_query(request.query);
+    let devices = ctx.devices().find(&query);
+    let mut entries = convert::to_wire_probe_entries(&devices);
+    match devices.len() {
+        0 => Err(not_found(&query).into()),
+        1 => Ok(SelectProbeResult::Success(entries.swap_remove(0))),
+        _ => Ok(SelectProbeResult::MultipleProbes(entries)),
+    }
+}
 
-    let mut list = lister.list_with_access(
-        request
-            .probe
-            .as_ref()
-            .map(|sel| convert::from_wire_debug_probe_selector(sel.clone()))
-            .as_ref(),
-    );
-
-    match default_probe_index(list.iter().map(|item| &item.info)) {
-        Some(index) => Ok(SelectProbeResult::Success(
-            convert::to_wire_debug_probe_entry(list.swap_remove(index)),
-        )),
-        None if list.is_empty() => Err(OperationError::NoProbesFound.into()),
-        None => Ok(SelectProbeResult::MultipleProbes(
-            list.into_iter()
-                .map(convert::to_wire_debug_probe_entry)
-                .collect(),
-        )),
+fn not_found(query: &DeviceQuery) -> OperationError {
+    match &query.name {
+        Some(name) => OperationError::DeviceNotConnected { name: name.clone() },
+        None => OperationError::NoProbesFound,
     }
 }
 
@@ -79,37 +71,32 @@ async fn attach_impl(ctx: RpcSpawnContext, request: AttachRequest) -> RpcResult<
         Some(path) => read_image_chip(&ctx, path).await?,
         None => None,
     };
-    let selector = convert::from_wire_debug_probe_selector(request.probe.selector());
-    // The serial settings of this machine apply, if the client asks for the port.
-    let serial_config = request
-        .target_serial
-        .then(|| ctx.probe_broker().probe_configs().resolve(&selector).serial);
-    let wait_for_probe = request.wait_for_probe.unwrap_or(Duration::ZERO);
+    let open_options = OpenOptions::from(&request);
+    let query = convert::from_wire_device_query(request.probe);
     // The attempts share the serial port, so that the port opens only once.
     let target_serial = Arc::new(OnceLock::new());
 
     let attempt = {
         let ctx = ctx.clone();
-        let selector = selector.clone();
         let target_serial = target_serial.clone();
-        move || {
+        move |device: &Device| {
             attach_once(
                 ctx.clone(),
                 probe_options.clone(),
                 image_chip.as_ref(),
-                selector.clone(),
+                device,
                 request.resume_target,
-                serial_config.as_ref(),
+                request.target_serial,
                 &target_serial,
             )
         }
     };
 
-    let opened = open_with_retry(&ctx, &selector, wait_for_probe, "attach", attempt).await?;
+    let opened = open_with_retry(&ctx, query, open_options, "attach", attempt).await?;
     let result = match opened.into_opened() {
-        Ok((session, lease)) => {
+        Ok((session, lock)) => {
             let target_serial = target_serial.get().cloned().flatten();
-            AttachResult::Success(ctx.set_session(*session, target_serial, lease).await)
+            AttachResult::Success(ctx.set_session(*session, target_serial, lock).await)
         }
         Err(failure) => failure,
     };
@@ -126,8 +113,8 @@ pub(super) enum OpenFailure {
 
 /// The result of [`open_with_retry`].
 pub(super) enum OpenResult<T> {
-    /// The attempt opened the probe. The lease keeps it for the caller.
-    Opened(T, ProbeLease),
+    /// The attempt opened the probe. The lock keeps it for the caller.
+    Opened(T, ProbeLock),
     /// Another user kept the probe for the whole wait.
     InUse,
     /// The last attempt failed.
@@ -138,9 +125,9 @@ pub(super) enum OpenResult<T> {
 
 impl<T> OpenResult<T> {
     /// Returns the opened value, or the failure as an [`AttachResult`].
-    pub(super) fn into_opened<S>(self) -> Result<(T, ProbeLease), AttachResult<S>> {
+    pub(super) fn into_opened<S>(self) -> Result<(T, ProbeLock), AttachResult<S>> {
         match self {
-            OpenResult::Opened(value, lease) => Ok((value, lease)),
+            OpenResult::Opened(value, lock) => Ok((value, lock)),
             OpenResult::InUse => Err(AttachResult::ProbeInUse),
             OpenResult::Failed(error) => Err(match *error {
                 OperationError::AttachingFailed {
@@ -157,76 +144,195 @@ impl<T> OpenResult<T> {
     }
 }
 
-/// Leases the probe of `selector`, then runs `attempt` until it opens the probe, the probe
-/// fails for good, or `wait_for_probe` runs out. `operation` names the operation in the
-/// error when the request is cancelled.
-pub(super) async fn open_with_retry<T: Send + 'static>(
-    ctx: &RpcSpawnContext,
-    selector: &DebugProbeSelector,
+/// How [`open_with_retry`] opens a probe.
+#[derive(Default)]
+pub(super) struct OpenOptions {
     wait_for_probe: Duration,
-    operation: &str,
-    attempt: impl Fn() -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static,
-) -> RpcResult<OpenResult<T>> {
-    let cancel = ctx.cancellation_token();
-    let cancelled = || Err(format!("{operation} cancelled").into());
+    /// Cycle the USB power of the probe before the first attempt.
+    cycle_power: bool,
+}
 
-    let acquire = ctx.probe_broker().acquire(selector.clone());
-    let lease = tokio::select! {
-        granted = tokio::time::timeout(wait_for_probe, acquire) => match granted {
-            Ok(lease) => lease,
-            Err(_) => return Ok(OpenResult::InUse),
-        },
-        _ = cancel.cancelled() => return cancelled(),
-    };
-
-    let attempt = Arc::new(attempt);
-    let start = Instant::now();
-
-    loop {
-        let result = {
-            let attempt = attempt.clone();
-            tokio::task::spawn_blocking(move || attempt())
-                .await
-                .unwrap()?
-        };
-
-        // Only the outcome of the last attempt is reported, so that the caller
-        // learns why the probe is unusable now, not why it was earlier.
-        let failure = match result {
-            Ok(opened) => return Ok(OpenResult::Opened(opened, lease)),
-            Err(OpenFailure::ProbeGone) => None,
-            Err(OpenFailure::Failed(error)) => Some(error),
-        };
-
-        let broken = failure
-            .as_deref()
-            .is_some_and(|error| !probe_may_become_available(error));
-
-        let elapsed = start.elapsed();
-        if broken || elapsed >= wait_for_probe {
-            return Ok(match failure {
-                Some(error) => OpenResult::Failed(error),
-                None => OpenResult::Gone,
-            });
-        }
-
-        tokio::select! {
-            _ = tokio::time::sleep(OPEN_RETRY_INTERVAL.min(wait_for_probe - elapsed)) => {}
-            _ = cancel.cancelled() => return cancelled(),
+impl From<&AttachRequest> for OpenOptions {
+    fn from(request: &AttachRequest) -> Self {
+        Self {
+            wait_for_probe: request.wait_for_probe.unwrap_or_default(),
+            cycle_power: request.cycle_power,
         }
     }
 }
 
-/// Opens the probe of `selector` once.
+/// How long [`open_with_retry`] waits at least for a probe after a power cycle. The probe
+/// enumerates again, and udev gives access to it.
+const POWER_CYCLE_WAIT: Duration = Duration::from_secs(10);
+
+/// How long a power cycle turns the USB port off.
+const POWER_OFF_TIME: Duration = Duration::from_secs(1);
+
+/// Finds and locks the device of `query`, then runs `attempt` until it opens the probe, the
+/// probe fails for good, or the wait of `options` runs out. `operation` names the operation in the
+/// error when the request is cancelled.
+pub(super) async fn open_with_retry<T: Send + 'static>(
+    ctx: &RpcSpawnContext,
+    query: DeviceQuery,
+    options: OpenOptions,
+    operation: &str,
+    attempt: impl Fn(&Device) -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static,
+) -> RpcResult<OpenResult<T>> {
+    let mut port = None;
+    let mut retry = Retry {
+        operation,
+        wait_for_probe: options.wait_for_probe,
+        wait_for_access: Duration::ZERO,
+    };
+    if options.cycle_power {
+        if !ctx.cycle_power_allowed() {
+            return Err("The server does not allow you to cycle the power of a probe.".into());
+        }
+        let start = Instant::now();
+        let cycle_power = |device: &Device| {
+            let result = power_cycle(device.probe(), POWER_OFF_TIME);
+            lift(result.context("Failed to cycle the power of the probe"))?;
+            Ok(Ok(device.debug_port()))
+        };
+        let cycled = retry
+            .run(ctx, &query, None, LockScope::Probe, cycle_power)
+            .await?;
+        // Another probe must not take its place while it is away.
+        port = match cycled {
+            OpenResult::Opened(port, _) => Some(port),
+            OpenResult::InUse => return Ok(OpenResult::InUse),
+            OpenResult::Failed(error) => return Ok(OpenResult::Failed(error)),
+            OpenResult::Gone => return Ok(OpenResult::Gone),
+        };
+        let remaining = options.wait_for_probe.saturating_sub(start.elapsed());
+        retry.wait_for_probe = remaining.max(POWER_CYCLE_WAIT);
+        retry.wait_for_access = POWER_CYCLE_WAIT;
+    }
+    retry
+        .run(ctx, &query, port.as_ref(), LockScope::Target, attempt)
+        .await
+}
+
+struct Retry<'a> {
+    /// The name of the operation in the error when the request is cancelled.
+    operation: &'a str,
+    wait_for_probe: Duration,
+    /// How long udev can take to give access to the probe.
+    wait_for_access: Duration,
+}
+
+impl Retry<'_> {
+    async fn run<T: Send + 'static>(
+        &self,
+        ctx: &RpcSpawnContext,
+        query: &DeviceQuery,
+        port: Option<&DebugPort>,
+        scope: LockScope,
+        attempt: impl Fn(&Device) -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static,
+    ) -> RpcResult<OpenResult<T>> {
+        let cancel = ctx.cancellation_token();
+        let attempt = Arc::new(attempt);
+        let start = Instant::now();
+
+        loop {
+            // Only the outcome of the last attempt is reported, so that the caller
+            // learns why the probe is unusable now, not why it was earlier.
+            let result = open_once(ctx, query, port, scope, attempt.clone()).await?;
+
+            let elapsed = start.elapsed();
+            let done = match &result {
+                OpenResult::Opened(..) => true,
+                OpenResult::Failed(error) => {
+                    let gets_access = elapsed < self.wait_for_access && is_access_denied(error);
+                    !gets_access && !probe_may_become_available(error)
+                }
+                OpenResult::InUse | OpenResult::Gone => false,
+            };
+            if done || elapsed >= self.wait_for_probe {
+                return Ok(result);
+            }
+
+            tokio::select! {
+                _ = tokio::time::sleep(OPEN_RETRY_INTERVAL.min(self.wait_for_probe - elapsed)) => {}
+                _ = cancel.cancelled() => return Err(format!("{} cancelled", self.operation).into()),
+            }
+        }
+    }
+}
+
+async fn open_once<T: Send + 'static>(
+    ctx: &RpcSpawnContext,
+    query: &DeviceQuery,
+    port: Option<&DebugPort>,
+    scope: LockScope,
+    attempt: Arc<impl Fn(&Device) -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static>,
+) -> RpcResult<OpenResult<T>> {
+    let Some(device) = find_device(ctx, query, port).await? else {
+        return Ok(OpenResult::Gone);
+    };
+    if ctx.host_files != HostFiles::Allow && reaches_other_debug_ports(device.probe()) {
+        return Err(
+            "The CMSIS-DAP v1 interface of this probe also reaches its other targets. Select a \
+             CMSIS-DAP v2 interface."
+                .into(),
+        );
+    }
+    let Some(lock) = ctx.lock_probe(device.probe(), scope)? else {
+        return Ok(OpenResult::InUse);
+    };
+
+    // The attempt runs on when the client disconnects, so it keeps the lock until then.
+    let (result, lock) = tokio::task::spawn_blocking(move || (attempt(&device), lock))
+        .await
+        .unwrap();
+    let result = match result? {
+        Ok(opened) => OpenResult::Opened(opened, lock),
+        Err(OpenFailure::ProbeGone) => OpenResult::Gone,
+        Err(OpenFailure::Failed(error)) => OpenResult::Failed(error),
+    };
+    Ok(result)
+}
+
+/// Whether `probe` is the only HID interface of a probe that connects to several targets. The lock
+/// does not keep its user away from the targets of the other interfaces.
+fn reaches_other_debug_ports(probe: &DebugProbeInfo) -> bool {
+    matches!(
+        &probe.transport,
+        ProbeTransport::Usb(usb) if usb.is_hid_interface && usb.target_interface.is_some()
+    )
+}
+
+/// Finds the device of `query` among the devices that the client may use. Fails if there are
+/// several. After a power cycle, `port` limits the search to the same probe.
+pub(super) async fn find_device(
+    ctx: &RpcSpawnContext,
+    query: &DeviceQuery,
+    port: Option<&DebugPort>,
+) -> RpcResult<Option<Device>> {
+    let mut devices = tokio::task::spawn_blocking({
+        let finder = ctx.devices().clone();
+        let query = query.clone();
+        move || finder.find(&query)
+    })
+    .await
+    .unwrap();
+    devices.retain(|device| port.is_none_or(|port| device.debug_port() == *port));
+
+    if devices.len() > 1 {
+        return Err(OperationError::MultipleProbesFound { list: devices }.into());
+    }
+    Ok(devices.pop())
+}
+
+/// Opens `device` once.
 pub(super) fn open_probe(
-    lister: &Lister,
+    devices: &DeviceFinder,
     loaded: &LoadedProbeOptions,
-    selector: &DebugProbeSelector,
+    device: &Device,
 ) -> Result<Probe, OpenFailure> {
-    match loaded.attach_probe(lister) {
+    match loaded.open_device(devices, device) {
         Ok(probe) => Ok(probe),
-        Err(OperationError::NoProbesFound) => Err(OpenFailure::ProbeGone),
-        Err(_) if lister.list_with_access(Some(selector)).is_empty() => Err(OpenFailure::ProbeGone),
+        Err(_) if !devices.is_listed(device) => Err(OpenFailure::ProbeGone),
         Err(error) => Err(OpenFailure::Failed(Box::new(error))),
     }
 }
@@ -235,16 +341,13 @@ fn attach_once(
     ctx: RpcSpawnContext,
     probe_options: ProbeOptions,
     image_chip: Option<&ImageChip>,
-    selector: DebugProbeSelector,
+    device: &Device,
     resume_target: bool,
-    serial_config: Option<&SerialConfig>,
+    open_serial: bool,
     target_serial: &OnceLock<Option<SharedTargetSerial>>,
 ) -> RpcResult<Result<Box<probe_rs::Session>, OpenFailure>> {
-    use crate::rpc::functions::convert::lift;
-
-    let lister = ctx.lister();
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.load(&mut registry)?;
+    let loaded = probe_options.with_device(device).load(&mut registry)?;
     // Detection comes first, and the image chip is the fallback.
     let target = loaded.get_target_selector()?;
     let target = match (target, image_chip) {
@@ -258,12 +361,13 @@ fn attach_once(
         (target, _) => target,
     };
 
-    let mut probe = match open_probe(&lister, &loaded, &selector) {
+    let mut probe = match open_probe(ctx.devices(), &loaded, device) {
         Ok(probe) => probe,
         Err(failure) => return Ok(Err(failure)),
     };
 
-    if let Some(config) = serial_config {
+    if open_serial {
+        let config = &device.settings.serial;
         // Open the serial port before attach, so that it receives the output after a reset.
         target_serial.get_or_init(|| open_target_serial(&mut probe, config));
     }
@@ -305,14 +409,14 @@ fn open_target_serial(probe: &mut Probe, config: &SerialConfig) -> Option<Shared
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::rpc::functions::{HostFiles, RpcApp};
-    use crate::rpc::probe_broker::ProbeBroker;
+    use crate::rpc::probe_lock::ProbeLocks;
     use crate::util::busy_lister::BusyLister;
     use probe_rs::architecture::arm::FullyQualifiedApAddress;
     use probe_rs::integration::{FakeProbe, Operation, ProbeLister};
-    use probe_rs::probe::list::ProbeListItem;
+    use probe_rs_rpc::probe::{DebugProbeSelector as WireSelector, DeviceQuery as WireDeviceQuery};
     use probe_rs_rpc_client::{ClientError, RpcClient, TransportError};
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -326,7 +430,7 @@ mod tests {
     }
 
     /// A busy probe that answers an attach to the test chip.
-    fn busy_lister(free_after: usize) -> BusyLister {
+    pub(crate) fn busy_lister(free_after: usize) -> BusyLister {
         let probe = FakeProbe::with_mocked_core_and_binary(program_binary().as_path());
         probe.expect_operation(Operation::ReadRawApRegister {
             ap: FullyQualifiedApAddress::v1_with_default_dp(1),
@@ -348,20 +452,30 @@ mod tests {
         send_attach(lister, HostFiles::Allow, request).await
     }
 
+    /// Selects `probe` without a name.
+    fn test_query(probe: &DebugProbeInfo) -> WireDeviceQuery {
+        WireDeviceQuery {
+            name: None,
+            probe: Some(convert::to_wire_debug_probe_selector(probe.into())),
+        }
+    }
+
     /// An attach request for the test chip on the probe of `lister`.
-    fn test_request(lister: &BusyLister, wait_for_probe: Option<Duration>) -> AttachRequest {
+    pub(crate) fn test_request(
+        lister: &BusyLister,
+        wait_for_probe: Option<Duration>,
+    ) -> AttachRequest {
         AttachRequest {
             chip: Some(TEST_CHIP_NAME.to_owned()),
             image: None,
             protocol: None,
-            probe: convert::to_wire_debug_probe_entry(ProbeListItem::accessible(
-                lister.info.clone(),
-            )),
+            probe: test_query(&lister.info),
             speed: None,
             connect_under_reset: false,
             allow_erase_all: false,
             resume_target: false,
             wait_for_probe,
+            cycle_power: false,
             target_serial: false,
         }
     }
@@ -375,7 +489,7 @@ mod tests {
         let (server, tx, rx) = RpcApp::create_server_with_lister(
             16,
             lister as Arc<dyn ProbeLister + Send + Sync>,
-            Arc::new(ProbeBroker::new()),
+            Arc::default(),
             host_files,
         );
         let handle = tokio::spawn(async move { server.run().await });
@@ -511,20 +625,19 @@ mod tests {
             chip: Some(TEST_CHIP_NAME.to_owned()),
             image: None,
             protocol: None,
-            probe: convert::to_wire_debug_probe_entry(ProbeListItem::accessible(
-                lister.info.clone(),
-            )),
+            probe: test_query(&lister.info),
             speed: None,
             connect_under_reset: false,
             allow_erase_all: false,
             resume_target: false,
             wait_for_probe: Some(Duration::from_secs(600)),
+            cycle_power: false,
             target_serial: false,
         };
         let (server, tx, rx) = RpcApp::create_server_with_lister(
             16,
             lister.clone() as Arc<dyn ProbeLister + Send + Sync>,
-            Arc::new(ProbeBroker::new()),
+            Arc::default(),
             HostFiles::Allow,
         );
         let server = tokio::spawn(server.run());
@@ -539,7 +652,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
 
-        // The second request waits for the lease that the first one holds.
+        // Another request for the same probe.
         let second = tokio::spawn({
             let client = client.clone();
             async move { client.attach_probe(request).await }
@@ -563,16 +676,91 @@ mod tests {
         assert!(stopped, "the cancel did not stop the first request");
     }
 
+    async fn attach_with_locks(
+        lister: &Arc<BusyLister>,
+        locks: &ProbeLocks,
+        request: AttachRequest,
+    ) -> AttachResult {
+        let context = RpcContext::with_lister(lister.clone(), Arc::default(), HostFiles::Allow)
+            .with_probe_locks(locks.clone());
+        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
+        let server = tokio::spawn(server.run());
+        let client = RpcClient::new_local_from_wire(tx, rx);
+        let result = client.attach_probe(request).await.unwrap();
+        drop(client);
+        _ = server.await;
+        result
+    }
+
+    #[tokio::test]
+    async fn another_spelling_of_the_selector_waits_for_the_same_probe() {
+        let lister = Arc::new(busy_lister(0));
+        let lock_dir = tempfile::tempdir().unwrap();
+        let locks = ProbeLocks::new(lock_dir.path());
+        let mut request = test_request(&lister, None);
+        let Some(WireSelector::Usb(usb)) = &mut request.probe.probe else {
+            unreachable!()
+        };
+        // "busy_serial" in hex.
+        usb.serial_number = Some("627573795F73657269616C".to_owned());
+
+        let lock = locks
+            .try_lock(&lister.info.debug_port(), LockScope::Target)
+            .unwrap();
+        assert!(lock.is_some());
+        let result = attach_with_locks(&lister, &locks, request.clone()).await;
+        assert!(matches!(result, AttachResult::ProbeInUse));
+        assert_eq!(lister.attempts(), 0);
+
+        let request = AttachRequest {
+            wait_for_probe: Some(Duration::from_secs(600)),
+            ..request
+        };
+        let attach = attach_with_locks(&lister, &locks, request);
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            drop(lock);
+        };
+        let (result, ()) = tokio::join!(attach, release);
+        assert!(matches!(result, AttachResult::Success(_)));
+    }
+
+    #[tokio::test]
+    async fn a_client_keeps_the_probe_until_it_disconnects() {
+        let lister = Arc::new(busy_lister(0));
+        let temp_dir = tempfile::tempdir().unwrap();
+        // The folder does not exist yet, as after a cleanup by the OS.
+        let locks = ProbeLocks::new(temp_dir.path().join("locks"));
+        let is_free = || {
+            let lock = locks
+                .try_lock(&lister.info.debug_port(), LockScope::Target)
+                .unwrap();
+            lock.is_some()
+        };
+        let context = RpcContext::with_lister(lister.clone(), Arc::default(), HostFiles::Allow)
+            .with_probe_locks(locks.clone());
+        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
+        let server = tokio::spawn(server.run());
+        let client = RpcClient::new_local_from_wire(tx, rx);
+
+        let result = client.attach_probe(test_request(&lister, None)).await;
+        assert!(matches!(result, Ok(AttachResult::Success(_))));
+        assert!(!is_free());
+
+        drop(client);
+        server.await.unwrap();
+        assert!(is_free());
+    }
+
     /// The server must stop the requests of a client that is gone. A request
-    /// that keeps going holds the probe lease.
+    /// that keeps going takes the probe.
     #[tokio::test]
     async fn a_waiting_attach_stops_when_the_client_disconnects() {
         let lister = Arc::new(busy_lister(usize::MAX));
-        let broker = Arc::new(ProbeBroker::new());
         let (server, tx, rx) = RpcApp::create_server_with_lister(
             16,
             lister.clone() as Arc<dyn ProbeLister + Send + Sync>,
-            broker.clone(),
+            Arc::default(),
             HostFiles::Allow,
         );
         let server = tokio::spawn(server.run());
@@ -582,14 +770,13 @@ mod tests {
             chip: Some(TEST_CHIP_NAME.to_owned()),
             image: None,
             protocol: None,
-            probe: convert::to_wire_debug_probe_entry(ProbeListItem::accessible(
-                lister.info.clone(),
-            )),
+            probe: test_query(&lister.info),
             speed: None,
             connect_under_reset: false,
             allow_erase_all: false,
             resume_target: false,
             wait_for_probe: Some(Duration::from_secs(600)),
+            cycle_power: false,
             target_serial: false,
         };
         let attach = tokio::spawn(async move { client.attach_probe(request).await });
@@ -605,22 +792,32 @@ mod tests {
             .expect("the server did not stop")
             .unwrap();
 
-        let selector = DebugProbeSelector::from(&lister.info);
-        let lease = tokio::time::timeout(Duration::from_secs(5), broker.acquire(selector)).await;
-        assert!(
-            lease.is_ok(),
-            "the request of the gone client still holds the probe lease"
-        );
+        // A last attempt can still run.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let attempts = lister.attempts();
+        tokio::time::sleep(OPEN_RETRY_INTERVAL + Duration::from_millis(200)).await;
+        assert_eq!(lister.attempts(), attempts, "the request goes on");
     }
 }
 
 pub(crate) mod convert {
-    use super::{AttachRequest, DebugProbeEntry, WireProtocol};
+    use super::{AttachRequest, Device, DeviceQuery, WireProtocol};
     use crate::util::common_options::ProbeOptions;
     use probe_rs::probe::list::{Accessibility, ProbeListItem};
-    use probe_rs_rpc::probe::CJtagActivation;
+    use probe_rs_rpc::probe::{CJtagActivation, DebugProbeEntry};
 
-    pub(crate) fn to_wire_debug_probe_entry(item: ProbeListItem) -> DebugProbeEntry {
+    /// Returns an entry for each way to open the devices.
+    pub(super) fn to_wire_probe_entries(devices: &[Device]) -> Vec<DebugProbeEntry> {
+        devices
+            .iter()
+            .flat_map(|device| {
+                let to_wire = |entry: &ProbeListItem| to_wire_probe_entry(device, entry.clone());
+                device.entries().iter().map(to_wire)
+            })
+            .collect()
+    }
+
+    fn to_wire_probe_entry(device: &Device, item: ProbeListItem) -> DebugProbeEntry {
         let inaccessible = item.accessibility == Accessibility::PermissionDenied;
         let probe = item.info;
         let probe_type = probe.probe_type();
@@ -631,7 +828,7 @@ pub(crate) mod convert {
                     product_id: usb.product_id,
                     serial_number: usb.serial_number.unwrap_or_default(),
                     interface: usb.interface,
-                    usb_location: usb.usb_location,
+                    usb_location: usb.usb_location.map(to_wire_usb_location),
                 })
             }
             probe_rs::probe::ProbeTransport::Tcp(address) => {
@@ -645,10 +842,25 @@ pub(crate) mod convert {
             }
         };
         DebugProbeEntry {
+            name: device.name.clone(),
             probe_type,
             inaccessible,
             identifier: probe.identifier,
             transport,
+        }
+    }
+
+    pub(crate) fn to_wire_device_query(query: DeviceQuery) -> probe_rs_rpc::probe::DeviceQuery {
+        probe_rs_rpc::probe::DeviceQuery {
+            name: query.name,
+            probe: query.probe.map(to_wire_debug_probe_selector),
+        }
+    }
+
+    pub(crate) fn from_wire_device_query(query: probe_rs_rpc::probe::DeviceQuery) -> DeviceQuery {
+        DeviceQuery {
+            name: query.name,
+            probe: query.probe.map(from_wire_debug_probe_selector),
         }
     }
 
@@ -724,6 +936,24 @@ pub(crate) mod convert {
         }
     }
 
+    fn to_wire_usb_location(
+        location: probe_rs::probe::UsbLocation,
+    ) -> probe_rs_rpc::probe::UsbLocation {
+        probe_rs_rpc::probe::UsbLocation {
+            bus: location.bus,
+            ports: location.ports,
+        }
+    }
+
+    fn from_wire_usb_location(
+        location: probe_rs_rpc::probe::UsbLocation,
+    ) -> probe_rs::probe::UsbLocation {
+        probe_rs::probe::UsbLocation {
+            bus: location.bus,
+            ports: location.ports,
+        }
+    }
+
     fn to_wire_usb_selector(
         selector: probe_rs::probe::UsbSelector,
     ) -> probe_rs_rpc::probe::UsbSelector {
@@ -732,7 +962,7 @@ pub(crate) mod convert {
             product_id: selector.product_id,
             serial_number: selector.serial_number,
             interface: selector.interface,
-            usb_location: selector.usb_location,
+            usb_location: selector.usb_location.map(to_wire_usb_location),
         }
     }
 
@@ -744,7 +974,7 @@ pub(crate) mod convert {
             product_id: selector.product_id,
             serial_number: selector.serial_number,
             interface: selector.interface,
-            usb_location: selector.usb_location,
+            usb_location: selector.usb_location.map(from_wire_usb_location),
         }
     }
 
@@ -809,9 +1039,10 @@ pub(crate) mod convert {
                 chip_description_path: None,
                 protocol: request.protocol.map(from_wire_protocol),
                 non_interactive: true,
-                probe: Some(from_wire_debug_probe_selector(request.probe.selector())),
+                probe: None,
                 speed: request.speed,
                 connect_under_reset: request.connect_under_reset,
+                // `open_with_retry` cycles the power.
                 cycle_power: false,
                 allow_erase_all: request.allow_erase_all,
                 // `attach_impl` runs the wait, so that it can also retry a

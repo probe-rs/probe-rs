@@ -58,7 +58,9 @@ pub use queue::{
 };
 #[allow(deprecated)]
 pub use queue::{DeferredResultIndex, DeferredResultSet, ErasedQueue, Queue};
-pub use selector::{DebugProbeSelector, DeviceAddress, TcpAddress, UnixAddress, UsbSelector};
+pub use selector::{
+    DebugPort, DebugProbeSelector, DeviceAddress, TcpAddress, UnixAddress, UsbLocation, UsbSelector,
+};
 
 pub(crate) use held_reset::{HeldReset, ResetAssertion};
 pub use swd::{
@@ -1057,11 +1059,15 @@ pub struct UsbProbeInfo {
     /// This is a composite HID device.
     pub is_hid_interface: bool,
 
-    /// USB bus ID and device address, if known.
+    /// The USB port that the probe is plugged into, if known.
     ///
-    /// Tells identical probes (same VID/PID, no serial number) apart while they stay plugged
-    /// in. It is not part of the string form of a [`DebugProbeSelector`].
-    pub usb_location: Option<(String, u8)>,
+    /// Tells identical probes (same VID/PID, no serial number) apart. It is not part of the
+    /// string form of a [`DebugProbeSelector`].
+    pub usb_location: Option<UsbLocation>,
+
+    /// The interface that connects to the target, if the probe can connect to other targets
+    /// through other interfaces. `None` if all interfaces of the probe share one target.
+    pub target_interface: Option<u8>,
 }
 
 impl std::fmt::Display for ProbeTransport {
@@ -1109,6 +1115,7 @@ impl DebugProbeInfo {
             interface,
             is_hid_interface,
             usb_location: None,
+            target_interface: None,
         });
         Self::with_transport(identifier, transport, probe_factory)
     }
@@ -1126,12 +1133,26 @@ impl DebugProbeInfo {
         }
     }
 
+    /// Sets the USB port that the probe is plugged into, if known. Has no effect on a probe that is
+    /// not a USB probe.
+    pub fn with_usb_location(mut self, location: Option<UsbLocation>) -> Self {
+        if let ProbeTransport::Usb(usb) = &mut self.transport {
+            usb.usb_location = location;
+        }
+        self
+    }
+
     /// Open the probe described by this `DebugProbeInfo`.
     pub fn open(&self) -> Result<Probe, DebugProbeError> {
         let selector = DebugProbeSelector::from(self);
         self.probe_factory
             .open(&selector)
             .map(Probe::from_specific_probe)
+    }
+
+    /// Returns the connection to the target that this probe uses.
+    pub fn debug_port(&self) -> DebugPort {
+        DebugPort::new(&self.transport)
     }
 
     /// Returns whether this info was returned by a particular probe factory.

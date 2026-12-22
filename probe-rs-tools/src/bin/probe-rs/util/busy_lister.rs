@@ -19,6 +19,7 @@ pub struct BusyLister {
     listed_while_busy: bool,
     faulty: bool,
     panicking: bool,
+    stuck: bool,
 }
 
 impl BusyLister {
@@ -40,6 +41,7 @@ impl BusyLister {
             listed_while_busy: true,
             faulty: false,
             panicking: false,
+            stuck: false,
         }
     }
 
@@ -61,6 +63,13 @@ impl BusyLister {
         self
     }
 
+    /// The probe driver never returns from an open.
+    #[cfg(feature = "remote")]
+    pub fn stuck(mut self) -> Self {
+        self.stuck = true;
+        self
+    }
+
     pub fn attempts(&self) -> usize {
         self.attempts.load(Ordering::SeqCst)
     }
@@ -79,6 +88,11 @@ impl std::fmt::Debug for BusyLister {
 impl ProbeLister for BusyLister {
     fn open(&self, _selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
         let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+        if self.stuck {
+            loop {
+                std::thread::park();
+            }
+        }
         if self.panicking {
             panic!("the probe driver gave up");
         }
@@ -109,6 +123,8 @@ impl ProbeLister for BusyLister {
 
     fn list_with_access(&self, _selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
         if self.busy() && !self.listed_while_busy {
+            // Nobody opens a probe that is not in the list.
+            self.attempts.fetch_add(1, Ordering::SeqCst);
             return Vec::new();
         }
         vec![ProbeListItem::accessible(self.info.clone())]
