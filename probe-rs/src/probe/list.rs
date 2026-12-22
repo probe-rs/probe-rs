@@ -1,7 +1,7 @@
 //! Listing probes of various types.
 
 use crate::probe::{
-    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError, ProbeTransport,
+    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError,
 };
 
 use super::DRIVERS;
@@ -37,42 +37,23 @@ impl ProbeListItem {
 }
 
 /// Returns the index of the probe to use when none is selected: the first one, if all listed
-/// probes are one device. That is one probe that several drivers list, or the interfaces of one
-/// probe.
+/// probes have the same debug port. That is one probe that several drivers list.
 pub fn default_probe_index<'a>(
     probes: impl IntoIterator<Item = &'a DebugProbeInfo>,
 ) -> Option<usize> {
     let mut probes = probes.into_iter();
-    let first = probes.next()?;
-    probes.all(|probe| same_device(first, probe)).then_some(0)
+    let first = probes.next()?.debug_port();
+    probes.all(|probe| probe.debug_port() == first).then_some(0)
 }
 
-/// Whether two listed probes are the same device: for USB, as far as their location or serial
-/// number tells.
-fn same_device(a: &DebugProbeInfo, b: &DebugProbeInfo) -> bool {
-    match (&a.transport, &b.transport) {
-        (ProbeTransport::Usb(a), ProbeTransport::Usb(b)) => {
-            (a.vendor_id, a.product_id) == (b.vendor_id, b.product_id)
-                && match (&a.usb_location, &b.usb_location) {
-                    (Some(a), Some(b)) => a == b,
-                    _ => a.serial_number.is_some() && a.serial_number == b.serial_number,
-                }
-        }
-        (ProbeTransport::Tcp(a), ProbeTransport::Tcp(b)) => a == b,
-        (ProbeTransport::Unix(a), ProbeTransport::Unix(b)) => a == b,
-        (ProbeTransport::Device(a), ProbeTransport::Device(b)) => a == b,
-        _ => false,
-    }
-}
-
-/// Moves the entries of a device that several drivers list next to its first entry. Devices keep
-/// the order of their first entry.
-fn group_by_device(list: Vec<ProbeListItem>) -> Vec<ProbeListItem> {
+/// Moves the entries of a debug port that several drivers list next to its first entry. Debug
+/// ports keep the order of their first entry.
+fn group_by_debug_port(list: Vec<ProbeListItem>) -> Vec<ProbeListItem> {
     let mut groups: Vec<Vec<ProbeListItem>> = Vec::new();
     for item in list {
         match groups
             .iter_mut()
-            .find(|group| same_device(&group[0].info, &item.info))
+            .find(|group| group[0].info.debug_port() == item.info.debug_port())
         {
             Some(group) => group.push(item),
             None => groups.push(vec![item]),
@@ -223,7 +204,7 @@ impl ProbeLister for AllProbesLister {
             list.extend(driver.list_probes_filtered(selector));
         }
 
-        group_by_device(list)
+        group_by_debug_port(list)
     }
 }
 
@@ -274,7 +255,7 @@ mod tests {
     use std::{io::ErrorKind, net::TcpListener};
 
     use super::{
-        AllProbesLister, ProbeListItem, ProbeLister, default_probe_index, group_by_device,
+        AllProbesLister, ProbeListItem, ProbeLister, default_probe_index, group_by_debug_port,
     };
     use crate::probe::{DebugProbeInfo, ProbeTransport, UsbLocation, fake_probe::FakeProbeFactory};
 
@@ -324,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn one_device_listed_twice_is_the_default() {
+    fn one_debug_port_listed_twice_is_the_default() {
         let probes = [probe(Some("A"), Some(2)), probe(Some("A"), Some(5))];
         assert_eq!(default_probe_index(&probes), Some(0));
     }
@@ -332,10 +313,6 @@ mod tests {
     #[test]
     fn two_devices_have_no_default() {
         let probes = [probe(Some("A"), Some(2)), probe(Some("B"), Some(2))];
-        assert_eq!(default_probe_index(&probes), None);
-
-        // Without a serial number or a USB location, two probes can't be told apart.
-        let probes = [probe(None, None), probe(None, None)];
         assert_eq!(default_probe_index(&probes), None);
 
         let mut probes = [probe(Some("A"), None), probe(Some("A"), None)];
@@ -350,18 +327,30 @@ mod tests {
     }
 
     #[test]
-    fn entries_of_one_device_are_grouped() {
+    fn each_target_of_a_probe_has_a_debug_port() {
+        let probes = [0, 1].map(|interface| {
+            let mut probe = probe(Some("A"), Some(interface));
+            let ProbeTransport::Usb(usb) = &mut probe.transport else {
+                unreachable!()
+            };
+            usb.target_interface = Some(interface);
+            probe
+        });
+        assert_ne!(probes[0].debug_port(), probes[1].debug_port());
+        assert_eq!(default_probe_index(&probes), None);
+    }
+
+    #[test]
+    fn entries_of_one_debug_port_are_grouped() {
         let list = [
             probe(Some("A"), Some(2)),
             probe(Some("B"), Some(2)),
-            probe(None, None),
             probe(Some("A"), Some(5)),
             probe(Some("B"), Some(5)),
-            probe(None, None),
         ]
         .map(ProbeListItem::accessible);
 
-        let grouped: Vec<_> = group_by_device(list.to_vec())
+        let grouped: Vec<_> = group_by_debug_port(list.to_vec())
             .into_iter()
             .map(|item| {
                 let ProbeTransport::Usb(usb) = item.info.transport else {
@@ -379,8 +368,6 @@ mod tests {
                 (a(), Some(5)),
                 (b(), Some(2)),
                 (b(), Some(5)),
-                (None, None),
-                (None, None),
             ]
         );
     }

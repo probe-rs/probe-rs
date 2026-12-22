@@ -180,6 +180,56 @@ fn split_driver(s: &str) -> Result<(&str, &str), DebugProbeSelectorParseError> {
         .ok_or(DebugProbeSelectorParseError::Format)
 }
 
+/// The connection of a probe to one target. Only one user at a time can use it.
+///
+/// Several entries of the probe list can have the same debug port, for example when two drivers
+/// can open the probe. A probe that connects to several targets has a debug port for each.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DebugPort {
+    probe: PhysicalProbe,
+    target_interface: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum PhysicalProbe {
+    UsbPort(UsbLocation),
+    /// A USB probe on an unknown USB port.
+    UsbDevice {
+        vendor_id: u16,
+        product_id: u16,
+        serial_number: Option<String>,
+    },
+    Tcp(TcpAddress),
+    Unix(UnixAddress),
+    Device(DeviceAddress),
+}
+
+impl DebugPort {
+    pub(super) fn new(transport: &ProbeTransport) -> Self {
+        let mut target_interface = None;
+        let probe = match transport {
+            ProbeTransport::Usb(usb) => {
+                target_interface = usb.target_interface;
+                match &usb.usb_location {
+                    Some(location) => PhysicalProbe::UsbPort(location.clone()),
+                    None => PhysicalProbe::UsbDevice {
+                        vendor_id: usb.vendor_id,
+                        product_id: usb.product_id,
+                        serial_number: usb.serial_number.clone(),
+                    },
+                }
+            }
+            ProbeTransport::Tcp(address) => PhysicalProbe::Tcp(address.clone()),
+            ProbeTransport::Unix(address) => PhysicalProbe::Unix(address.clone()),
+            ProbeTransport::Device(address) => PhysicalProbe::Device(address.clone()),
+        };
+        Self {
+            probe,
+            target_interface,
+        }
+    }
+}
+
 /// Selects a USB probe by its vendor and product ID, and optionally its interface, serial number
 /// and USB location.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

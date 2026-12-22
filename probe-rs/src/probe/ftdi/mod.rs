@@ -841,6 +841,8 @@ fn get_device_info(device: &DeviceInfo, interface: Option<u8>) -> Option<ProbeLi
                     is_hid_interface: false,
                     interface,
                     usb_location: UsbLocation::of(device),
+                    // Channel A is the default.
+                    target_interface: Some(interface.unwrap_or(0)),
                 }),
                 probe_factory: &FtdiProbeFactory,
             },

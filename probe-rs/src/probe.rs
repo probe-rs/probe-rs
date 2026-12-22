@@ -59,7 +59,7 @@ pub use queue::{
 #[allow(deprecated)]
 pub use queue::{DeferredResultIndex, DeferredResultSet, ErasedQueue, Queue};
 pub use selector::{
-    DebugProbeSelector, DeviceAddress, TcpAddress, UnixAddress, UsbLocation, UsbSelector,
+    DebugPort, DebugProbeSelector, DeviceAddress, TcpAddress, UnixAddress, UsbLocation, UsbSelector,
 };
 
 pub(crate) use held_reset::{HeldReset, ResetAssertion};
@@ -1064,6 +1064,10 @@ pub struct UsbProbeInfo {
     /// Tells identical probes (same VID/PID, no serial number) apart. It is not part of the
     /// string form of a [`DebugProbeSelector`].
     pub usb_location: Option<UsbLocation>,
+
+    /// The interface that connects to the target, if the probe can connect to other targets
+    /// through other interfaces. `None` if all interfaces of the probe share one target.
+    pub target_interface: Option<u8>,
 }
 
 impl std::fmt::Display for ProbeTransport {
@@ -1111,6 +1115,7 @@ impl DebugProbeInfo {
             interface,
             is_hid_interface,
             usb_location: None,
+            target_interface: None,
         });
         Self::with_transport(identifier, transport, probe_factory)
     }
@@ -1143,6 +1148,11 @@ impl DebugProbeInfo {
         self.probe_factory
             .open(&selector)
             .map(Probe::from_specific_probe)
+    }
+
+    /// Returns the connection to the target that this probe uses.
+    pub fn debug_port(&self) -> DebugPort {
+        DebugPort::new(&self.transport)
     }
 
     /// Returns whether this info was returned by a particular probe factory.

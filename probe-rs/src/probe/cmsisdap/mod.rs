@@ -123,7 +123,7 @@ impl ProbeFactory for CmsisDapFactory {
     }
 
     fn list_probes(&self) -> Vec<crate::probe::list::ProbeListItem> {
-        tools::list_cmsisdap_devices()
+        self.list_probes_filtered(None)
     }
 
     fn list_probes_filtered(
@@ -145,7 +145,11 @@ impl ProbeFactory for CmsisDapFactory {
                 },
             )];
         }
-        self.list_probes()
+        let selects_interface = matches!(
+            selector,
+            Some(DebugProbeSelector::Usb(selector)) if selector.interface.is_some()
+        );
+        tools::list_cmsisdap_devices(selects_interface)
             .into_iter()
             .filter(|probe| selector.is_none_or(|s| s.matches_probe(&probe.info)))
             .collect()

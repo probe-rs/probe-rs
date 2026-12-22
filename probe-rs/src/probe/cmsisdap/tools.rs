@@ -24,8 +24,10 @@ const USB_CMSIS_DAP_SUBCLASS: u8 = 0;
 /// This method uses nusb to read device strings, which might fail due
 /// to permission or driver errors, so it falls back to listing only
 /// HID devices if it does not find any suitable devices.
+///
+/// If `list_both_versions` is true, a device with v1 and v2 interfaces lists both.
 #[tracing::instrument(skip_all)]
-pub fn list_cmsisdap_devices() -> Vec<ProbeListItem> {
+pub fn list_cmsisdap_devices(list_both_versions: bool) -> Vec<ProbeListItem> {
     tracing::debug!("Searching for CMSIS-DAP probes using nusb");
 
     #[cfg_attr(not(feature = "cmsisdap_v1"), expect(unused_mut))]
@@ -35,7 +37,7 @@ pub fn list_cmsisdap_devices() -> Vec<ProbeListItem> {
                 // A single USB device can yield multiple entries (v1/v2 interfaces); give each
                 // entry the same accessibility for that device.
                 let accessibility = usb_probe_accessibility(&device);
-                get_cmsisdap_info(&device, false)
+                get_cmsisdap_info(&device, list_both_versions)
                     .into_iter()
                     .map(move |info| ProbeListItem {
                         info,
@@ -62,11 +64,12 @@ pub fn list_cmsisdap_devices() -> Vec<ProbeListItem> {
 /// Otherwise, only v2 interfaces will be returned, unless there are no v2 interfaces,
 /// in which case v1 interfaces will be returned.
 ///
-/// To list probes, this function should be called with `list_both_versions` set to false,
+/// To list all probes, this function should be called with `list_both_versions` set to false,
 /// so that devices with both v1 and v2 interfaces are listed only once.
 ///
-/// To open a probe, this function should be called with `list_both_versions` set to true,
-/// so that the user can manually fall back to the v1 interface.
+/// To open a probe, or to list the probes of a selector with an interface, this function should
+/// be called with `list_both_versions` set to true, so that the user can manually fall back to
+/// the v1 interface.
 fn get_cmsisdap_info(device: &DeviceInfo, list_both_versions: bool) -> Vec<DebugProbeInfo> {
     // Open device handle and read basic information
     let prod_str = device.product_string().unwrap_or("");
@@ -174,6 +177,14 @@ fn get_cmsisdap_info(device: &DeviceInfo, list_both_versions: bool) -> Vec<Debug
         }
         if !v2_ifaces.is_empty() {
             tracing::trace!("Device has {} CMSIS-DAPv2 interfaces", v2_ifaces.len());
+        }
+    }
+    // The v2 interfaces of one device each have their own target.
+    if v2_ifaces.len() > 1 {
+        for info in v2_ifaces.iter_mut().chain(&mut v1_ifaces) {
+            if let ProbeTransport::Usb(usb) = &mut info.transport {
+                usb.target_interface = usb.interface;
+            }
         }
     }
     // Make sure cmsis-dap v2 interfaces are tried first
