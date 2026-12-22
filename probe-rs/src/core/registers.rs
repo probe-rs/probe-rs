@@ -526,10 +526,12 @@ impl CoreRegisters {
                     &CORTEX_M_CORE_REGISTERS
                 }
             }
-            // TODO: This can be wrong if the CPU is 32 bit. For lack of better
-            // design at the time of writing this code this differentiation
-            // has been omitted.
-            CoreType::Armv8a => &AARCH64_CORE_REGISTERS,
+            CoreType::Armv8a => match instruction_set {
+                Some(InstructionSet::A32 | InstructionSet::Thumb2) => {
+                    &AARCH32_WITH_FP_32_CORE_REGISTERS
+                }
+                _ => &AARCH64_CORE_REGISTERS,
+            },
             CoreType::Riscv => {
                 // RV32E has no standard F extension, so it takes precedence over fpu_support
                 if let Some(InstructionSet::Riscv { e: true, .. }) = instruction_set {
