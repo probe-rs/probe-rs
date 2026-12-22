@@ -937,7 +937,7 @@ impl<'op, 'p, O: Operation> ActiveFlasher<'op, 'p, O> {
                 // to ensure that we stay in Thumb mode.
                 // For RISC-V cores, add 4 to the return address so that we point to the
                 // 2nd EBREAK instruction in RISCV_FLASH_BLOB_HEADER, otherwise the riscv
-                // check_for_semihosting fn will walk off the beginning of the algo
+                // semihosting check will walk off the beginning of the algo
                 Some(match self.instruction_set {
                     InstructionSet::Thumb2 => algo.load_address + 1,
                     InstructionSet::Riscv { .. } => algo.load_address + 4,
