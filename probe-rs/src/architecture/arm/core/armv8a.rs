@@ -1499,6 +1499,9 @@ impl CoreDriver for Armv8a<'_> {
         edecr.set_ss(false);
         self.memory.write_word_32(edecr_address, edecr.into())?;
 
+        // `resume` can record the core as running before the step completes.
+        self.status()?;
+
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
 
@@ -2605,6 +2608,44 @@ mod test {
         .unwrap();
 
         armv8a.resume().unwrap();
+    }
+
+    #[test]
+    fn armv8a_step_records_a_halt_that_comes_after_the_resume() {
+        let edecr = Edecr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap();
+        let mut single_step = Edecr(0);
+        single_step.set_ss(true);
+
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let mut state = CortexARState::new();
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
+
+        add_status_expectations(&mut probe, true);
+
+        probe.expected_read(edecr, 0);
+        probe.expected_write(edecr, single_step.into());
+        add_resume_expectations(&mut probe);
+        add_status_expectations(&mut probe, false);
+        add_resume_cleanup_expectations(&mut probe);
+        add_status_expectations(&mut probe, true);
+        probe.expected_write(edecr, 0);
+
+        add_status_expectations(&mut probe, true);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_pc_expectations(&mut probe, 0x2004);
+
+        let mut armv8a = Armv8a::new(
+            Box::new(probe),
+            &mut state,
+            &mut common,
+            TEST_BASE_ADDRESS,
+            TEST_CTI_ADDRESS,
+            DefaultArmSequence::create(),
+        )
+        .unwrap();
+
+        assert_eq!(armv8a.step_instruction().unwrap().pc, 0x2004);
+        assert!(armv8a.common.status.is_halted());
     }
 
     #[test]

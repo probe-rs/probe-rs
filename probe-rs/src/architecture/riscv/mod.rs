@@ -795,7 +795,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
 
     fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
         if !matches!(
-            self.status()?,
+            self.common.status,
             CoreStatus::Halted(HaltReason::Breakpoint(
                 BreakpointCause::Software | BreakpointCause::Semihosting(_)
             ))

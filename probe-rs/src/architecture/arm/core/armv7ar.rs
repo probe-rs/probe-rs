@@ -27,7 +27,7 @@ use crate::{
     },
     core::{
         BreakpointCause, CoreRegisters, MemoryMappedRegister, RegisterId, RegisterValue,
-        VectorCatchCondition, hw_breakpoint_units_at, step_instruction_without,
+        VectorCatchCondition, step_without_breakpoints,
     },
     error::Error,
     memory::{MemoryNotAlignedError, Operation, OperationKind, valid_32bit_address},
@@ -551,18 +551,11 @@ impl<'probe> Armv7ar<'probe> {
         let mut stepping = dbgvcr;
         stepping.set_su(false);
         self.memory.write_word_32(address, stepping.into())?;
-        let stepped = self.step_over_vector();
+        let stepped = step_without_breakpoints(self);
         self.memory.write_word_32(address, dbgvcr.into())?;
         stepped?;
 
-        self.update_status()?;
         self.resume()
-    }
-
-    fn step_over_vector(&mut self) -> Result<CoreInformation, Error> {
-        let pc: u64 = self.read_core_reg(self.program_counter().id)?.try_into()?;
-        let units = hw_breakpoint_units_at(self, pc)?;
-        step_instruction_without(self, pc, &units)
     }
 
     /// Reads the core status. Unlike [`CoreDriver::status`], it never resumes the core.
@@ -1361,6 +1354,9 @@ impl CoreDriver for Armv7ar<'_> {
             .write_word_32(bp_control_addr, saved_bp_control)?;
         stepped?;
 
+        // `resume` can record the core as running before the step completes.
+        self.update_status()?;
+
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
 
@@ -2123,6 +2119,39 @@ mod test {
         );
     }
 
+    /// The core has not halted again when `resume` reads its status.
+    fn add_resume_expectations(probe: &mut MockProbe) {
+        // Writeback r0
+        add_set_r0_expectation(probe, 0);
+
+        // Disable ITRen
+        let mut dbgdscr = Dbgdscr(0);
+        dbgdscr.set_itren(true);
+        probe.expected_read(
+            Dbgdscr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
+            dbgdscr.into(),
+        );
+        dbgdscr.set_itren(false);
+        probe.expected_write(
+            Dbgdscr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
+            dbgdscr.into(),
+        );
+
+        // Write resume request
+        let mut dbgdrcr = Dbgdrcr(0);
+        dbgdrcr.set_rrq(true);
+        probe.expected_write(
+            Dbgdrcr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
+            dbgdrcr.into(),
+        );
+
+        // Wait for running
+        add_status_expectations(probe, false);
+
+        // Read status
+        add_status_expectations(probe, false);
+    }
+
     fn add_read_memory_expectations(probe: &mut MockProbe, address: u64, value: u32) {
         add_set_r0_expectation(probe, address as u32);
 
@@ -2669,35 +2698,7 @@ mod test {
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_fp_count_expectations(&mut probe);
 
-        // Writeback r0
-        add_set_r0_expectation(&mut probe, 0);
-
-        // Disable ITRen
-        let mut dbgdscr = Dbgdscr(0);
-        dbgdscr.set_itren(true);
-        probe.expected_read(
-            Dbgdscr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
-            dbgdscr.into(),
-        );
-        dbgdscr.set_itren(false);
-        probe.expected_write(
-            Dbgdscr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
-            dbgdscr.into(),
-        );
-
-        // Write resume request
-        let mut dbgdrcr = Dbgdrcr(0);
-        dbgdrcr.set_rrq(true);
-        probe.expected_write(
-            Dbgdrcr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
-            dbgdrcr.into(),
-        );
-
-        // Wait for running
-        add_status_expectations(&mut probe, false);
-
-        // Read status
-        add_status_expectations(&mut probe, false);
+        add_resume_expectations(&mut probe);
 
         let mock_mem = Box::new(probe) as _;
 
@@ -2712,6 +2713,57 @@ mod test {
         .unwrap();
 
         armv7ar.resume().unwrap();
+    }
+
+    #[test]
+    fn armv7a_step_records_a_halt_that_comes_after_the_resume() {
+        let bvr = Dbgbvr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap();
+        let bcr = Dbgbcr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap();
+        let mut address_mismatch = Dbgbcr(0);
+        address_mismatch.set_bt(0b0100);
+        address_mismatch.set_hmc(true);
+        address_mismatch.set_pmc(0b11);
+        address_mismatch.set_bas(0b1111);
+        address_mismatch.set_e(true);
+
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let mut state = CortexARState::new();
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
+
+        add_status_expectations(&mut probe, true);
+        add_vector_catch_expectations(&mut probe);
+        add_enable_itr_expectations(&mut probe);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_fp_count_expectations(&mut probe);
+
+        add_idr_expectations(&mut probe, 1);
+        probe.expected_read(bvr, 0);
+        probe.expected_read(bcr, 0);
+        add_read_pc_expectations(&mut probe, 0x2000);
+        probe.expected_write(bvr, 0x2000);
+        probe.expected_write(bcr, address_mismatch.into());
+        add_resume_expectations(&mut probe);
+        add_status_expectations(&mut probe, true);
+        probe.expected_write(bvr, 0);
+        probe.expected_write(bcr, 0);
+
+        add_status_expectations(&mut probe, true);
+        add_enable_itr_expectations(&mut probe);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_pc_expectations(&mut probe, 0x2004);
+
+        let mut armv7ar = Armv7ar::new(
+            Box::new(probe),
+            &mut state,
+            &mut common,
+            TEST_BASE_ADDRESS,
+            DefaultArmSequence::create(),
+            CoreType::Armv7a,
+        )
+        .unwrap();
+
+        assert_eq!(armv7ar.step_instruction().unwrap().pc, 0x2004);
+        assert!(armv7ar.common.status.is_halted());
     }
 
     #[test]

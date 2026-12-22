@@ -451,23 +451,13 @@ impl CoreDriver for Armv8m<'_> {
     }
 
     fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
-        if !matches!(
-            self.common.status,
-            CoreStatus::Halted(HaltReason::Breakpoint(_))
-        ) {
-            return Ok(None);
+        let skipped = super::cortex_m::skip_breakpoint_instruction(self)?;
+        if skipped.is_some() {
+            self.state.semihosting_command = None;
+            // The next skip checks the instruction, so the old halt reason does no harm.
+            self.common.pc_written = false;
         }
-        let mut pc = self.read_core_reg(self.program_counter().into())?;
-        if !super::cortex_m::is_bkpt_at(self, pc.try_into()?) {
-            return Ok(None);
-        }
-
-        // The core halts on a `BKPT` without executing it. `BKPT` is 2 bytes long.
-        pc.increment_address(2)?;
-        self.write_core_reg(self.program_counter().into(), pc)?;
-        self.state.semihosting_command = None;
-
-        Ok(Some(CoreInformation { pc: pc.try_into()? }))
+        Ok(skipped)
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {

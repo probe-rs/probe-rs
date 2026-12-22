@@ -133,6 +133,7 @@ pub(crate) trait CoreDriver: CoreInterface {
 
     /// If the core halted on a breakpoint instruction at its program counter, moves the program
     /// counter past that instruction without executing it, and returns the new program counter.
+    /// Read the status first: this uses the halt reason of the last status read.
     fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error>;
 
     /// Returns all the available breakpoint units of the core.
@@ -313,7 +314,7 @@ impl<'probe> Core<'probe> {
     /// breakpoint at its program counter, unless the program counter was written since the halt.
     #[tracing::instrument(skip(self))]
     pub fn run(&mut self) -> Result<(), Error> {
-        if self.core_halted()? && !self.pc_written() {
+        if !self.pc_written() && self.read_halt_reason()? {
             self.step_past_breakpoint()?;
         }
         self.inner.resume()
@@ -342,14 +343,24 @@ impl<'probe> Core<'probe> {
     /// the step.
     #[tracing::instrument(skip(self))]
     pub fn step(&mut self) -> Result<CoreInformation, Error> {
-        if !self.pc_written()
-            && let Some(info) = self.inner.skip_breakpoint_instruction()?
-        {
-            return Ok(info);
+        if !self.pc_written() {
+            self.read_halt_reason()?;
+            if let Some(info) = self.inner.skip_breakpoint_instruction()? {
+                return Ok(info);
+            }
         }
-        let pc = self.read_core_reg(self.program_counter())?;
-        let units = hw_breakpoint_units_at(self.inner.as_mut(), pc)?;
-        step_instruction_without(self.inner.as_mut(), pc, &units)
+        step_without_breakpoints(self.inner.as_mut())
+    }
+
+    /// Reads the status if the last one that was read is not a halt. Returns whether the core is
+    /// halted.
+    fn read_halt_reason(&mut self) -> Result<bool, Error> {
+        // Reading the status of a halted core again can resume it: ARMv7-A/R leaves some undefined
+        // instructions to the handler of the application.
+        if self.inner.common_state().status.is_halted() {
+            return Ok(true);
+        }
+        Ok(self.status()?.is_halted())
     }
 
     /// Whether the program counter was written since the core last halted.
@@ -364,9 +375,12 @@ impl<'probe> Core<'probe> {
             return Ok(());
         }
         let pc = self.read_core_reg(self.program_counter())?;
-        let units = hw_breakpoint_units_at(self.inner.as_mut(), pc)?;
-        if !units.is_empty() {
-            step_instruction_without(self.inner.as_mut(), pc, &units)?;
+        let at_breakpoint = self
+            .inner
+            .hw_breakpoints()
+            .map_or(true, |breakpoints| breakpoints.contains(&Some(pc)));
+        if at_breakpoint {
+            step_without_breakpoints(self.inner.as_mut())?;
         }
         Ok(())
     }
@@ -627,33 +641,35 @@ impl<'probe> Core<'probe> {
     }
 }
 
-/// Returns the hardware breakpoint units of `core` that are set to `address`.
-pub(crate) fn hw_breakpoint_units_at(
+/// Steps one instruction of `core` with the hardware breakpoints at its program counter turned off.
+pub(crate) fn step_without_breakpoints(
     core: &mut dyn CoreDriver,
-    address: u64,
-) -> Result<Vec<usize>, Error> {
-    let breakpoints = core.hw_breakpoints()?;
-    let units = breakpoints
+) -> Result<CoreInformation, Error> {
+    let pc: u64 = core.read_core_reg(core.program_counter().id)?.try_into()?;
+    let breakpoints = match core.hw_breakpoints() {
+        Ok(breakpoints) => breakpoints,
+        Err(error) => {
+            // The firmware can set a comparator that has no breakpoint address, such as a flash
+            // patch.
+            tracing::debug!("Turning all breakpoints off for a step: {error}");
+            core.enable_breakpoints(false)?;
+            let stepped = core.step_instruction();
+            core.enable_breakpoints(true)?;
+            return stepped;
+        }
+    };
+    let units: Vec<usize> = breakpoints
         .iter()
         .enumerate()
-        .filter(|(_, breakpoint)| **breakpoint == Some(address))
+        .filter(|(_, breakpoint)| **breakpoint == Some(pc))
         .map(|(unit, _)| unit)
         .collect();
-    Ok(units)
-}
 
-/// Steps one instruction of `core` with the hardware breakpoint `units`, which are set to `pc`,
-/// turned off.
-pub(crate) fn step_instruction_without(
-    core: &mut dyn CoreDriver,
-    pc: u64,
-    units: &[usize],
-) -> Result<CoreInformation, Error> {
-    for &unit in units {
+    for &unit in &units {
         core.clear_hw_breakpoint(unit)?;
     }
     let stepped = core.step_instruction();
-    for &unit in units {
+    for &unit in &units {
         core.set_hw_breakpoint(unit, pc)?;
     }
     stepped

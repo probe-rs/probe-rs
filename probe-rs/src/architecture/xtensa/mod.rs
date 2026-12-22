@@ -570,7 +570,8 @@ impl CoreDriver for Xtensa<'_> {
         self.state.current_instruction = CurrentInstruction::Undecoded;
         let ran = self.step_or_emulate()?;
         self.state.current_instruction = CurrentInstruction::Undecoded;
-        self.common.pc_written = false;
+        // After an emulated step, the debug cause still describes the previous halt.
+        self.common.pc_written = !ran;
 
         if ran {
             self.on_halted()?;
@@ -584,8 +585,8 @@ impl CoreDriver for Xtensa<'_> {
         if !(debug_cause.break_instruction() || debug_cause.break_n_instruction()) {
             return Ok(None);
         }
-        // The debug cause stays after an emulated step, so check that the PC is still on a
-        // breakpoint instruction.
+        // The debug cause stays after a skip, so check that the PC is still on a breakpoint
+        // instruction.
         let size = match self.current_instruction()? {
             CurrentInstruction::Break(size) => size,
             CurrentInstruction::SemihostingBreak | CurrentInstruction::Semihosting(_) => 3,
@@ -596,7 +597,6 @@ impl CoreDriver for Xtensa<'_> {
         self.interface
             .write_register_untyped(Register::CurrentPc, pc)?;
         self.state.current_instruction = CurrentInstruction::Undecoded;
-        self.common.pc_written = true;
 
         Ok(Some(CoreInformation { pc: pc.into() }))
     }
