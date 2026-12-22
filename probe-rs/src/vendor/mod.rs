@@ -308,11 +308,9 @@ fn try_detect_riscv_chip(registry: &Registry, probe: &mut Probe) -> Result<Optio
                     let vendors = vendors();
                     for vendor in vendors.iter() {
                         // TODO: only consider families with matching JEP106.
-                        let detected =
-                            vendor.try_detect_riscv_chip(registry, &mut interface, idcode);
-                        // The session gets a new interface state, without the saved registers.
-                        interface.write_back_gprs()?;
-                        if let Some(target_name) = detected? {
+                        if let Some(target_name) =
+                            vendor.try_detect_riscv_chip(registry, &mut interface, idcode)?
+                        {
                             found_target = Some(registry.get_target_by_name(target_name)?);
                             break;
                         }
