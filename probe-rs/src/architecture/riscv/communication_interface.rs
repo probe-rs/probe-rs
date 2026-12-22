@@ -1101,10 +1101,13 @@ impl<'state> RiscvCommunicationInterface<'state> {
 
         let max_hart_index = 2u32.pow(self.state.hartsellen as u32);
 
-        // Hart 0 exists on every chip
         let mut num_harts = 1;
         self.state.enabled_harts.clear();
-        self.state.enabled_harts.insert(0);
+        // Hart 0 is normally present, but a debug module can report it unavailable
+        // (for example RP2350 in mixed Arm core 0 / RISC-V core 1 mode).
+        if !status.anynonexistent() && !status.allunavail() {
+            self.state.enabled_harts.insert(0);
+        }
 
         // Spec 1.0: stickyunavail means allunavail/anyunavail stay set until
         // the debugger writes ackunavail=1. Check once and apply throughout.

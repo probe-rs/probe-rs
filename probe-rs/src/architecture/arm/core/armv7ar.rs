@@ -1605,9 +1605,7 @@ impl Armv7ar<'_> {
     ) -> Result<Vec<(u64, u32)>, Error> {
         let mut disabled = Vec::new();
         for (unit, breakpoint) in self.hw_breakpoints()?.into_iter().enumerate() {
-            if unit == except
-                || !matches!(breakpoint, Some(bp) if (bp & !3) == (address & !3))
-            {
+            if unit == except || !matches!(breakpoint, Some(bp) if (bp & !3) == (address & !3)) {
                 continue;
             }
             let control_address = Dbgbcr::get_mmio_address_from_base(self.base_address)?
