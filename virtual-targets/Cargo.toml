@@ -1,0 +1,13 @@
+[package]
+name = "virtual-targets"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+probe-rs.workspace = true
+bitvec = "1"
+jep106 = "0.3"
+
+[lints]
+workspace = true
