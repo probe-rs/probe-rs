@@ -13,6 +13,7 @@ use crate::{
     Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, HaltReason, InstructionSet,
     MemoryInterface, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface, sequences::ArmDebugSequence},
+    architecture::register_cache::CachedValue,
     core::{
         CommonCoreState, CoreDriver, CoreRegisters, RegisterId, RegisterValue, VectorCatchCondition,
     },
@@ -123,6 +124,9 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
+        if !new_status.is_halted() {
+            self.state.register_cache.clear();
+        }
         super::update_core_status(&mut self.memory, self.common, new_status);
     }
 
@@ -206,6 +210,8 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
                 );
             }
 
+            // A new halt reason can come from a reset of the halted core.
+            self.state.register_cache.clear();
             self.set_core_status(CoreStatus::Halted(reason));
 
             return Ok(CoreStatus::Halted(reason));
@@ -224,16 +230,21 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
 
 impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        if self.common.status.is_halted() {
-            let val = cortex_m::read_core_reg(&mut *self.memory, address)?;
-            Ok(val.into())
-        } else {
-            Err(Error::Arm(ArmError::CoreNotHalted))
+        if !self.common.status.is_halted() {
+            return Err(Error::Arm(ArmError::CoreNotHalted));
         }
+        if let Some(CachedValue::Known(value)) = self.state.register_cache.get(address) {
+            return Ok((*value).into());
+        }
+        let value = cortex_m::read_core_reg(&mut *self.memory, address)?;
+        self.state.register_cache.store(address, value);
+        Ok(value.into())
     }
 
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
         if self.common.status.is_halted() {
+            // Registers can share storage: SP is MSP or PSP, and CONTROL selects which.
+            self.state.register_cache.clear();
             cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
             if address == self.program_counter().id() {
                 self.common.pc_written = true;
@@ -327,6 +338,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         self.state
             .check_debug_reset(&mut *self.memory, self.common)?;
         self.state.clear_pending_step();
+        self.state.register_cache.clear();
 
         let mut value = Dhcsr(0);
         value.set_c_halt(true);
@@ -349,6 +361,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     fn resume(&mut self) -> Result<(), Error> {
         self.state.clear_pending_step();
+        self.state.register_cache.clear();
 
         exit_halt(&mut *self.memory, false)?;
 
@@ -361,6 +374,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn reset(&mut self) -> Result<(), Error> {
         self.state.clear_pending_step();
         self.common.pc_written = false;
+        self.state.register_cache.clear();
 
         clear_step_before_reset(&mut *self.memory, false)?;
 
@@ -380,6 +394,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         self.reset_catch_set()?;
         self.state.clear_pending_step();
         self.common.pc_written = false;
+        self.state.register_cache.clear();
 
         clear_step_before_reset(&mut *self.memory, true)?;
 
@@ -426,6 +441,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
+        self.state.register_cache.clear();
         // Only arm the pending step once the write has landed.
         exit_halt(&mut *self.memory, true)?;
         self.state.begin_step();
@@ -530,6 +546,8 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     #[tracing::instrument(skip(self))]
     fn reset_catch_set(&mut self) -> Result<(), Error> {
+        // The debug sequence can write registers.
+        self.state.register_cache.clear();
         self.sequence
             .reset_catch_set(&mut *self.memory, V::CORE_TYPE, None)?;
 
@@ -538,6 +556,8 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     #[tracing::instrument(skip(self))]
     fn reset_catch_clear(&mut self) -> Result<(), Error> {
+        // The debug sequence can write registers.
+        self.state.register_cache.clear();
         self.sequence
             .reset_catch_clear(&mut *self.memory, V::CORE_TYPE, None)?;
 
@@ -546,6 +566,8 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     #[tracing::instrument(skip(self))]
     fn debug_core_stop(&mut self) -> Result<(), Error> {
+        // The debug sequence can write registers.
+        self.state.register_cache.clear();
         self.sequence
             .debug_core_stop(&mut *self.memory, V::CORE_TYPE)?;
         Ok(())

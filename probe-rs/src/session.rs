@@ -726,6 +726,13 @@ impl Session {
     // By design, this is called frequently in a session, therefore we limit tracing level to "trace" to avoid spamming the logs.
     #[tracing::instrument(level = "trace", skip(self), name = "attach_to_core")]
     pub fn core(&mut self, core_index: usize) -> Result<Core<'_>, Error> {
+        // This core can reset the other ones.
+        for (index, state) in self.cores.iter_mut().enumerate() {
+            if index != core_index {
+                state.forget_registers();
+            }
+        }
+
         let combined_state = self
             .cores
             .get_mut(core_index)
@@ -990,6 +997,10 @@ impl Session {
         let erase_sequence = debug_sequence
             .debug_erase_sequence()
             .ok_or(Error::Arm(ArmError::NotImplemented("Debug Erase Sequence")))?;
+
+        for state in &mut self.cores {
+            state.forget_registers();
+        }
 
         tracing::info!("Trying Debug Erase Sequence");
         let erase_result = erase_sequence.erase_all(interface_ref);

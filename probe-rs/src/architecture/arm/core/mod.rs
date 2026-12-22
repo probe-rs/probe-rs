@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CoreStatus, HaltReason,
-    core::{BreakpointCause, CommonCoreState, RegisterValue},
+    architecture::register_cache::RegisterCache,
+    core::{BreakpointCause, CommonCoreState, RegisterId, RegisterValue},
     memory_mapped_bitfield_register,
 };
 
@@ -151,6 +152,9 @@ pub struct CortexMState {
     /// The DEMCR bits of the vector catches that are on, to set them again after a reset that
     /// clears them.
     vector_catches: u32,
+
+    /// The registers that were read since the core halted. Writes go to the core at once.
+    register_cache: RegisterCache<RegisterId, u32>,
 }
 
 impl CortexMState {
@@ -161,6 +165,7 @@ impl CortexMState {
             fp_present: false,
             pending_step: false,
             vector_catches: 0,
+            register_cache: RegisterCache::default(),
         }
     }
 
@@ -177,6 +182,12 @@ impl CortexMState {
         // The core was reset, so its program counter no longer holds the written value.
         common.pc_written = false;
         self.pending_step = false;
+        self.register_cache.clear();
+    }
+
+    /// Forget the registers that were read, because something else can have changed them.
+    pub(crate) fn forget_registers(&mut self) {
+        self.register_cache.clear();
     }
 
     pub(crate) fn begin_step(&mut self) {
