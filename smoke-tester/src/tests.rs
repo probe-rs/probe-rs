@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use linkme::distributed_slice;
@@ -210,6 +210,48 @@ fn test_memory_access(dut: &DutDefinition, core: &mut Core) -> TestResult {
     }
 
     Ok(())
+}
+
+/// A failed memory access must not break the accesses after it.
+#[smoke_tester_macros::test(session)]
+fn test_access_after_memory_fault(dut: &DutDefinition, session: &mut Session) -> TestResult {
+    /// Distance from the end of the RAM to an unmapped address. RAM that the target description
+    /// leaves out can directly follow the last region.
+    const UNMAPPED_OFFSET: u64 = 0x100_0000;
+
+    if let Some(reason) = memory_access_skip_reason(dut) {
+        skip_test!(reason);
+    }
+
+    let mut core = session.core(0)?;
+    core.reset_and_halt(Duration::from_millis(500))?;
+
+    let ram = core
+        .memory_regions()
+        .filter_map(MemoryRegion::as_ram_region)
+        .map(|region| region.range.clone())
+        .max_by_key(|range| range.end)
+        .context("The chip has no RAM region")?;
+    let unmapped = ram.end + UNMAPPED_OFFSET;
+
+    let result = core.write_word_32(unmapped, 1).and_then(|()| core.flush());
+    let Err(error) = result else {
+        skip_test!(format!("A write to {unmapped:#010X} does not fail"));
+    };
+    println!("Write to {unmapped:#010X} failed as expected: {error:?}");
+    drop(core);
+
+    // Opening the core accesses its debug registers.
+    let mut core = session
+        .core(0)
+        .context("Failed to open the core after a memory fault")?;
+
+    test_write_read(
+        "after a memory fault",
+        &mut core,
+        ram.start,
+        &[0x12, 0x34, 0x56, 0x78],
+    )
 }
 
 #[smoke_tester_macros::test(core)]
