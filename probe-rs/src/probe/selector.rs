@@ -1,8 +1,9 @@
 use std::fmt;
+use std::net::{IpAddr, Ipv6Addr};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::probe::{DebugProbeInfo, ProbeTransport, usb_util::to_hex};
+use crate::probe::{DebugProbeInfo, ProbeTransport, cmsisdap, usb_util::to_hex, xvc};
 
 use nusb::DeviceInfo;
 
@@ -66,7 +67,7 @@ impl DebugProbeSelector {
         match self {
             DebugProbeSelector::Usb(selector) => selector.matches_probe(info),
             DebugProbeSelector::Tcp(address) => {
-                matches!(&info.transport, ProbeTransport::Tcp(info) if info == address)
+                matches!(&info.transport, ProbeTransport::Tcp(info) if info.is_same_endpoint(address))
             }
             DebugProbeSelector::Unix(address) => {
                 matches!(&info.transport, ProbeTransport::Unix(info) if info == address)
@@ -83,7 +84,9 @@ impl DebugProbeSelector {
             (DebugProbeSelector::Usb(selector), DebugProbeSelector::Usb(probe)) => {
                 selector.matches_selector(probe)
             }
-            (DebugProbeSelector::Tcp(address), DebugProbeSelector::Tcp(probe)) => address == probe,
+            (DebugProbeSelector::Tcp(address), DebugProbeSelector::Tcp(probe)) => {
+                address.is_same_endpoint(probe)
+            }
             (DebugProbeSelector::Unix(address), DebugProbeSelector::Unix(probe)) => {
                 address == probe
             }
@@ -118,6 +121,67 @@ impl TcpAddress {
             driver: driver.to_string(),
             address: address.to_string(),
         })
+    }
+
+    /// Returns whether both addresses are the same host and port, also if only one of them names
+    /// the default port of the driver. Does not look up host names.
+    pub fn is_same_endpoint(&self, other: &TcpAddress) -> bool {
+        self.endpoint() == other.endpoint()
+    }
+
+    fn endpoint(&self) -> TcpEndpoint {
+        let (host, port) = split_port(&self.address);
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        TcpEndpoint {
+            driver: self.driver.clone(),
+            host: normalize_host(host),
+            port: port.or_else(|| default_tcp_port(&self.driver)),
+        }
+    }
+}
+
+/// A [`TcpAddress`] with one spelling for each host and port.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct TcpEndpoint {
+    driver: String,
+    host: String,
+    /// `None` if the address has no port and the driver has no default.
+    port: Option<u16>,
+}
+
+/// Returns the one spelling of a host name or IP address without brackets.
+fn normalize_host(host: &str) -> String {
+    // The zone is the name of a network interface, which can be case-sensitive.
+    let (address, zone) = split_zone(host);
+    match address.parse::<IpAddr>() {
+        Ok(address) => format!("{address}{zone}"),
+        Err(_) => host.to_ascii_lowercase(),
+    }
+}
+
+/// Splits `fe80::1%eth0` into the address and `%eth0`.
+fn split_zone(host: &str) -> (&str, &str) {
+    host.split_at(host.find('%').unwrap_or(host.len()))
+}
+
+/// Splits the port off `HOST`, `HOST:PORT`, `IPV6` or `[IPV6]:PORT`.
+fn split_port(address: &str) -> (&str, Option<u16>) {
+    // `::1` has no port, but its last group looks like one.
+    let is_host = |host: &str| {
+        !host.contains(':') || host.ends_with(']') || split_zone(host).0.parse::<Ipv6Addr>().is_ok()
+    };
+    let split = address.rsplit_once(':').filter(|(host, _)| is_host(host));
+    match split.and_then(|(host, port)| Some((host, port.parse().ok()?))) {
+        Some((host, port)) => (host, Some(port)),
+        None => (address, None),
+    }
+}
+
+fn default_tcp_port(driver: &str) -> Option<u16> {
+    match driver {
+        cmsisdap::tcp::DRIVER => Some(cmsisdap::tcp::DEFAULT_PORT),
+        xvc::DRIVER => Some(xvc::DEFAULT_PORT),
+        _ => None,
     }
 }
 
@@ -199,7 +263,7 @@ enum PhysicalProbe {
         product_id: u16,
         serial_number: Option<String>,
     },
-    Tcp(TcpAddress),
+    Tcp(TcpEndpoint),
     Unix(UnixAddress),
     Device(DeviceAddress),
 }
@@ -219,7 +283,7 @@ impl DebugPort {
                     },
                 }
             }
-            ProbeTransport::Tcp(address) => PhysicalProbe::Tcp(address.clone()),
+            ProbeTransport::Tcp(address) => PhysicalProbe::Tcp(address.endpoint()),
             ProbeTransport::Unix(address) => PhysicalProbe::Unix(address.clone()),
             ProbeTransport::Device(address) => PhysicalProbe::Device(address.clone()),
         };
@@ -647,6 +711,33 @@ mod test {
         assert_eq!(reparsed.product_id, selector.product_id);
         assert_eq!(reparsed.interface, selector.interface);
         assert_eq!(reparsed.serial_number, selector.serial_number);
+    }
+
+    #[test]
+    fn spellings_of_one_tcp_endpoint_are_the_same_probe() {
+        let selector = |s: &str| s.parse::<DebugProbeSelector>().unwrap();
+        for (a, b) in [
+            ("tcp://cmsis-dap@Host", "tcp://cmsis-dap@host:4441"),
+            ("tcp://xvc@host", "tcp://xvc@host:2542"),
+            ("tcp://cmsis-dap@::1", "tcp://cmsis-dap@[0:0::1]:4441"),
+            ("tcp://cmsis-dap@[::1]", "tcp://cmsis-dap@[::1]:04441"),
+            ("tcp://blackmagic@HOST:2022", "tcp://blackmagic@host:2022"),
+            (
+                "tcp://cmsis-dap@FE80::1%lab",
+                "tcp://cmsis-dap@fe80::1%lab:4441",
+            ),
+        ] {
+            assert!(selector(a).matches_selector(&selector(b)), "{a} and {b}");
+        }
+        for (a, b) in [
+            ("tcp://cmsis-dap@host", "tcp://cmsis-dap@host:2542"),
+            ("tcp://cmsis-dap@host:4441", "tcp://xvc@host:4441"),
+            ("tcp://cmsis-dap@host", "tcp://cmsis-dap@other"),
+            ("tcp://cmsis-dap@fe80::1%lab", "tcp://cmsis-dap@fe80::1%LAB"),
+            ("tcp://blackmagic@host", "tcp://blackmagic@host:2022"),
+        ] {
+            assert!(!selector(a).matches_selector(&selector(b)), "{a} and {b}");
+        }
     }
 
     #[test]
