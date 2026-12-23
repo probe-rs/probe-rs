@@ -103,6 +103,8 @@ impl Command {
     pub fn len(&self) -> usize {
         match self {
             Self::None => 0,
+            // `encode` splits 7 bits into two commands.
+            Self::TdiBits { bit_count: 7, .. } => 6,
             Self::TmsBits { .. } | Self::TdiBits { .. } => 3,
 
             Self::TdiSequence {
@@ -349,5 +351,22 @@ pub(crate) mod decoder {
             }
         }
         triples
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn len_is_the_encoded_length() {
+        for bit_count in 1..=24 {
+            let bits = BitSequence::repeat(true, bit_count);
+            for command in Command::encode_tdi_exchange(&bits, false, true) {
+                let mut bytes = Vec::new();
+                command.encode(&mut bytes);
+                assert_eq!(command.len(), bytes.len(), "{command:?}");
+            }
+        }
     }
 }
