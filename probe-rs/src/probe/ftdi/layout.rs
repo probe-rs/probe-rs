@@ -10,11 +10,23 @@ pub(super) struct PinState {
     pub direction: u16,
 }
 
+/// The pins of an adapter in SWD mode: SWCLK on ADBUS0, the SWDIO output on ADBUS1 and the SWDIO
+/// input on ADBUS2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SwdPins {
+    /// The pins while the host drives SWDIO, with SWCLK low.
+    pub drive: PinState,
+    /// The ADBUS pin that disconnects the SWDIO output from the target while it is high.
+    pub swdio_noe: u8,
+}
+
 /// The pin connections of an adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PinLayout {
     /// The pins in JTAG mode, with TCK low.
     pub jtag: PinState,
+    /// The pins in SWD mode, if the adapter supports it.
+    pub swd: Option<SwdPins>,
 }
 
 impl PinLayout {
@@ -22,6 +34,7 @@ impl PinLayout {
     const fn jtag_only(level: u16, direction: u16) -> Self {
         Self {
             jtag: PinState { level, direction },
+            swd: None,
         }
     }
 
@@ -58,7 +71,9 @@ pub enum FtdiLayout {
 
 // A CPLD on the debuggerEX connects the FT2232H to the target:
 //
+// ADBUS3     TMS, not connected in SWD mode
 // ADBUS4     output buffers, active low
+// ADBUS5     SWD mode, 0: the host drives SWDIO, 1: the target drives SWDIO
 // ADBUS6     edge connector in JTAG mode: BOOT_PIN, active low. Otherwise the nRESET level, which
 //            the CPLD drives.
 // ACBUS1, 3  nRESET is low while both are low
@@ -67,9 +82,17 @@ pub enum FtdiLayout {
 // ACBUS5..7  0: J3, 1: edge connector, 7: UART
 impl From<FtdiLayout> for PinLayout {
     fn from(layout: FtdiLayout) -> Self {
-        match layout {
-            FtdiLayout::DebuggerexJ3 => Self::jtag_only(0x1c08, 0xff3b),
-            FtdiLayout::DebuggerexEdge => Self::jtag_only(0x3c48, 0xff7b),
+        let (jtag, swd_drive) = match layout {
+            FtdiLayout::DebuggerexJ3 => ((0x1c08, 0xff3b), (0x0c08, 0xff3b)),
+            FtdiLayout::DebuggerexEdge => ((0x3c48, 0xff7b), (0x2c08, 0xff3b)),
+        };
+        let pins = |(level, direction)| PinState { level, direction };
+        Self {
+            jtag: pins(jtag),
+            swd: Some(SwdPins {
+                drive: pins(swd_drive),
+                swdio_noe: 1 << 5,
+            }),
         }
     }
 }

@@ -37,6 +37,11 @@ use std::{
 mod command_compacter;
 mod ftdaye;
 mod layout;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the driver does not select SWD yet")
+)]
+mod swd;
 
 use crate::probe::Batch;
 

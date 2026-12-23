@@ -28,6 +28,12 @@ pub enum Command {
         tdi_bits: u8,
         capture: bool,
     },
+
+    /// Set the ADBUS pins.
+    SetLowPins { level: u8, direction: u8 },
+
+    /// Capture one or more TDO bits on rising TCK edges. The other pins do not change.
+    ReadBits { bit_count: usize },
 }
 
 const MAX_TMS_BITS: usize = 6;
@@ -120,6 +126,18 @@ impl Command {
             } if *bit_count == 7 => 3 + tdi_bytes.len() + 6,
 
             Self::TdiSequence { tdi_bytes, .. } => 3 + tdi_bytes.len() + 3,
+
+            Self::SetLowPins { .. } => 3,
+
+            Self::ReadBits { bit_count } => {
+                let bytes_command = if *bit_count >= 8 { 3 } else { 0 };
+                let bits_commands = match bit_count % 8 {
+                    0 => 0,
+                    7 => 4,
+                    _ => 2,
+                };
+                bytes_command + bits_commands
+            }
         }
     }
 
@@ -188,6 +206,24 @@ impl Command {
                     out.extend_from_slice(&[0x1b | cap_bit, bit_count - 1, tdi_bits]);
                 }
             }
+
+            Self::SetLowPins { level, direction } => {
+                out.extend_from_slice(&[0x80, *level, *direction]);
+            }
+
+            Self::ReadBits { bit_count } => {
+                let byte_count = bit_count / 8;
+                if byte_count > 0 {
+                    let [n_low, n_high] = (byte_count as u16 - 1).to_le_bytes();
+                    out.extend_from_slice(&[0x28, n_low, n_high]);
+                }
+                match (bit_count % 8) as u8 {
+                    0 => {}
+                    // Some FTDI chips have trouble with 7 bits
+                    7 => out.extend_from_slice(&[0x2a, 5, 0x2a, 0]),
+                    bits => out.extend_from_slice(&[0x2a, bits - 1]),
+                }
+            }
         }
     }
 
@@ -197,7 +233,9 @@ impl Command {
     /// the commands we issue, we need to read a different number of bits from each byte.
     pub fn add_captured_bits(&self, bits: &mut Vec<usize>) {
         let capture = match self {
-            Self::None => false,
+            Self::None | Self::SetLowPins { .. } => false,
+
+            Self::ReadBits { .. } => true,
 
             Self::TmsBits { capture, .. }
             | Self::TdiBits { capture, .. }
@@ -209,7 +247,11 @@ impl Command {
         }
 
         match self {
-            Self::None => {}
+            Self::None | Self::SetLowPins { .. } => {}
+            Self::ReadBits { bit_count } => {
+                Self::add_bytes_to_captured_bits(bits, bit_count / 8);
+                Self::add_data_bits_to_captured_bits(bits, bit_count % 8);
+            }
             Self::TmsBits { bit_count, .. } => bits.push(*bit_count),
             Self::TdiBits { bit_count, .. } => {
                 Self::add_data_bits_to_captured_bits(bits, *bit_count);
@@ -362,7 +404,9 @@ mod tests {
     fn len_is_the_encoded_length() {
         for bit_count in 1..=24 {
             let bits = BitSequence::repeat(true, bit_count);
-            for command in Command::encode_tdi_exchange(&bits, false, true) {
+            let mut commands = Command::encode_tdi_exchange(&bits, false, true);
+            commands.push(Command::ReadBits { bit_count });
+            for command in commands {
                 let mut bytes = Vec::new();
                 command.encode(&mut bytes);
                 assert_eq!(command.len(), bytes.len(), "{command:?}");
