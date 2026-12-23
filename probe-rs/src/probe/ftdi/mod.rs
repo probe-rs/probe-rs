@@ -283,35 +283,29 @@ impl JtagAdapter {
         Ok(std::mem::take(&mut self.in_bits))
     }
 
+    /// Runs `commands` and returns the bits that they capture.
+    fn run_commands(&mut self, commands: &[Command]) -> Result<BitVec, DebugProbeError> {
+        let result = self
+            .append_commands(commands)
+            .and_then(|()| self.read_captured_bits());
+        if result.is_err() {
+            // The next call must not send or return a part of this one.
+            self.commands.clear();
+            self.in_bit_counts.clear();
+            self.in_bits.clear();
+        }
+        result
+    }
+
     fn run_jtag_batch(
         &mut self,
         start: TapState,
         batch: &Batch<JtagOp, DebugProbeError>,
     ) -> Result<(TapState, Results), BatchExecutionError<DebugProbeError>> {
         let (state, commands) = collect_ftdi_commands(start, batch)?;
-        if let Err(error) = self.append_commands(&commands) {
-            return Err(BatchExecutionError::new_from_debug_probe(
-                error,
-                Results::new(),
-            ));
-        }
-
-        if let Err(error) = self.flush() {
-            return Err(BatchExecutionError::new_from_debug_probe(
-                error,
-                Results::new(),
-            ));
-        }
-
-        let captured = match self.read_captured_bits() {
-            Ok(bits) => bits,
-            Err(error) => {
-                return Err(BatchExecutionError::new_from_debug_probe(
-                    error,
-                    Results::new(),
-                ));
-            }
-        };
+        let captured = self
+            .run_commands(&commands)
+            .map_err(|error| BatchExecutionError::new_from_debug_probe(error, Results::new()))?;
 
         let ops: Vec<_> = batch.iter().collect();
         let results = distribute_captures(ops, &captured, Results::new())?;
@@ -685,8 +679,7 @@ impl BitbangSwd for FtdiProbe {
     {
         let levels = output_levels(swdio)?;
         self.adapter
-            .append_commands(&Command::encode_tms_path(&levels, false))?;
-        self.adapter.flush()?;
+            .run_commands(&Command::encode_tms_path(&levels, false))?;
         Ok(vec![false; levels.len()])
     }
 
