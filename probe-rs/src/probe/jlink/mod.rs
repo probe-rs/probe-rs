@@ -209,6 +209,7 @@ impl ProbeFactory for JLinkFactory {
             swd_settings: SwdSettings::default(),
             jtag_state: JtagChainState::default(),
             reset_line: ResetLine::default(),
+            reset_asserted: false,
             force_legacy_jtag_command: false,
             cjtag: CJtag::new(),
 
@@ -435,6 +436,9 @@ pub struct JLink {
     swd_settings: SwdSettings,
 
     reset_line: ResetLine,
+
+    /// Whether nRESET is asserted, as last set through `set_reset`.
+    reset_asserted: bool,
 }
 
 impl fmt::Debug for JLink {
@@ -762,7 +766,9 @@ impl JLink {
         } else {
             Command::HwReset0
         };
-        self.write_cmd(&[cmd as u8])
+        self.write_cmd(&[cmd as u8])?;
+        self.reset_asserted = !reset;
+        Ok(())
     }
 
     /// Changes the state of the TMS pin (pin 7).
@@ -1194,6 +1200,12 @@ impl DebugProbe for JLink {
 
         if self.protocol.is_cjtag() {
             self.cjtag_activate(false)?;
+        }
+
+        // An attach under reset holds nRESET, and the steps above release it (`HwReset1`; on a
+        // J-Link V9 also the interface and speed setup): assert it again.
+        if self.reset_asserted {
+            self.write_cmd(&[Command::HwReset0 as u8])?;
         }
 
         tracing::debug!("Attached successfully");
