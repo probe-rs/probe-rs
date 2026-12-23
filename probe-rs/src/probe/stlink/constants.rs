@@ -297,7 +297,11 @@ mod test {
         );
 
         assert_eq!(
-            SwdFrequencyToDelayCount::find_setting(40_000).unwrap(),
+            SwdFrequencyToDelayCount::find_setting(3_999).unwrap(),
+            SwdFrequencyToDelayCount::Hz1800000
+        );
+        assert_eq!(
+            SwdFrequencyToDelayCount::find_setting(4_000).unwrap(),
             SwdFrequencyToDelayCount::Hz4000000
         );
         assert_eq!(
