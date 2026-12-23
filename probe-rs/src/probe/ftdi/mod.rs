@@ -20,7 +20,7 @@ use crate::{
         jtag::{Step, TapState, distribute_captures, walk_batch},
         list::{ProbeListItem, usb_probe_accessibility},
         queue::{BatchExecutionError, Results},
-        swd::output_levels,
+        swd::{Pins, output_levels},
         target_serial::{HostSerialPort, SerialSettings, TargetSerial},
         usb_util::UsbSerialFilter,
     },
@@ -59,6 +59,8 @@ struct JtagAdapter {
     in_bits: BitVec,
     ftdi: FtdiProperties,
     layout: PinLayout,
+    mpsse_started: bool,
+    nreset_asserted: bool,
 }
 
 impl JtagAdapter {
@@ -106,12 +108,30 @@ impl JtagAdapter {
             in_bits: BitVec::new(),
             ftdi,
             layout,
+            mpsse_started: false,
+            nreset_asserted: false,
         })
     }
 
     pub fn attach(&mut self, protocol: WireProtocol) -> Result<(), DebugProbeError> {
         let pins = self.pins(protocol)?;
 
+        // Connect under reset asserts nRESET before it attaches. A restart of the MPSSE floats the
+        // pins, and that releases nRESET.
+        if !self.nreset_asserted {
+            self.start_mpsse()?;
+        }
+
+        self.device.set_pins(pins.level, pins.direction)?;
+
+        self.apply_clock_speed(self.speed_khz)?;
+
+        self.device.disable_loopback()?;
+
+        Ok(())
+    }
+
+    fn start_mpsse(&mut self) -> Result<(), FtdiError> {
         self.device.usb_reset()?;
         // 0x0B configures pins for JTAG
         self.device.set_bitmode(0x0b, ftdaye::BitMode::Mpsse)?;
@@ -121,12 +141,23 @@ impl JtagAdapter {
         let mut junk = vec![];
         let _ = self.device.read_to_end(&mut junk);
 
-        self.device.set_pins(pins.level, pins.direction)?;
+        self.mpsse_started = true;
+        Ok(())
+    }
 
-        self.apply_clock_speed(self.speed_khz)?;
-
-        self.device.disable_loopback()?;
-
+    /// Sets nRESET of an adapter that has it on an ACBUS pin.
+    fn set_nreset(
+        &mut self,
+        protocol: WireProtocol,
+        asserted: bool,
+    ) -> Result<(), DebugProbeError> {
+        if !self.mpsse_started {
+            self.attach(protocol)?;
+        }
+        self.nreset_asserted = asserted;
+        // The low pins stay: TMS keeps its level in the middle of a JTAG shift.
+        let pins = self.pins(protocol)?;
+        self.device.set_high_pins(pins.level, pins.direction)?;
         Ok(())
     }
 
@@ -138,11 +169,17 @@ impl JtagAdapter {
 
     /// The pins for `protocol`, while the interface is idle.
     fn pins(&self, protocol: WireProtocol) -> Result<PinState, DebugProbeError> {
-        match protocol {
-            WireProtocol::Swd => Ok(self.swd_pins()?.drive),
-            WireProtocol::Jtag => Ok(self.layout.jtag),
-            WireProtocol::CJtag(_) => Err(DebugProbeError::UnsupportedProtocol(protocol)),
+        let mut pins = match protocol {
+            WireProtocol::Swd => self.swd_pins()?.drive,
+            WireProtocol::Jtag => self.layout.jtag,
+            WireProtocol::CJtag(_) => return Err(DebugProbeError::UnsupportedProtocol(protocol)),
+        };
+        if self.nreset_asserted
+            && let Some(nreset_noe) = self.layout.nreset_noe
+        {
+            pins.level &= !(u16::from(nreset_noe) << 8);
         }
+        Ok(pins)
     }
 
     fn detect_layout(device: &ftdaye::Device) -> PinLayout {
@@ -502,7 +539,7 @@ pub enum UartReset {
 }
 
 /// How long [`FtdiProbe::target_reset`] holds the target in reset.
-const UART_RESET_PULSE: Duration = Duration::from_millis(100);
+const RESET_PULSE: Duration = Duration::from_millis(100);
 
 /// An FTDI-based debug probe.
 #[derive(Debug)]
@@ -530,10 +567,16 @@ impl FtdiProbe {
                 "`uart_reset` needs the `uart` channel".to_string(),
             ));
         }
-        self.adapter.layout = match config.layout {
+        let layout = match config.layout {
             Some(layout) => layout.into(),
             None => JtagAdapter::detect_layout(&self.adapter.device),
         };
+        if config.uart_reset.is_some() && layout.nreset_noe.is_some() {
+            return Err(DebugProbeError::Other(
+                "`uart_reset` cannot be used with a `layout` that has a reset pin".to_string(),
+            ));
+        }
+        self.adapter.layout = layout;
         self.config = config.clone();
         Ok(())
     }
@@ -546,6 +589,17 @@ impl FtdiProbe {
                 interface_name: "JTAG",
             })
         }
+    }
+
+    /// Sets the reset line of the target.
+    fn set_reset(&mut self, asserted: bool) -> Result<(), DebugProbeError> {
+        if self.adapter.layout.nreset_noe.is_none() {
+            return self.set_uart_reset(asserted);
+        }
+        if asserted {
+            self.reset_line.check_assert()?;
+        }
+        self.adapter.set_nreset(self.protocol, asserted)
     }
 
     /// Sets the reset line of the target through the UART reset circuit.
@@ -590,17 +644,17 @@ impl DebugProbe for FtdiProbe {
     }
 
     fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        self.set_uart_reset(true)?;
-        std::thread::sleep(UART_RESET_PULSE);
-        self.set_uart_reset(false)
+        self.set_reset(true)?;
+        std::thread::sleep(RESET_PULSE);
+        self.set_reset(false)
     }
 
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
-        self.set_uart_reset(true)
+        self.set_reset(true)
     }
 
     fn target_reset_deassert(&mut self) -> Result<(), DebugProbeError> {
-        self.set_uart_reset(false)
+        self.set_reset(false)
     }
 
     fn set_reset_line_connected(&mut self, connected: bool) {
@@ -735,6 +789,24 @@ impl BitbangSwd for FtdiProbe {
             .append_commands(&Command::encode_tms_path(&levels, false))?;
         self.adapter.flush()?;
         Ok(vec![false; levels.len()])
+    }
+
+    fn swj_pins_op(
+        &mut self,
+        out: Pins,
+        select: Pins,
+        wait: Duration,
+    ) -> Result<(), DebugProbeError> {
+        let mut nreset = Pins(0);
+        nreset.set_nreset(true);
+        if self.adapter.layout.nreset_noe.is_none() || select.0 != nreset.0 {
+            return Err(DebugProbeError::CommandNotSupportedByProbe {
+                command_name: "swj_pins",
+            });
+        }
+        self.set_reset(!out.nreset())?;
+        std::thread::sleep(wait);
+        Ok(())
     }
 
     fn swd_settings(&self) -> &SwdSettings {

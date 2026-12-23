@@ -27,6 +27,8 @@ pub(super) struct PinLayout {
     pub jtag: PinState,
     /// The pins in SWD mode, if the adapter supports it.
     pub swd: Option<SwdPins>,
+    /// The ACBUS pin that drives nRESET of the target low while it is low.
+    pub nreset_noe: Option<u8>,
 }
 
 impl PinLayout {
@@ -35,6 +37,7 @@ impl PinLayout {
         Self {
             jtag: PinState { level, direction },
             swd: None,
+            nreset_noe: None,
         }
     }
 
@@ -93,6 +96,7 @@ impl From<FtdiLayout> for PinLayout {
                 drive: pins(swd_drive),
                 swdio_noe: 1 << 5,
             }),
+            nreset_noe: Some(1 << 3),
         }
     }
 }

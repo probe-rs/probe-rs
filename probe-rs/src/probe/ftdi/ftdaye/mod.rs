@@ -533,9 +533,12 @@ impl Device {
 
     pub fn set_pins(&mut self, level: u16, direction: u16) -> Result<()> {
         self.write_all(&[0x80, level as u8, direction as u8])?;
-        self.write_all(&[0x82, (level >> 8) as u8, (direction >> 8) as u8])?;
+        self.set_high_pins(level, direction)
+    }
 
-        Ok(())
+    /// Sets the pins of the high byte only.
+    pub fn set_high_pins(&mut self, level: u16, direction: u16) -> Result<()> {
+        Ok(self.write_all(&[0x82, (level >> 8) as u8, (direction >> 8) as u8])?)
     }
 
     pub fn disable_loopback(&mut self) -> Result<()> {
