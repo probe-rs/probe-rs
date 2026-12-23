@@ -37,17 +37,13 @@ use std::{
 mod command_compacter;
 mod ftdaye;
 mod layout;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the driver does not select SWD yet")
-)]
 mod swd;
 
 use crate::probe::Batch;
 
 use command_compacter::Command;
 use ftdaye::{ChipType, error::FtdiError};
-use layout::PinLayout;
+use layout::{PinLayout, PinState, SwdPins};
 
 pub use layout::FtdiLayout;
 
@@ -113,7 +109,9 @@ impl JtagAdapter {
         })
     }
 
-    pub fn attach(&mut self) -> Result<(), FtdiError> {
+    pub fn attach(&mut self, protocol: WireProtocol) -> Result<(), DebugProbeError> {
+        let pins = self.pins(protocol)?;
+
         self.device.usb_reset()?;
         // 0x0B configures pins for JTAG
         self.device.set_bitmode(0x0b, ftdaye::BitMode::Mpsse)?;
@@ -123,7 +121,6 @@ impl JtagAdapter {
         let mut junk = vec![];
         let _ = self.device.read_to_end(&mut junk);
 
-        let pins = self.layout.jtag;
         self.device.set_pins(pins.level, pins.direction)?;
 
         self.apply_clock_speed(self.speed_khz)?;
@@ -131,6 +128,21 @@ impl JtagAdapter {
         self.device.disable_loopback()?;
 
         Ok(())
+    }
+
+    fn swd_pins(&self) -> Result<SwdPins, DebugProbeError> {
+        self.layout
+            .swd
+            .ok_or(DebugProbeError::UnsupportedProtocol(WireProtocol::Swd))
+    }
+
+    /// The pins for `protocol`, while the interface is idle.
+    fn pins(&self, protocol: WireProtocol) -> Result<PinState, DebugProbeError> {
+        match protocol {
+            WireProtocol::Swd => Ok(self.swd_pins()?.drive),
+            WireProtocol::Jtag => Ok(self.layout.jtag),
+            WireProtocol::CJtag(_) => Err(DebugProbeError::UnsupportedProtocol(protocol)),
+        }
     }
 
     fn detect_layout(device: &ftdaye::Device) -> PinLayout {
@@ -279,6 +291,13 @@ impl JtagAdapter {
         Ok(std::mem::take(&mut self.in_bits))
     }
 
+    fn run_swd_sequence(&mut self, items: &[IoSequenceItem]) -> Result<Vec<bool>, DebugProbeError> {
+        let commands = swd::encode(items, &self.swd_pins()?);
+        self.append_commands(&commands)?;
+        let captured = self.read_captured_bits()?;
+        Ok(swd::decode(items, &captured))
+    }
+
     fn run_jtag_batch(
         &mut self,
         start: TapState,
@@ -388,6 +407,7 @@ impl ProbeFactory for FtdiProbeFactory {
 
         let probe = FtdiProbe {
             adapter: JtagAdapter::open(ftdi, probes.pop().unwrap(), selector.interface)?,
+            protocol: WireProtocol::Jtag,
             jtag_state: JtagChainState::default(),
             swd_settings: SwdSettings::default(),
             config: FtdiConfig::default(),
@@ -488,6 +508,7 @@ const UART_RESET_PULSE: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 pub struct FtdiProbe {
     adapter: JtagAdapter,
+    protocol: WireProtocol,
     jtag_state: JtagChainState,
     swd_settings: SwdSettings,
     config: FtdiConfig,
@@ -515,6 +536,16 @@ impl FtdiProbe {
         };
         self.config = config.clone();
         Ok(())
+    }
+
+    fn require_jtag(&self) -> Result<(), DebugProbeError> {
+        if self.protocol.is_jtag() {
+            Ok(())
+        } else {
+            Err(DebugProbeError::InterfaceNotAvailable {
+                interface_name: "JTAG",
+            })
+        }
     }
 
     /// Sets the reset line of the target through the UART reset circuit.
@@ -551,8 +582,7 @@ impl DebugProbe for FtdiProbe {
     fn attach(&mut self) -> Result<(), DebugProbeError> {
         tracing::debug!("Attaching...");
 
-        self.adapter.attach()?;
-        Ok(())
+        self.adapter.attach(self.protocol)
     }
 
     fn detach(&mut self) -> Result<(), crate::Error> {
@@ -594,20 +624,26 @@ impl DebugProbe for FtdiProbe {
     }
 
     fn select_protocol(&mut self, protocol: WireProtocol) -> Result<(), DebugProbeError> {
-        if protocol != WireProtocol::Jtag {
-            Err(DebugProbeError::UnsupportedProtocol(protocol))
-        } else {
-            Ok(())
-        }
+        // Fails if the adapter does not support the protocol.
+        self.adapter.pins(protocol)?;
+        self.protocol = protocol;
+        Ok(())
     }
 
     fn active_protocol(&self) -> Option<WireProtocol> {
-        // Only supports JTAG
-        Some(WireProtocol::Jtag)
+        Some(self.protocol)
     }
 
     fn try_as_jtag_chain(&mut self) -> Option<JtagChain<'_>> {
         Some(JtagChain::new(self))
+    }
+
+    fn try_as_swd_probe(self: Box<Self>) -> Result<Box<dyn SwdProbe>, Box<dyn DebugProbe>> {
+        if self.protocol.is_jtag() {
+            Err(self)
+        } else {
+            Ok(self)
+        }
     }
 
     fn try_as_swd_probe_mut(&mut self) -> Option<&mut dyn SwdProbe> {
@@ -621,6 +657,7 @@ impl DebugProbe for FtdiProbe {
     fn try_get_riscv_interface_builder<'probe>(
         &'probe mut self,
     ) -> Result<Box<dyn RiscvInterfaceBuilder<'probe> + 'probe>, RiscvError> {
+        self.require_jtag()?;
         Ok(Box::new(JtagDtmBuilder::new(self)))
     }
 
@@ -637,9 +674,11 @@ impl DebugProbe for FtdiProbe {
         sequence: Arc<dyn ArmDebugSequence>,
     ) -> Result<Box<dyn ArmDebugInterface + 'probe>, (Box<dyn DebugProbe>, ArmError)> {
         let settings = SwdProbe::swd_settings(self.as_ref());
-        Ok(ArmCommunicationInterface::create_jtag(
-            self, settings, sequence, true,
-        ))
+        Ok(if self.protocol.is_jtag() {
+            ArmCommunicationInterface::create_jtag(self, settings, sequence, true)
+        } else {
+            ArmCommunicationInterface::create_swd(self, settings, sequence, true)
+        })
     }
 
     fn has_arm_interface(&self) -> bool {
@@ -650,6 +689,7 @@ impl DebugProbe for FtdiProbe {
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
+        self.require_jtag()?;
         Ok(XtensaCommunicationInterface::new(self, state))
     }
 
@@ -685,6 +725,11 @@ impl BitbangSwd for FtdiProbe {
     where
         S: IntoIterator<Item = IoSequenceItem>,
     {
+        if !self.protocol.is_jtag() {
+            let items: Vec<_> = swdio.into_iter().collect();
+            return self.adapter.run_swd_sequence(&items);
+        }
+
         let levels = output_levels(swdio)?;
         self.adapter
             .append_commands(&Command::encode_tms_path(&levels, false))?;
