@@ -214,6 +214,7 @@ mod test {
     use probe_rs_target::RawFlashAlgorithm;
 
     use super::extract_flash_algo;
+    use crate::algorithm_binary::dropped_sections;
 
     /// Reads `nrf52xxx.flm` from the Nordic pack in the test data. It has `Verify` and
     /// `BlankCheck`, but no `ReadFlash`, no vendor functions and no RTT control block.
@@ -263,5 +264,24 @@ mod test {
         // The ELF has no `PAGE_BUFFER`, so a template's data address stays.
         assert_eq!(updated.data_load_address, Some(0x2000_4000));
         assert_eq!(updated.stack_size, Some(0x800));
+    }
+
+    #[test]
+    fn sections_missing_from_the_blob_are_reported() {
+        let mut data = nrf52_flm();
+        let elf = goblin::elf::Elf::parse(&data).unwrap();
+        assert!(dropped_sections(&elf).is_empty());
+
+        // Turn the device description into a vendor specific code section.
+        let shstrtab = &elf.section_headers[elf.header.e_shstrndx as usize];
+        let range = shstrtab.file_range().unwrap();
+        let name = data[range.clone()]
+            .windows(7)
+            .position(|name| name == b"DevDscr")
+            .unwrap();
+        data[range][name..][..7].copy_from_slice(b".hicode");
+
+        let elf = goblin::elf::Elf::parse(&data).unwrap();
+        assert_eq!(dropped_sections(&elf), [".hicode"]);
     }
 }

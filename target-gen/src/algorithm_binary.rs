@@ -1,6 +1,6 @@
 use goblin::{
     elf::program_header::PT_LOAD,
-    elf64::section_header::{SHT_NOBITS, SHT_PROGBITS},
+    elf64::section_header::{SHF_ALLOC, SHT_NOBITS, SHT_PROGBITS},
 };
 use probe_rs_target::MemoryRange;
 
@@ -10,13 +10,10 @@ const CODE_SECTION_KEY: (&str, u32) = ("PrgCode", SHT_PROGBITS);
 const DATA_SECTION_KEY: (&str, u32) = ("PrgData", SHT_PROGBITS);
 const BSS_SECTION_KEY: (&str, u32) = ("PrgData", SHT_NOBITS);
 
-/// List of "suspicious" section names
+/// Sections that hold the `FlashDevice` description.
 ///
-/// These sections are usually present in Rust/C binaries,
-/// but should not be present in flash loader binaries.
-///
-/// If these are observed in the binary, we issue a warning.
-const SUSPICIOUS_SECTION_NAMES: &[&str] = &[".text", ".rodata", ".data", ".sdata", ".bss", ".sbss"];
+/// Only the host reads them, so they are not part of the flash algorithm blob.
+const DEVICE_SECTION_NAMES: &[&str] = &["DevDscr", "DeviceData"];
 
 /// An ELF section of the flash algorithm ELF.
 #[derive(Debug, Clone)]
@@ -45,8 +42,6 @@ impl AlgorithmBinary {
         let mut code_section = None;
         let mut data_section = None;
         let mut bss_section = None;
-
-        let mut suspicious_sections = Vec::new();
 
         // Iterate all program headers and get sections.
         for ph in &elf.program_headers {
@@ -80,23 +75,20 @@ impl AlgorithmBinary {
                             CODE_SECTION_KEY => code_section = section,
                             DATA_SECTION_KEY => data_section = section,
                             BSS_SECTION_KEY => bss_section = section,
-                            (name, _section_type) => {
-                                if SUSPICIOUS_SECTION_NAMES.contains(&name) {
-                                    suspicious_sections.push(name);
-                                }
-                            }
+                            _ => {}
                         }
                     }
                 }
             }
         }
 
-        if !suspicious_sections.is_empty() {
+        let dropped_sections = dropped_sections(elf);
+        if !dropped_sections.is_empty() {
             log::warn!(
-                "The ELF file contains some unexpected sections, which should not be part of a flash loader: "
+                "The ELF file contains some unexpected sections, which are not included in the flash algorithm: "
             );
 
-            for section in suspicious_sections {
+            for section in dropped_sections {
                 log::warn!("\t{section}");
             }
 
@@ -160,4 +152,19 @@ impl AlgorithmBinary {
             && (self.data_section.load_address + self.data_section.length
                 == self.bss_section.load_address)
     }
+}
+
+/// Returns the names of the sections that the ELF expects in memory, but that do not end up in
+/// the flash algorithm blob.
+pub(crate) fn dropped_sections<'a>(elf: &'a goblin::elf::Elf<'_>) -> Vec<&'a str> {
+    elf.section_headers
+        .iter()
+        .filter(|sh| sh.sh_flags & u64::from(SHF_ALLOC) != 0 && sh.sh_size > 0)
+        .map(|sh| (&elf.shdr_strtab[sh.sh_name], sh.sh_type))
+        .filter(|section| {
+            ![CODE_SECTION_KEY, DATA_SECTION_KEY, BSS_SECTION_KEY].contains(section)
+                && !DEVICE_SECTION_NAMES.contains(&section.0)
+        })
+        .map(|(name, _)| name)
+        .collect()
 }
