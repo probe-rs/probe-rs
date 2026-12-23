@@ -1398,6 +1398,7 @@ mod test {
     #[test_case("stm32u545_1.96.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit Armv8-m using STM32U545")]
     #[test_case("stm32u545_1.96.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended Armv8-m using STM32U545")]
     #[test_case("stm32l432_1.96.0", "psp_exception", CallFrameInfo::Keep; "exception through a PSP->MSP transition Armv7-em using STM32L432")]
+    #[test_case("stm32l432_1.96.0", "realigned_frame", CallFrameInfo::Keep; "exception frame realigned to 8 bytes Armv7-em using STM32L432")]
     #[test_case("esp32c3_1.98.0", "full_unwind", CallFrameInfo::Keep; "full_unwind RISC-V using ESP32-C3 and rustc 1.98.0")]
     #[test_case("esp32c3_1.98.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain RISC-V using ESP32-C3 and rustc 1.98.0")]
     #[test_case("esp32c3_1.98.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain RISC-V using ESP32-C3 and rustc 1.98.0")]

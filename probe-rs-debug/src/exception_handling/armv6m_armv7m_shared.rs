@@ -142,12 +142,24 @@ pub(crate) fn exception_details(
         // This is an extended frame that includes FPU registers.
         0x68
     };
+
+    // xPSR bit 9: the stack was realigned to an 8-byte boundary on exception entry, adding
+    // 4 bytes of padding.
+    let stacked_xpsr = handler_frame
+        .registers
+        .get_register_value_by_role(&RegisterRole::ProcessorStatus)? as u32;
+    let alignment_padding = if Xpsr(stacked_xpsr).stack_was_realigned() {
+        4
+    } else {
+        0
+    };
+
     // // Now we can update the registers with the new stack pointer.
     let sp = handler_frame
         .registers
         .get_register_mut_by_role(&RegisterRole::StackPointer)?;
     if let Some(sp_value) = sp.value.as_mut() {
-        sp_value.increment_address(frame_size)?;
+        sp_value.increment_address(frame_size + alignment_padding)?;
     }
     //}
 

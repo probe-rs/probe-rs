@@ -1,6 +1,6 @@
-//! Unwind test case for ARMv7E-M (Cortex-M4F), run on an STM32L432.
+//! Unwind test cases for ARMv7E-M (Cortex-M4F), run on an STM32L432.
 //!
-//! The case raises an exception and halts the core with `bkpt` inside the handler. The capture
+//! Each case raises an exception and halts the core with `bkpt` inside the handler. The capture
 //! script then writes a coredump. The `SVCall` vector is a naked trampoline that jumps to the
 //! handler, so the trampoline adds no stack frame.
 #![no_std]
@@ -86,6 +86,53 @@ fn run_psp_a_on_process_stack() -> ! {
     halt::<2>()
 }
 
+// realigned_frame: realign_a -> realign_b -> PendSV, on the main stack. realign_b saves one
+// register, so SP is 4 mod 8 when the exception is taken. The core then realigns the exception
+// frame and sets bit 9 of the stacked xPSR. realign_b is assembly because rustc keeps a frame
+// pointer and an 8-byte aligned stack here. It has the shape of a GCC leaf function without them.
+
+#[inline(never)]
+#[unsafe(no_mangle)]
+fn realign_a() {
+    realign_b();
+    no_tail_call::<3>();
+}
+
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+extern "C" fn realign_b() {
+    naked_asm!(
+        ".cfi_startproc",
+        ".cfi_same_value lr",
+        "push {{r7}}",
+        ".cfi_adjust_cfa_offset 4",
+        ".cfi_offset r7, -4",
+        "ldr r7, ={icsr}",
+        "mov.w r0, #{pendsvset}",
+        "str r0, [r7]",
+        "dsb",
+        "isb",
+        "pop {{r7}}",
+        ".cfi_adjust_cfa_offset -4",
+        ".cfi_restore r7",
+        "bx lr",
+        ".cfi_endproc",
+        icsr = const 0xE000_ED04u32,
+        pendsvset = const 1u32 << 28,
+    );
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn PendSV() {
+    realign_handler_inner();
+}
+
+#[inline(never)]
+#[unsafe(no_mangle)]
+fn realign_handler_inner() -> ! {
+    halt::<3>()
+}
+
 #[cfg(test)]
 #[embedded_test::tests]
 mod tests {
@@ -94,5 +141,10 @@ mod tests {
     #[test]
     fn psp_exception() {
         run_psp_a_on_process_stack();
+    }
+
+    #[test]
+    fn realigned_frame() {
+        realign_a();
     }
 }
