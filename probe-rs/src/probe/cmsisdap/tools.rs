@@ -1,6 +1,7 @@
 use super::CmsisDapDevice;
 use crate::probe::{
     BoxedProbeError, DebugProbeInfo, DebugProbeSelector, ProbeCreationError, ProbeTransport,
+    UsbLocation,
     cmsisdap::{CmsisDapFactory, commands::CmsisDapError, commands::DEFAULT_USB_TIMEOUT},
     list::{ProbeListItem, usb_probe_accessibility},
 };
@@ -151,7 +152,8 @@ fn get_cmsisdap_info(device: &DeviceInfo, list_both_versions: bool) -> Vec<Debug
                 &CmsisDapFactory,
                 selected_interface,
                 is_hid_interface,
-            );
+            )
+            .with_usb_location(UsbLocation::of(device));
 
             if is_hid_interface {
                 v1_ifaces.push(info);
@@ -397,10 +399,10 @@ pub fn open_device_from_selector(
     // offers no method to get the interface description string directly,
     // so we retrieve the device information using nusb and store it here.
     //
-    // If nusb cannot be used, we will just use the first HID interface and
-    // try to open that.
+    // If nusb cannot be used and the selector has no interface, we will just
+    // use the first HID interface and try to open that.
     #[cfg(feature = "cmsisdap_v1")]
-    let mut hid_device_info = None;
+    let mut hid_interface = selector.interface;
 
     #[cfg(feature = "cmsisdap_v1")]
     let mut hid_may_find = true;
@@ -420,30 +422,30 @@ pub fn open_device_from_selector(
             for device in devices {
                 tracing::trace!("Trying device {:?}", device);
 
-                if selector.matches(&device)
-                    && let Some(device_info) =
-                        get_cmsisdap_info(&device, true).into_iter().find(|dpi| {
-                            tracing::trace!("DebugProbeInfo: {:?}", dpi);
-                            let ProbeTransport::Usb(dpi) = &dpi.transport else {
-                                return false;
-                            };
-                            // Only compare if the selector has an interface to compare to
-                            selector.interface.is_none_or(|i| Some(i) == dpi.interface)
+                if selector.matches(&device) {
+                    let interfaces: Vec<_> = get_cmsisdap_info(&device, true)
+                        .into_iter()
+                        .filter_map(|info| match info.transport {
+                            ProbeTransport::Usb(info) => Some(info),
+                            _ => None,
                         })
-                {
+                        .collect();
+                    // Only compare if the selector has an interface to compare to
+                    let chosen = interfaces
+                        .iter()
+                        .find(|info| selector.interface.is_none_or(|i| Some(i) == info.interface));
+
                     // If the VID, PID, and potentially SN all match,
                     // and the device is a valid CMSIS-DAP probe,
                     // attempt to open the device in v2 mode.
-                    let ProbeTransport::Usb(usb_info) = &device_info.transport else {
-                        continue;
-                    };
-                    if let Some(opened) = open_v2_device(&device, usb_info.interface)? {
-                        return Ok((opened, device.product_string().map(str::to_owned)));
-                    } else {
+                    if let Some(chosen) = chosen {
+                        if let Some(opened) = open_v2_device(&device, chosen.interface)? {
+                            return Ok((opened, device.product_string().map(str::to_owned)));
+                        }
                         #[cfg(feature = "cmsisdap_v1")]
                         {
                             // Otherwise, save as a potential CMSIS-DAP v1 HID device and continue.
-                            hid_device_info = Some(device_info);
+                            hid_interface = v1::interface_for(chosen, &interfaces);
                         }
                     }
                 }
@@ -471,7 +473,7 @@ pub fn open_device_from_selector(
     }
 
     #[cfg(feature = "cmsisdap_v1")]
-    v1::open_device(selector, hid_device_info)
+    v1::open_device(selector, hid_interface)
 }
 
 /// We recognise cmsis dap interfaces if they have string like "CMSIS-DAP"

@@ -276,7 +276,7 @@ mod tests {
     use super::{
         AllProbesLister, ProbeListItem, ProbeLister, default_probe_index, group_by_device,
     };
-    use crate::probe::{DebugProbeInfo, ProbeTransport, fake_probe::FakeProbeFactory};
+    use crate::probe::{DebugProbeInfo, ProbeTransport, UsbLocation, fake_probe::FakeProbeFactory};
 
     #[test]
     fn a_serial_number_never_names_an_address() {
@@ -339,11 +339,12 @@ mod tests {
         assert_eq!(default_probe_index(&probes), None);
 
         let mut probes = [probe(Some("A"), None), probe(Some("A"), None)];
-        for (probe, address) in probes.iter_mut().zip([1, 2]) {
-            let ProbeTransport::Usb(usb) = &mut probe.transport else {
-                unreachable!()
+        for (probe, port) in probes.iter_mut().zip([1, 2]) {
+            let location = UsbLocation {
+                bus: "1".to_string(),
+                ports: vec![port],
             };
-            usb.usb_location = Some(("1".to_string(), address));
+            *probe = probe.clone().with_usb_location(Some(location));
         }
         assert_eq!(default_probe_index(&probes), None);
     }

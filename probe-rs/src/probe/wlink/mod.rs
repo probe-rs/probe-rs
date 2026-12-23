@@ -15,7 +15,7 @@ use crate::{
     },
     probe::{
         DebugProbe, DebugProbeError, DebugProbeInfo, DebugProbeSelector, ProbeError, ProbeFactory,
-        WireProtocol,
+        UsbLocation, WireProtocol,
         list::{ProbeListItem, usb_probe_accessibility},
     },
 };
@@ -446,7 +446,8 @@ fn get_wlink_info(device: &DeviceInfo) -> Option<ProbeListItem> {
             &WchLinkFactory,
             None,
             false,
-        );
+        )
+        .with_usb_location(UsbLocation::of(device));
         Some(ProbeListItem {
             info,
             accessibility: usb_probe_accessibility(device),
