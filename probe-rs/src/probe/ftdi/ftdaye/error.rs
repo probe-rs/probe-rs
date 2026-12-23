@@ -19,6 +19,12 @@ pub enum FtdiError {
     #[error("Failed to get active configuration")]
     ActiveConfigurationError(#[source] ActiveConfigurationError),
 
+    #[error(
+        "SWD needs the wiring of the adapter: set `swd` in the `ftdi` driver settings of the probe"
+    )]
+    /// SWD is selected, but the driver settings do not describe the SWDIO circuit.
+    SwdNotConfigured,
+
     #[error("{0}")]
     /// An unspecified error occurred.
     Other(String),
