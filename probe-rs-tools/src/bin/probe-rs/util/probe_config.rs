@@ -34,6 +34,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// uart = "b"
 /// uart_reset = "esp"
 ///
+/// [probes."0403:6010:ABC".driver]
+/// type = "ftdi"
+/// layout = "debuggerex-j3"
+///
 /// [probes."0403:6010-1".serial]
 /// usb = "1a86:7523"
 /// baud = 921600
@@ -356,7 +360,7 @@ mod tests {
     use figment2::Figment;
     use figment2::providers::{Format as _, Toml};
     use probe_rs::integration::FakeProbe;
-    use probe_rs::probe::{DebugProbeInfo, cmsisdap::CmsisDapFactory};
+    use probe_rs::probe::{DebugProbeInfo, cmsisdap::CmsisDapFactory, ftdi::FtdiLayout};
 
     fn configs(toml: &str) -> ProbeConfigs {
         Figment::from(Toml::string(toml)).extract().unwrap()
@@ -478,6 +482,25 @@ mod tests {
     }
 
     #[test]
+    fn ftdi_layout_names() {
+        for (name, layout) in [
+            ("debuggerex-j3", FtdiLayout::DebuggerexJ3),
+            ("debuggerex-edge", FtdiLayout::DebuggerexEdge),
+        ] {
+            let configs = configs(&format!(
+                "[\"0403:6010\".driver]\ntype = \"ftdi\"\nlayout = \"{name}\"\n"
+            ));
+            assert_eq!(
+                configs.resolve(&probe("0403:6010:ABC")).driver,
+                Some(DriverConfig::Ftdi(FtdiConfig {
+                    layout: Some(layout),
+                    ..Default::default()
+                }))
+            );
+        }
+    }
+
+    #[test]
     fn invalid_driver_settings_are_rejected() {
         assert!(is_rejected(
             r#"
@@ -490,6 +513,13 @@ mod tests {
             ["0403:6010".driver]
             type = "ftdi"
             uart = "e"
+            "#
+        ));
+        assert!(is_rejected(
+            r#"
+            ["0403:6010".driver]
+            type = "ftdi"
+            layout = "unknown"
             "#
         ));
         assert!(is_rejected(

@@ -36,11 +36,15 @@ use std::{
 
 mod command_compacter;
 mod ftdaye;
+mod layout;
 
 use crate::probe::Batch;
 
 use command_compacter::Command;
 use ftdaye::{ChipType, error::FtdiError};
+use layout::PinLayout;
+
+pub use layout::FtdiLayout;
 
 #[derive(Debug)]
 struct JtagAdapter {
@@ -53,6 +57,7 @@ struct JtagAdapter {
     in_bit_counts: Vec<usize>,
     in_bits: BitVec,
     ftdi: FtdiProperties,
+    layout: PinLayout,
 }
 
 impl JtagAdapter {
@@ -88,6 +93,7 @@ impl JtagAdapter {
             .with_read_timeout(Duration::from_secs(5))
             .with_write_timeout(Duration::from_secs(5))
             .usb_open(usb_device)?;
+        let layout = Self::detect_layout(&device);
 
         let ftdi = FtdiProperties::try_from((ftdi, device.chip_type()))?;
 
@@ -98,6 +104,7 @@ impl JtagAdapter {
             in_bit_counts: vec![],
             in_bits: BitVec::new(),
             ftdi,
+            layout,
         })
     }
 
@@ -111,8 +118,8 @@ impl JtagAdapter {
         let mut junk = vec![];
         let _ = self.device.read_to_end(&mut junk);
 
-        let (output, direction) = self.pin_layout();
-        self.device.set_pins(output, direction)?;
+        let pins = self.layout.jtag;
+        self.device.set_pins(pins.level, pins.direction)?;
 
         self.apply_clock_speed(self.speed_khz)?;
 
@@ -121,28 +128,12 @@ impl JtagAdapter {
         Ok(())
     }
 
-    fn pin_layout(&self) -> (u16, u16) {
-        let (output, direction) = match (
-            self.device.vendor_id(),
-            self.device.product_id(),
-            self.device.product_string().unwrap_or(""),
-        ) {
-            // Digilent HS3
-            (0x0403, 0x6014, "Digilent USB Device") => (0x2088, 0x308b),
-            // Digilent HS2
-            (0x0403, 0x6014, "Digilent Adept USB Device") => (0x00e8, 0x60eb),
-            // Digilent HS1
-            (0x0403, 0x6010, "Digilent Adept USB Device") => (0x0088, 0x008b),
-            // Built-in Digilent HS1 (on-board)
-            (0x0403, 0x6010, "Digilent USB Device") => (0x0088, 0x008b),
-            // TinCanTools Flyswatter2
-            (0x0403, 0x6010, "Flyswatter2") => (0x0538, 0x057b),
-            // Other devices:
-            // TMS starts high
-            // TMS, TDO and TCK are outputs
-            _ => (0x0008, 0x000b),
-        };
-        (output, direction)
+    fn detect_layout(device: &ftdaye::Device) -> PinLayout {
+        PinLayout::detect(
+            device.vendor_id(),
+            device.product_id(),
+            device.product_string().unwrap_or(""),
+        )
     }
 
     fn speed_khz(&self) -> u32 {
@@ -441,6 +432,8 @@ fn select_channel(
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FtdiConfig {
+    /// The pin connections of the adapter, if the driver cannot detect them.
+    pub layout: Option<FtdiLayout>,
     /// The channel wired to the UART of the target, for example `b` on ESP32 boards with an
     /// FT2232H. The driver gives it as the serial port to the target.
     pub uart: Option<FtdiChannel>,
@@ -511,6 +504,10 @@ impl FtdiProbe {
                 "`uart_reset` needs the `uart` channel".to_string(),
             ));
         }
+        self.adapter.layout = match config.layout {
+            Some(layout) => layout.into(),
+            None => JtagAdapter::detect_layout(&self.adapter.device),
+        };
         self.config = config.clone();
         Ok(())
     }
