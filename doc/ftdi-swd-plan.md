@@ -3,6 +3,8 @@
 **Starting point:** `ftdi/mod.rs` can only drive SWDIO; it rejects SWD transfers and `select_protocol(Swd)`. The shared SWD layer already handles ACK, parity and WAIT retries, so only the FTDI driver and its config change.
 **Source:** your `swd_ftdi_project` read a SAMD21 over J3 at up to 15 MHz. I reuse its pin values and sampling method. The old `FTDI_SWD_PLAN.md` targets an API that no longer exists here.
 
+**Status:** phases 1 to 5 are implemented on the `ftdi-swd` branch, without hardware. Phase 6 is open. The reply buffer and reset code have no unit tests, because they need a USB device.
+
 ## Phase 1: Pin layouts
 - Add `ftdi/layout.rs`: JTAG pins, optional SWD pins, SWDIO direction bit and optional nRESET bit. Existing adapters keep their exact values.
 - Add a `layout` driver setting: `debuggerex-j3` or `debuggerex-edge`. The board reports the stock `0403:6010` ID, so it can't be detected safely.
