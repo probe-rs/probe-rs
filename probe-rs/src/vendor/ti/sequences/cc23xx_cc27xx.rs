@@ -34,6 +34,8 @@ use probe_rs_target::CoreType;
 pub struct CC23xxCC27xx {
     /// Chip name - used when additional targets are added.
     _name: String,
+    /// Whether the user allowed to erase everything, including the HSM firmware.
+    allow_erase_all: AtomicBool,
     /// Tracks whether the ROM is currently in the boot wait loop.
     boot_loop: AtomicBool,
     /// Shared flag set during host-side flash programming.
@@ -159,6 +161,7 @@ impl CC23xxCC27xx {
     pub fn create(name: String) -> Arc<Self> {
         Arc::new(Self {
             _name: name,
+            allow_erase_all: AtomicBool::new(false),
             boot_loop: AtomicBool::new(false),
             saci_flash_mode: Arc::new(AtomicBool::new(false)),
             ahb_ap_available: AtomicBool::new(false),
@@ -384,9 +387,22 @@ impl ArmDebugSequence for CC23xxCC27xx {
     }
 
     fn debug_erase_sequence(&self) -> Option<Arc<dyn DebugEraseSequence>> {
-        Some(Arc::new(MainAppEraseSequence {
+        Some(Arc::new(ChipEraseSequence {
             saci_flash_mode: Arc::clone(&self.saci_flash_mode),
+            allow_erase_all: self.allow_erase_all.load(Ordering::SeqCst),
         }))
+    }
+
+    fn debug_device_unlock(
+        &self,
+        _interface: &mut dyn ArmDebugInterface,
+        _default_ap: &FullyQualifiedApAddress,
+        permissions: &crate::Permissions,
+    ) -> Result<(), ArmError> {
+        // The erase sequence doesn't get the permissions.
+        self.allow_erase_all
+            .store(permissions.erase_all().is_ok(), Ordering::SeqCst);
+        Ok(())
     }
 
     /// Connect without a reset, so a running application keeps running.
@@ -592,16 +608,24 @@ fn reset_into_saci_mode(
 ///
 /// The CCFG, the SCFG and the HSM firmware stay. After a reset, the ROM opens the AHB-AP. On parts
 /// without the command, erases the chip as the SACI download path does.
+///
+/// With `allow_erase_all`, erases everything with FLASH_ERASE_CHIP.
 #[derive(Debug)]
-struct MainAppEraseSequence {
+struct ChipEraseSequence {
     saci_flash_mode: Arc<AtomicBool>,
+    allow_erase_all: bool,
 }
 
-impl DebugEraseSequence for MainAppEraseSequence {
+impl DebugEraseSequence for ChipEraseSequence {
     fn erase_all(&self, interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
-        tracing::info!("CC23xx/CC27xx: erasing the application sectors with FLASH_ERASE_MAIN_APP");
+        let (command, what) = if self.allow_erase_all {
+            (saci::cmd::FLASH_ERASE_CHIP, "everything")
+        } else {
+            (saci::cmd::FLASH_ERASE_MAIN_APP, "the application sectors")
+        };
+        tracing::info!("CC23xx/CC27xx: erasing {what}");
         let result = reset_into_saci_mode(interface, &self.saci_flash_mode)
-            .and_then(|()| saci::erase_command(interface, saci::cmd::FLASH_ERASE_MAIN_APP, 0))
+            .and_then(|()| saci::erase_command(interface, command, 0))
             .and_then(|erased| match erased.result {
                 SaciResult::InvalidCmdId => {
                     tracing::info!("CC23xx/CC27xx: no FLASH_ERASE_MAIN_APP");
