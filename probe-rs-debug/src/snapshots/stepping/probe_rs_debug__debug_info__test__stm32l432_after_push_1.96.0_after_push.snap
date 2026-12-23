@@ -1,0 +1,72 @@
+---
+source: probe-rs-debug/src/debug_info.rs
+expression: report
+---
+#0 halt (inlined) @ 0x080004b6
+     at firmware/stm32l432/tests/after_push.rs:20:18
+          20 |         unsafe { asm!("bkpt #1") };
+  over steps through 0x080004b6..0x080004ba
+       stops at 0x080004b6
+  into steps through 0x080004b6..0x080004ba
+       stops at 0x080004b6
+  out  error: Function "halt" is marked as `noreturn`. Cannot step out of this function.
+
+#1 after_push_handler_inner @ 0x080004b6
+     at firmware/stm32l432/tests/after_push.rs:75:5
+          75 |     halt()
+  out  error: Function "after_push_handler_inner" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080004b6 firmware/stm32l432/tests/after_push.rs:20:18
+          20 |         unsafe { asm!("bkpt #1") };
+
+#2 PendSV @ 0x0800047a
+     at firmware/stm32l432/tests/after_push.rs:69:5
+          69 |     after_push_handler_inner();
+  out  error: No debug information available for the instruction at 0x08000464. Please consider using instruction level stepping.
+  into 0x080004b6 firmware/stm32l432/tests/after_push.rs:20:18
+          20 |         unsafe { asm!("bkpt #1") };
+  over returns to 0x0800047c
+
+#3 PendSV @ 0x08000464
+  exception entry
+
+#4 after_push_b @ 0x08000464
+  out  error: No function DIE's at address 0x8000464.
+
+#5 after_push_a @ 0x080004a4
+     at firmware/stm32l432/tests/after_push.rs:33:5
+          33 |     after_push_b();
+  out  error: Could not identify a valid breakpoint for address: 0x08000490. Please consider using instruction level stepping.
+  into error: No function DIE's at address 0x8000464.
+  over returns to 0x080004a6
+
+#6 __after_push_entrypoint @ 0x0800048e
+     at firmware/stm32l432/tests/after_push.rs:79:1
+          79 | #[embedded_test::tests]
+  out  error: Function "__after_push_entrypoint" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080004a2 firmware/stm32l432/tests/after_push.rs:33:5
+          33 |     after_push_b();
+  over returns to 0x08000490
+
+#7 __embedded_test_start @ 0x080009d8
+     at embedded-test-0.7.3/src/export.rs:88:13
+  out  error: Function "__embedded_test_start" is marked as `noreturn`. Cannot step out of this function.
+  into 0x0800048c firmware/stm32l432/tests/after_push.rs:79:1
+          79 | #[embedded_test::tests]
+  over returns to 0x080009da
+
+#8 ensure_linker_file_was_added_to_rustflags @ 0x080006de
+     at embedded-test-0.7.3/src/export.rs:54:14
+  out  error: Function "ensure_linker_file_was_added_to_rustflags" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080008c6 embedded-test-0.7.3/src/semihosting.rs:14:14
+  over returns to 0x080006e0
+
+#9 __embedded_test_entry @ 0x08000a64
+     at embedded-test-0.7.3/src/export.rs:43:5
+  out  error: Function "__embedded_test_entry" is marked as `noreturn`. Cannot step out of this function.
+  into 0x080006dc embedded-test-0.7.3/src/export.rs:54:14
+  over returns to 0x08000a66
+
+#10 Reset @ 0x0800043a
+  out  error: No function DIE's at address 0x800043a.
+  into 0x08000a62 embedded-test-0.7.3/src/export.rs:43:5
+  over error: No debug information available for the instruction at 0x0800043a. Please consider using instruction level stepping.

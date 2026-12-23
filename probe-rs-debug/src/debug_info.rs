@@ -755,10 +755,10 @@ mod test {
         DebugInfo, DebugRegister, DebugRegisters, ObjectRef, VariableCache,
         debug_step::{STEP_STACK_FRAMES, test::stepping_report},
         exception_handling::{
-            armv6m::ArmV6MExceptionHandler, armv7m::ArmV7MExceptionHandler,
+            ExceptionInterface, armv6m::ArmV6MExceptionHandler, armv7m::ArmV7MExceptionHandler,
             exception_handler_for_core,
         },
-        stack_frame::{StackFrameInfo, TestFormatter},
+        stack_frame::{StackFrame, StackFrameInfo, TestFormatter},
     };
 
     use probe_rs::{
@@ -1123,6 +1123,117 @@ mod test {
         insta::assert_snapshot!(printed_backtrace);
     }
 
+    const IRQ0: u32 = 16;
+    const HARD_FAULT: u32 = 3;
+    const SV_CALL: u32 = 11;
+    const HFSR_FORCED: u32 = 1 << 30;
+    const HFSR_VECTTBL: u32 = 1 << 1;
+    const HFSR_DEBUGEVT: u32 = 1 << 31;
+
+    /// Unwinds the `exceptions` firmware halted in `__cortex_m_rt_SVCall`, with the stack of
+    /// `unwinding_in_exception_handler`, but with `exception` as the active exception, `stacked_pc`
+    /// as the program counter in the exception frame, and the given HFSR and CFSR values.
+    fn unwind_exceptions_firmware(
+        exception_handler: &dyn ExceptionInterface,
+        exception: u32,
+        stacked_pc: u32,
+        hfsr: u32,
+        cfsr: u32,
+    ) -> Vec<StackFrame> {
+        let debug_info = load_test_elf_as_debug_info("exceptions");
+
+        let mut values = [0; 19];
+        values[7] = 0x2001_ffc0; // R7
+        values[13] = 0x2001_ffc0; // SP
+        values[14] = 0x0000_042f; // LR
+        values[15] = 0x0000_01a4; // PC, in `__cortex_m_rt_SVCall`
+        values[16] = 0x2001_ffc0; // MSP
+        values[18] = 0x2100_0000 | exception; // XPSR
+        let registers = values
+            .into_iter()
+            .enumerate()
+            .map(|(id, value)| DebugRegister {
+                dwarf_id: Some(id as u16),
+                core_register: CORTEX_M_CORE_REGISTERS.core_register(id),
+                value: Some(RegisterValue::U32(value)),
+            })
+            .collect();
+
+        let mut memory = MockMemory::new();
+        memory.add_word_range(
+            0x2001_ffc0,
+            &[
+                // `__cortex_m_rt_SVCall` and its trampoline: saved R7 and LR.
+                0x2001ffc8, 0x0000018b, 0x2001fff0, 0xfffffff9,
+                // Exception frame: R0-R3, R12, LR, PC, XPSR.
+                0x00000001, 0x2001ffcf, 0x20000044, 0x20000044, 0x00000000, 0x0000017f, stacked_pc,
+                0x21000000,
+                // `__cortex_m_rt_main` and its trampoline: saved R7 and LR.
+                0x2001fff8, 0x00000161, 0x00000000, 0x0000013d,
+            ],
+        );
+        // CFSR, HFSR, DFSR, MMFAR, BFAR, AFSR
+        memory.add_word_range(0xe000_ed28, &[cfsr, hfsr, 0, 0, 0, 0]);
+
+        debug_info
+            .unwind(
+                &mut memory,
+                DebugRegisters(registers),
+                exception_handler,
+                Some(probe_rs_target::InstructionSet::Thumb2),
+                500,
+            )
+            .unwrap()
+    }
+
+    /// The frame that the exception interrupted, after the handler, trampoline and exception frames.
+    const INTERRUPTED: usize = 3;
+
+    #[test_case(&ArmV6MExceptionHandler, 0x18c, 0x2001_fff0, None; "first instruction armv6m")]
+    #[test_case(&ArmV7MExceptionHandler, 0x18c, 0x2001_fff0, None; "first instruction armv7m")]
+    #[test_case(&ArmV6MExceptionHandler, 0x18e, 0x2001_fff8, Some("__cortex_m_rt_main_trampoline"); "after push armv6m")]
+    fn an_interrupted_frame_is_found_at_the_stacked_pc(
+        handler: &dyn ExceptionInterface,
+        stacked_pc: u32,
+        cfa: u64,
+        caller: Option<&str>,
+    ) {
+        // `__cortex_m_rt_SVCall` starts at 0x18c, right after `SVCall`, with `push {r7, lr}`.
+        let frames = unwind_exceptions_firmware(handler, IRQ0, stacked_pc, 0, 0);
+
+        let frame = &frames[INTERRUPTED];
+        assert_eq!(frame.function_name, "__cortex_m_rt_SVCall");
+        assert_eq!(frame.canonical_frame_address, Some(cfa));
+        if let Some(caller) = caller {
+            assert_eq!(frames[INTERRUPTED + 1].function_name, caller);
+        }
+    }
+
+    // The `svc` at 0x17e stacks 0x180, the instruction after it.
+    #[test_case(SV_CALL, 0x180, 0, 0, 0x17f, "__cortex_m_rt_main"; "svc")]
+    #[test_case(HARD_FAULT, 0x180, HFSR_FORCED, 0, 0x17f, "__cortex_m_rt_main"; "escalated svc")]
+    #[test_case(HARD_FAULT, 0x180, HFSR_FORCED, 0x8080, 0x17f, "__cortex_m_rt_main"; "escalated svc with stale address valid bits")]
+    #[test_case(HARD_FAULT, 0x18c, 0, 0, 0x18c, "__cortex_m_rt_SVCall"; "no cause")]
+    #[test_case(HARD_FAULT, 0x18c, HFSR_FORCED, 0x82, 0x18c, "__cortex_m_rt_SVCall"; "escalated memory management fault")]
+    #[test_case(HARD_FAULT, 0x18c, HFSR_FORCED, 0x8200, 0x18c, "__cortex_m_rt_SVCall"; "escalated bus fault")]
+    #[test_case(HARD_FAULT, 0x18c, HFSR_FORCED, 0x1_0000, 0x18c, "__cortex_m_rt_SVCall"; "escalated usage fault")]
+    #[test_case(HARD_FAULT, 0x18c, HFSR_FORCED | HFSR_VECTTBL, 0, 0x18c, "__cortex_m_rt_SVCall"; "escalated with vector table read")]
+    #[test_case(HARD_FAULT, 0x18c, HFSR_FORCED | HFSR_DEBUGEVT, 0, 0x18c, "__cortex_m_rt_SVCall"; "escalated with debug event")]
+    fn an_armv7m_exception_frame_pc_depends_on_the_cause(
+        exception: u32,
+        stacked_pc: u32,
+        hfsr: u32,
+        cfsr: u32,
+        pc: u32,
+        function_name: &str,
+    ) {
+        let frames =
+            unwind_exceptions_firmware(&ArmV7MExceptionHandler, exception, stacked_pc, hfsr, cfsr);
+
+        assert_eq!(frames[INTERRUPTED].pc, RegisterValue::U32(pc));
+        assert_eq!(frames[INTERRUPTED].function_name, function_name);
+    }
+
     #[test]
     fn unwinding_in_exception_trampoline() {
         let debug_info = load_test_elf_as_debug_info("exceptions");
@@ -1399,6 +1510,7 @@ mod test {
     #[test_case("stm32u545_1.96.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended Armv8-m using STM32U545")]
     #[test_case("stm32l432_1.96.0", "psp_exception", CallFrameInfo::Keep; "exception through a PSP->MSP transition Armv7-em using STM32L432")]
     #[test_case("stm32l432_1.96.0", "realigned_frame", CallFrameInfo::Keep; "exception frame realigned to 8 bytes Armv7-em using STM32L432")]
+    #[test_case("stm32l432_after_push_1.96.0", "after_push", CallFrameInfo::Keep; "interrupt right after a push Armv7-em using STM32L432")]
     #[test_case("esp32c3_1.98.0", "full_unwind", CallFrameInfo::Keep; "full_unwind RISC-V using ESP32-C3 and rustc 1.98.0")]
     #[test_case("esp32c3_1.98.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain RISC-V using ESP32-C3 and rustc 1.98.0")]
     #[test_case("esp32c3_1.98.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain RISC-V using ESP32-C3 and rustc 1.98.0")]

@@ -19,6 +19,10 @@ the core in a state that the unwinder must handle. The captured fixtures are in
 | `esp-hal-1.0.0-beta.1` | ESP32-S3 | esp 1.86.0 | `cargo +esp-1.86.0 test --no-run --features esp32s3 --target xtensa-esp32s3-none-elf` | `esp32s3` |
 | `esp-hal-1.3` | ESP32-S31 | 1.100.0 | `cargo test --no-run` | `esp32s31` |
 
+`stm32l432` builds two test binaries, each with its own fixture folder: `cases` into
+`stm32l432_1.96.0` and `after_push` into `stm32l432_after_push_1.96.0`. Run the capture script
+once for each binary, with its own `--elf` and `--out`.
+
 `debugger-test` is not a firmware. It holds the variables and the deep call stack that the
 `full_unwind` cases of `nrf52833` and `rp2040` stop in. These two firmwares, and `debugger-test`,
 come from https://github.com/probe-rs/probe-rs-debugger-test.
