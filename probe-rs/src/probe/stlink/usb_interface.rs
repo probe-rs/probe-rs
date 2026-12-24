@@ -52,7 +52,8 @@ impl StLinkInfo {
     }
 }
 
-pub(crate) struct StLinkUsbDevice {
+/// USB transport for an ST-Link probe.
+pub struct StLinkUsbDevice {
     device_handle: nusb::Device,
     interface: nusb::Interface,
     pub(crate) info: &'static StLinkInfo,
