@@ -1,0 +1,1 @@
+Fixed `target-gen` not warning about every section that it leaves out of the flash algorithm.
