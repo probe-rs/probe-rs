@@ -35,13 +35,14 @@ variants:
       end: 0xc000000
     cores:
     - main
-  - !Generic
+  - !Ram
     name: SRAM_alias1
     range:
       start: 0x10000000
       end: 0x10130000
     cores:
     - main
+    is_alias: true
     access:
       execute: false
   - !Generic
@@ -61,22 +62,24 @@ variants:
     cores:
     - main
     is_alias: true
-  - !Generic
+  - !Ram
     name: SRAM_alias2
     range:
       start: 0x20000000
       end: 0x20130000
     cores:
     - main
+    is_alias: true
     access:
       execute: false
-  - !Generic
+  - !Ram
     name: SRAM_alias3
     range:
       start: 0x30000000
       end: 0x30130000
     cores:
     - main
+    is_alias: true
     access:
       execute: false
   flash_algorithms:
