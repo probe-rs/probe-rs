@@ -16,7 +16,7 @@ use crate::{
             nxp_armv7m::{MIMXRT10xx, MIMXRT11xx, S32K3xx},
             nxp_armv8m::{
                 LPC55Sxx, MIMXRT5xxS, MIMXRT118x,
-                MIMXRTFamily::{MIMXRT5, MIMXRT6},
+                MIMXRTFamily::{MIMXRT5, MIMXRT6, RW61x},
                 ol23d0::OL23D0,
             },
         },
@@ -43,6 +43,8 @@ impl Vendor for Nxp {
             DebugSequence::Arm(MIMXRT5xxS::create(MIMXRT5))
         } else if chip.name.starts_with("MIMXRT6") {
             DebugSequence::Arm(MIMXRT5xxS::create(MIMXRT6))
+        } else if chip.name.starts_with("RW61") {
+            DebugSequence::Arm(MIMXRT5xxS::create(RW61x))
         } else if chip.name.starts_with("MIMXRT7") {
             DebugSequence::Arm(MIMXRT7xx::create())
         } else if chip.name.starts_with("LPC55S") {
