@@ -78,6 +78,41 @@ pub static V8M_MAIN_SEC_FP_REGISTERS: LazyLock<CoreRegisters> = LazyLock::new(||
     )
 });
 
+/// v8M main + MVE (MVE also exposes the FP/Q register file).
+pub static V8M_MAIN_FP_MVE_REGISTERS: LazyLock<CoreRegisters> = LazyLock::new(|| {
+    CoreRegisters::new(
+        ARM32_COMMON_REGS_SET
+            .iter()
+            .chain(CORTEX_M_COMMON_REGS_SET.iter())
+            .chain(V8M_MAIN_REGS_SET.iter())
+            .chain(CORTEX_M_WITH_FP_REGS_SET.iter())
+            .chain(std::iter::once(&VPR))
+            .collect(),
+    )
+});
+
+/// v8M main + security + MVE.
+pub static V8M_MAIN_SEC_FP_MVE_REGISTERS: LazyLock<CoreRegisters> = LazyLock::new(|| {
+    CoreRegisters::new(
+        ARM32_COMMON_REGS_SET
+            .iter()
+            .chain(CORTEX_M_COMMON_REGS_SET.iter())
+            .chain(V8M_MAIN_REGS_SET.iter())
+            .chain(V8M_SECURITY_REGS_SET.iter())
+            .chain(CORTEX_M_WITH_FP_REGS_SET.iter())
+            .chain(std::iter::once(&VPR))
+            .collect(),
+    )
+});
+
+static VPR: CoreRegister = CoreRegister {
+    roles: &[RegisterRole::Core("VPR"), RegisterRole::Other("VPR")],
+    id: RegisterId(0b0010_0100),
+    dwarf_id: None,
+    data_type: RegisterDataType::UnsignedInteger(32),
+    unwind_rule: UnwindRule::SpecialRule,
+};
+
 static V8M_MAIN_REGS_SET: &[CoreRegister] = &[
     CoreRegister {
         roles: &[

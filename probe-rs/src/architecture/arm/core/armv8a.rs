@@ -468,7 +468,10 @@ impl<'probe> Armv8a<'probe> {
 
     fn writeback_registers_aarch64(&mut self) -> Result<(), Error> {
         // Update SP, PC, CPSR, FP first since they clobber the GP registers
-        let writeback_iter = (31u16..=33).chain(34u16..=65).chain(0u16..=30);
+        let writeback_iter = (31u16..=33)
+            .chain(34u16..=65)
+            .chain(66u16..=67)
+            .chain(0u16..=30);
 
         for i in writeback_iter {
             if let Some((val, writeback)) = self.state.register_cache[i as usize]
@@ -482,8 +485,9 @@ impl<'probe> Armv8a<'probe> {
                         // Move val to r0
                         self.set_reg_value(0, val.try_into()?)?;
 
-                        // MSR SP_EL0, X0
-                        let instruction = aarch64::build_msr(3, 0, 4, 1, 0, 0);
+                        // MOV SP, X0. The SP alias selects SP_EL0/SP_ELx using the
+                        // current EL and SPSel, including SP_EL3 which has no MRS/MSR encoding.
+                        let instruction = 0x9100_001F;
                         self.execute_instruction(instruction)?;
                     }
                     32 => {
@@ -509,6 +513,15 @@ impl<'probe> Armv8a<'probe> {
 
                         // INS v<x>.d[0], x0
                         let instruction = aarch64::build_ins_gp_to_fp(i - 34, 0, 1);
+                        self.execute_instruction(instruction)?;
+                    }
+                    66 | 67 => {
+                        let val: u32 = val.try_into()?;
+                        self.set_reg_value(0, u64::from(val))?;
+
+                        // MSR FPSR, X0 / MSR FPCR, X0
+                        let op2 = if i == 66 { 1 } else { 0 };
+                        let instruction = aarch64::build_msr(3, 3, 4, 4, op2, 0);
                         self.execute_instruction(instruction)?;
                     }
                     _ => {
@@ -683,8 +696,9 @@ impl<'probe> Armv8a<'probe> {
                 // SP
                 self.prepare_for_clobber(0)?;
 
-                // MRS X0, SP_EL0
-                let instruction = aarch64::build_mrs(3, 0, 4, 1, 0, 0);
+                // MOV X0, SP. The SP alias selects SP_EL0/SP_ELx using the
+                // current EL and SPSel, including SP_EL3 which has no MRS/MSR encoding.
+                let instruction = 0x9100_03E0;
                 self.execute_instruction(instruction)?;
 
                 // Read from x0
@@ -1475,30 +1489,74 @@ impl CoreDriver for Armv8a<'_> {
     }
 
     fn step(&mut self) -> Result<CoreInformation, Error> {
-        // Load EDECR, set SS bit for step mode
+        // A breakpoint at the current PC would fire again before the stepped
+        // instruction executes (DDI 0487 H2.2.5). Disable matching breakpoints
+        // for the step and restore their control values afterwards.
+        let mut disabled_breakpoints = Vec::new();
+        if matches!(self.common.status, CoreStatus::Halted(_)) {
+            let pc: u64 = self
+                .read_core_reg(self.program_counter().into())?
+                .try_into()?;
+            let units = self.available_breakpoint_units()? as usize;
+            for unit in 0..units {
+                let value_addr =
+                    Dbgbvr::get_mmio_address_from_base(self.base_address)? + (unit * 16) as u64;
+                let low = self.memory.read_word_32(value_addr)?;
+                let high = self.memory.read_word_32(value_addr + 4)?;
+                if (u64::from(high) << 32 | u64::from(low)) != pc {
+                    continue;
+                }
+
+                let control_addr =
+                    Dbgbcr::get_mmio_address_from_base(self.base_address)? + (unit * 16) as u64;
+                let control = self.memory.read_word_32(control_addr)?;
+                if control & 1 != 0 {
+                    self.memory.write_word_32(control_addr, control & !1)?;
+                    disabled_breakpoints.push((control_addr, control));
+                }
+            }
+        }
+
         let edecr_address = Edecr::get_mmio_address_from_base(self.base_address)?;
-        let mut edecr = Edecr(self.memory.read_word_32(edecr_address)?);
+        let result = (|| -> Result<CoreInformation, Error> {
+            // Load EDECR, set SS bit for step mode
+            let mut edecr = Edecr(self.memory.read_word_32(edecr_address)?);
 
-        edecr.set_ss(true);
-        self.memory.write_word_32(edecr_address, edecr.into())?;
+            edecr.set_ss(true);
+            self.memory.write_word_32(edecr_address, edecr.into())?;
 
-        // Resume
-        self.run()?;
+            // Resume
+            self.run()?;
 
-        // Wait for halt
-        self.wait_for_core_halted(Duration::from_millis(100))?;
+            // Wait for halt
+            let wait_result = self.wait_for_core_halted(Duration::from_millis(100));
 
-        // Reset EDECR
-        edecr.set_ss(false);
-        self.memory.write_word_32(edecr_address, edecr.into())?;
+            // Reset EDECR
+            let mut edecr = Edecr(self.memory.read_word_32(edecr_address)?);
+            edecr.set_ss(false);
+            self.memory.write_word_32(edecr_address, edecr.into())?;
 
-        // try to read the program counter
-        let pc_value = self.read_core_reg(self.program_counter().into())?;
+            wait_result?;
 
-        // get pc
-        Ok(CoreInformation {
-            pc: pc_value.try_into()?,
-        })
+            // try to read the program counter
+            let pc_value = self.read_core_reg(self.program_counter().into())?;
+
+            // get pc
+            Ok(CoreInformation {
+                pc: pc_value.try_into()?,
+            })
+        })();
+
+        for (control_addr, control) in disabled_breakpoints.into_iter().rev() {
+            if let Err(err) = self.memory.write_word_32(control_addr, control) {
+                if result.is_ok() {
+                    return Err(err.into());
+                }
+                tracing::warn!("Failed to restore breakpoint control: {:?}", err);
+            }
+        }
+
+        result
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {

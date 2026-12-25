@@ -241,6 +241,9 @@ pub struct CortexARState {
     // Enabled vector catches that use the Undefined Instruction vector catch
     pub(crate) catch_hardfault: bool,
     pub(crate) catch_hlt: bool,
+
+    // A reset or aborted debug instruction may leave DBGDTRRX full.
+    pub(crate) dcc_maybe_full: bool,
 }
 
 impl CortexARState {
@@ -253,6 +256,7 @@ impl CortexARState {
             semihosting_command: None,
             catch_hardfault: false,
             catch_hlt: false,
+            dcc_maybe_full: false,
         }
     }
 
