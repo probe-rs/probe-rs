@@ -87,7 +87,7 @@ impl ProbeFactory for StLinkFactory {
 
 /// An ST-Link debugger and programmer.
 #[derive(Debug)]
-pub struct StLink<D: StLinkUsb> {
+pub struct StLink<D: StLinkUsb = StLinkUsbDevice> {
     device: D,
     name: String,
     hw_version: u8,
@@ -731,6 +731,19 @@ impl<D: StLinkUsb> StLink<D> {
         })?;
 
         Ok(())
+    }
+
+    /// Send one ST-Link USB command and return the reply unchanged, including any status byte.
+    ///
+    /// Use exact buffer lengths and avoid commands that change the driver's cached state.
+    pub fn send_raw_command(
+        &mut self,
+        command: [u8; 16],
+        write_data: &[u8],
+        read_data: &mut [u8],
+        timeout: Duration,
+    ) -> Result<(), StlinkError> {
+        self.device.write(&command, write_data, read_data, timeout)
     }
 
     fn send_jtag_command(
@@ -1931,7 +1944,7 @@ fn retry_on_wait<R>(mut f: impl FnMut() -> Result<R, StlinkError>) -> Result<R, 
 mod test {
     use super::*;
 
-    #[derive(Debug)]
+    #[derive(Debug, Default)]
     struct MockUsb {
         hw_version: u8,
         jtag_version: u8,
@@ -1962,7 +1975,7 @@ mod test {
         fn write(
             &mut self,
             cmd: &[u8],
-            _write_data: &[u8],
+            write_data: &[u8],
             read_data: &mut [u8],
             _timeout: Duration,
         ) -> Result<(), StlinkError> {
@@ -1990,6 +2003,10 @@ mod test {
                     read_data.pwrite(self.target_voltage_a0, 4).unwrap();
                     Ok(())
                 }
+                commands::JTAG_COMMAND if cmd.len() == 16 && write_data.len() == 1 => {
+                    read_data.copy_from_slice(&[0x11, cmd[15], write_data[0]]);
+                    Ok(())
+                }
                 commands::JTAG_COMMAND => {
                     // Return a status of OK for JTAG commands
                     read_data[0] = 0x80;
@@ -2010,6 +2027,21 @@ mod test {
         ) -> Result<usize, StlinkError> {
             unimplemented!("Not implemented for MockUSB")
         }
+    }
+
+    #[test]
+    fn raw_command_preserves_the_status_byte() {
+        let mut probe = MockUsb::default().build();
+        let mut command = [0; 16];
+        command[0] = commands::JTAG_COMMAND;
+        command[15] = 0x42;
+        let mut reply = [0; 3];
+
+        probe
+            .send_raw_command(command, &[0xab], &mut reply, TIMEOUT)
+            .unwrap();
+
+        assert_eq!(reply, [0x11, 0x42, 0xab]);
     }
 
     #[test]
