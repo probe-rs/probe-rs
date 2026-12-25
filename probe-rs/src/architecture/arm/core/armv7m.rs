@@ -691,7 +691,7 @@ impl<'probe> Armv7m<'probe> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, &mut self.common.status, new_status);
+        super::update_core_status(&mut self.memory, self.common, new_status);
     }
 
     /// Poll the status until `predicate` accepts it, and return that status.
@@ -725,11 +725,8 @@ impl<'probe> Armv7m<'probe> {
     fn read_status(&mut self, expect_halt: bool) -> Result<CoreStatus, Error> {
         let (dhcsr, dfsr) = read_debug_status(&mut *self.memory, expect_halt)?;
 
-        self.state.restore_after_debug_reset(
-            &mut *self.memory,
-            &mut self.common.status,
-            dhcsr.c_debugen(),
-        )?;
+        self.state
+            .restore_after_debug_reset(&mut *self.memory, self.common, dhcsr.c_debugen())?;
 
         if dhcsr.s_lockup() {
             tracing::debug!(
@@ -822,7 +819,7 @@ impl CoreInterface for Armv7m<'_> {
         if self.common.status.is_halted() {
             super::cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
             if address == self.program_counter().id() {
-                self.state.pc_written = true;
+                self.common.pc_written = true;
             }
             Ok(())
         } else {
@@ -897,9 +894,8 @@ impl CoreDriver for Armv7m<'_> {
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         // TODO: Generic halt support
         self.state
-            .check_debug_reset(&mut *self.memory, &mut self.common.status)?;
+            .check_debug_reset(&mut *self.memory, self.common)?;
         self.state.clear_pending_step();
-        self.state.pc_written = false;
 
         let mut value = Dhcsr(0);
         value.set_c_halt(true);
@@ -920,20 +916,13 @@ impl CoreDriver for Armv7m<'_> {
         })
     }
 
-    fn run(&mut self) -> Result<(), Error> {
-        // Before we run, we always perform a single instruction step, to account for possible
-        // breakpoints that might get us stuck on the current instruction. If the PC was written
-        // since we halted, the core is no longer on that instruction and there is nothing to
-        // step over.
-        if !self.state.pc_written {
-            self.step()?;
-            self.state.clear_pending_step();
-        }
-        self.state.pc_written = false;
+    fn resume(&mut self) -> Result<(), Error> {
+        self.state.semihosting_command = None;
+        self.state.clear_pending_step();
 
         exit_halt(&mut *self.memory, false)?;
 
-        // We assume that the core is running now
+        // We assume that the core is running now.
         self.set_core_status(CoreStatus::Running);
 
         Ok(())
@@ -942,7 +931,7 @@ impl CoreDriver for Armv7m<'_> {
     fn reset(&mut self) -> Result<(), Error> {
         self.state.semihosting_command = None;
         self.state.clear_pending_step();
-        self.state.pc_written = false;
+        self.common.pc_written = false;
 
         clear_step_before_reset(&mut *self.memory, false)?;
 
@@ -961,7 +950,7 @@ impl CoreDriver for Armv7m<'_> {
         // This will halt the core after reset.
         self.reset_catch_set()?;
         self.state.clear_pending_step();
-        self.state.pc_written = false;
+        self.common.pc_written = false;
 
         clear_step_before_reset(&mut *self.memory, true)?;
 
@@ -1007,19 +996,7 @@ impl CoreDriver for Armv7m<'_> {
         })
     }
 
-    fn step(&mut self) -> Result<CoreInformation, Error> {
-        // First check if we stopped on a breakpoint, because this requires special handling before we can continue.
-        let breakpoint_at_pc = if matches!(
-            self.common.status,
-            CoreStatus::Halted(HaltReason::Breakpoint(_))
-        ) {
-            let pc_before_step = self.read_core_reg(self.program_counter().into())?;
-            self.enable_breakpoints(false)?;
-            Some(pc_before_step)
-        } else {
-            None
-        };
-
+    fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
         // Only arm the pending step once the write has landed.
         exit_halt(&mut *self.memory, true)?;
         self.state.begin_step();
@@ -1040,40 +1017,23 @@ impl CoreDriver for Armv7m<'_> {
             self.halt(Duration::from_millis(100))?;
         }
 
-        // Try to read the new program counter.
-        let mut pc_after_step = self.read_core_reg(self.program_counter().into())?;
-
-        // Re-enable breakpoints before we continue.
-        if let Some(pc_before_step) = breakpoint_at_pc {
-            // If we were stopped on a software breakpoint, then we need to manually advance the PC, or else we will be stuck here forever.
-            // A `b .` (branch to itself) also leaves the PC unchanged, so only skip a real `BKPT`.
-            if pc_before_step == pc_after_step
-                && !self
-                    .hw_breakpoints()?
-                    .contains(&pc_before_step.try_into().ok())
-                && pc_before_step
-                    .try_into()
-                    .is_ok_and(|pc: u64| super::cortex_m::is_bkpt_at(self, pc))
-            {
-                tracing::debug!(
-                    "Encountered a breakpoint instruction @ {}. We need to manually advance the program counter to the next instruction.",
-                    pc_after_step
-                );
-                // Advance the program counter by the architecture specific byte size of the BKPT instruction.
-                pc_after_step.increment_address(2)?;
-                self.write_core_reg(self.program_counter().into(), pc_after_step)?;
-            }
-            self.enable_breakpoints(true)?;
-        }
-
         self.state.semihosting_command = None;
 
-        // The core halted again, and any PC write above was this function's own doing.
-        self.state.pc_written = false;
+        let pc = self.read_core_reg(self.program_counter().into())?;
 
-        Ok(CoreInformation {
-            pc: pc_after_step.try_into()?,
-        })
+        self.common.pc_written = false;
+
+        Ok(CoreInformation { pc: pc.try_into()? })
+    }
+
+    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+        let skipped = super::cortex_m::skip_breakpoint_instruction(self)?;
+        if skipped.is_some() {
+            self.state.semihosting_command = None;
+            // The next skip checks the instruction, so the old halt reason does no harm.
+            self.common.pc_written = false;
+        }
+        Ok(skipped)
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
@@ -1220,7 +1180,7 @@ impl CoreDriver for Armv7m<'_> {
     #[tracing::instrument(skip(self))]
     fn enable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
         self.state
-            .enable_vector_catch(&mut *self.memory, &mut self.common.status, condition, false)
+            .enable_vector_catch(&mut *self.memory, self.common, condition, false)
     }
 
     fn disable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {

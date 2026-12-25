@@ -3,9 +3,9 @@
 use super::{CortexMState, Dfsr};
 use crate::memory::{Operation, OperationKind};
 use crate::{
-    CoreInterface, CoreStatus, Error, MemoryMappedRegister,
+    CoreInformation, CoreInterface, CoreStatus, Error, HaltReason, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface},
-    core::{RegisterId, VectorCatchCondition},
+    core::{CommonCoreState, CoreDriver, RegisterId, VectorCatchCondition},
     memory_mapped_bitfield_register,
     semihosting::SemihostingCommand,
     semihosting::decode_semihosting_syscall,
@@ -368,12 +368,12 @@ impl CortexMState {
     pub(crate) fn enable_vector_catch(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        status: &mut CoreStatus,
+        common: &mut CommonCoreState,
         condition: VectorCatchCondition,
         security: bool,
     ) -> Result<(), Error> {
         let bits = vector_catch_bits(condition, security)?;
-        self.check_debug_reset(memory, status)?;
+        self.check_debug_reset(memory, common)?;
         enable_halting_debug(memory)?;
         let demcr = memory.read_word_32(Demcr::get_mmio_address())?;
         memory.write_word_32(Demcr::get_mmio_address(), demcr | bits)?;
@@ -402,10 +402,10 @@ impl CortexMState {
     pub(crate) fn restore_after_debug_reset(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        status: &mut CoreStatus,
+        common: &mut CommonCoreState,
         c_debugen: bool,
     ) -> Result<(), Error> {
-        if c_debugen || !self.expects_halting_debug(*status) {
+        if c_debugen || !self.expects_halting_debug(common.status) {
             return Ok(());
         }
 
@@ -413,7 +413,7 @@ impl CortexMState {
         self.restore_vector_catches(memory)?;
         // C_DEBUGEN comes last: while it is clear, the next status read tries again.
         enable_halting_debug(memory)?;
-        self.forget_debug_state(status);
+        self.forget_debug_state(common);
         Ok(())
     }
 
@@ -446,13 +446,13 @@ impl CortexMState {
     pub(crate) fn check_debug_reset(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        status: &mut CoreStatus,
+        common: &mut CommonCoreState,
     ) -> Result<(), Error> {
         if self.vector_catches == 0 {
             return Ok(());
         }
         let dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address())?);
-        self.restore_after_debug_reset(memory, status, dhcsr.c_debugen())
+        self.restore_after_debug_reset(memory, common, dhcsr.c_debugen())
     }
 }
 
@@ -508,7 +508,7 @@ pub(crate) fn is_bkpt_instruction(instruction: u16) -> bool {
 /// Reads the halfword at `address` and checks if it is a `BKPT`.
 ///
 /// If the read fails we treat it as not a `BKPT`, so we never skip an instruction we couldn't read.
-pub(crate) fn is_bkpt_at(core: &mut dyn CoreInterface, address: u64) -> bool {
+fn is_bkpt_at(core: &mut dyn CoreInterface, address: u64) -> bool {
     let mut instruction = [0u8; 2];
     match core.read_8(address, &mut instruction) {
         Ok(()) => is_bkpt_instruction(u16::from_le_bytes(instruction)),
@@ -519,6 +519,29 @@ pub(crate) fn is_bkpt_at(core: &mut dyn CoreInterface, address: u64) -> bool {
             false
         }
     }
+}
+
+/// If `core` halted on the `BKPT` at its program counter, moves the program counter past it.
+pub(crate) fn skip_breakpoint_instruction(
+    core: &mut dyn CoreDriver,
+) -> Result<Option<CoreInformation>, Error> {
+    if !matches!(
+        core.common_state().status,
+        CoreStatus::Halted(HaltReason::Breakpoint(_))
+    ) {
+        return Ok(None);
+    }
+    let pc_register = core.program_counter().id;
+    let mut pc = core.read_core_reg(pc_register)?;
+    if !is_bkpt_at(core, pc.try_into()?) {
+        return Ok(None);
+    }
+
+    // The core halts on a `BKPT` without executing it. `BKPT` is 2 bytes long.
+    pc.increment_address(2)?;
+    core.write_core_reg(pc_register, pc)?;
+
+    Ok(Some(CoreInformation { pc: pc.try_into()? }))
 }
 
 fn wait_for_core_register_transfer(
