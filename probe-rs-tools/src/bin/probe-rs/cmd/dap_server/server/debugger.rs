@@ -1781,6 +1781,41 @@ mod test {
         execute_test(protocol_adapter, true).await.unwrap();
     }
 
+    const NOT_HALTED: &str = "The target is running. Use the 'break' command to halt it first.";
+
+    /// `x` with an address only accesses memory, so it must work while the core is running. The
+    /// other forms read a register, so they must still ask for a halted core.
+    #[test_case("x/4bx 0x1474", "0x19 0xe0 0x01 0x98 "; "address")]
+    #[test_case("x/4bx $pc", NOT_HALTED; "register")]
+    #[test_case("x", NOT_HALTED; "no address")]
+    #[tokio::test]
+    async fn examine_memory_while_running(expression: &str, expected: &str) {
+        let mut protocol_adapter = launched_protocol_adapter();
+
+        protocol_adapter
+            .add_request("configurationDone")
+            .and_successful_response();
+
+        protocol_adapter.expect_event(
+            "continued",
+            Some(ContinuedEventBody {
+                all_threads_continued: Some(true),
+                thread_id: 0,
+            }),
+        );
+        protocol_adapter.expect_output_event("The core is running.\n");
+
+        protocol_adapter
+            .add_request("evaluate")
+            .with_arguments(json!({ "expression": expression, "context": "repl" }))
+            .and_successful_response()
+            .with_body(json!({ "result": expected, "variablesReference": 0 }));
+
+        disconnect_protocol_adapter(&mut protocol_adapter);
+
+        execute_test(protocol_adapter, true).await.unwrap();
+    }
+
     #[test_case(0; "instructions before and not including the ref address, multiple locations")]
     #[test_case(1; "instructions including the ref address, location cloned from earlier line")]
     #[test_case(2; "instructions after and not including the ref address")]

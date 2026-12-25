@@ -1,7 +1,7 @@
 use super::{
     core_status::DapStatus,
     dap_types,
-    repl_commands_helpers::{build_expanded_commands, command_completions},
+    repl_commands_helpers::{build_expanded_commands, command_completions, ensure_halted},
     request_helpers::{get_dap_source, instruction_breakpoint_response},
 };
 use crate::cmd::dap_server::backend::rpc::RpcBackend;
@@ -486,13 +486,8 @@ impl DebugAdapter {
         };
         let repl_command = *repl_command;
 
-        if repl_command.requires_target_halted
-            && !session_data.backend.core_halted(core_index).await?
-        {
-            return Err(DebuggerError::UserMessage(
-                "The target is running. Only the 'break', 'help' or 'quit' commands are allowed."
-                    .to_string(),
-            ));
+        if repl_command.requires_target_halted {
+            ensure_halted(&mut session_data.backend, core_index).await?;
         }
 
         let argument_string = arguments

@@ -10,7 +10,7 @@ use crate::cmd::dap_server::{
         adapter::DebugAdapter,
         dap_types::{EvaluateArguments, MemoryAddress},
         repl_commands::{EvalResponse, EvalResult, REPL_COMMANDS, ReplCommand, async_fn},
-        repl_commands_helpers::{PrintTree, get_local_variable, memory_read_async},
+        repl_commands_helpers::{PrintTree, ensure_halted, get_local_variable, memory_read_async},
         repl_types::{GdbFormat, GdbNuf, ReplCommandArgs},
     },
     server::core_data::CoreData,
@@ -39,7 +39,8 @@ static PRINT: ReplCommand = ReplCommand {
 static EXAMINE: ReplCommand = ReplCommand {
     command: "x",
     help_text: "Examine Memory, using format specifications, at the specified address.",
-    requires_target_halted: true,
+    // Only the forms that take the address from a register need a halted target.
+    requires_target_halted: false,
     sub_commands: &[],
     args: &[
         ReplCommandArgs::Optional("/Nuf (N=count, u=unit[b|h|w|g], f=format[t|x|i])"),
@@ -201,6 +202,7 @@ async fn examine_memory<'a>(
                     "Undefined register ${reg:?}."
                 )));
             };
+            ensure_halted(backend, core_index).await?;
             let value = backend.read_core_reg(core_index, id).await?;
             input_address = Some(
                 value
@@ -217,6 +219,7 @@ async fn examine_memory<'a>(
         input_address
     } else {
         // No address was specified, so we'll use the frame address, if available.
+        ensure_halted(backend, core_index).await?;
         let frame_id = request_arguments.frame_id.map(ObjectRef::from);
 
         if let Some(frame_pc) = frame_id
