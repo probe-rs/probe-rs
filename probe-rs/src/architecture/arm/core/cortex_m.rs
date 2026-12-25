@@ -3,12 +3,10 @@
 use super::{CortexMState, Dfsr};
 use crate::memory::{Operation, OperationKind};
 use crate::{
-    CoreInterface, CoreStatus, Error, MemoryMappedRegister,
+    Error, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface},
-    core::{RegisterId, VectorCatchCondition},
+    core::{CommonCoreState, CoreDriver, RegisterId, VectorCatchCondition},
     memory_mapped_bitfield_register,
-    semihosting::SemihostingCommand,
-    semihosting::decode_semihosting_syscall,
 };
 use std::time::{Duration, Instant};
 
@@ -368,12 +366,12 @@ impl CortexMState {
     pub(crate) fn enable_vector_catch(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        status: &mut CoreStatus,
+        common: &mut CommonCoreState,
         condition: VectorCatchCondition,
         security: bool,
     ) -> Result<(), Error> {
         let bits = vector_catch_bits(condition, security)?;
-        self.check_debug_reset(memory, status)?;
+        self.check_debug_reset(memory, common)?;
         enable_halting_debug(memory)?;
         let demcr = memory.read_word_32(Demcr::get_mmio_address())?;
         memory.write_word_32(Demcr::get_mmio_address(), demcr | bits)?;
@@ -402,10 +400,10 @@ impl CortexMState {
     pub(crate) fn restore_after_debug_reset(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        status: &mut CoreStatus,
+        common: &mut CommonCoreState,
         c_debugen: bool,
     ) -> Result<(), Error> {
-        if c_debugen || !self.expects_halting_debug(*status) {
+        if c_debugen || !self.expects_halting_debug(common.status) {
             return Ok(());
         }
 
@@ -413,7 +411,7 @@ impl CortexMState {
         self.restore_vector_catches(memory)?;
         // C_DEBUGEN comes last: while it is clear, the next status read tries again.
         enable_halting_debug(memory)?;
-        self.forget_debug_state(status);
+        self.forget_debug_state(common);
         Ok(())
     }
 
@@ -446,56 +444,20 @@ impl CortexMState {
     pub(crate) fn check_debug_reset(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        status: &mut CoreStatus,
+        common: &mut CommonCoreState,
     ) -> Result<(), Error> {
         if self.vector_catches == 0 {
             return Ok(());
         }
         let dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address())?);
-        self.restore_after_debug_reset(memory, status, dhcsr.c_debugen())
+        self.restore_after_debug_reset(memory, common, dhcsr.c_debugen())
     }
 }
 
-/// Check if the current breakpoint is a semihosting call.
+/// The `BKPT 0xAB` that makes a semihosting call.
 ///
-/// Call this if you get some kind of breakpoint. Works on ARMv6-M, ARMv7-M and ARMv8-M.
-pub(crate) fn check_for_semihosting(
-    cached_command: Option<SemihostingCommand>,
-    core: &mut dyn CoreInterface,
-) -> Result<Option<SemihostingCommand>, Error> {
-    // The Arm Semihosting Specification, specifies that the instruction
-    // "BKPT 0xAB" (encoded as 0xBEAB) triggers a semihosting call.
-    // <https://github.com/ARM-software/abi-aa/blob/main/semihosting/semihosting.rst#the-semihosting-interface>
-    const TRAP_INSTRUCTION: [u8; 2] = [
-        // instruction encoded as little endian
-        0xAB, 0xBE,
-    ];
-
-    // We only want to decode the semihosting command once, since answering it might change some of the registers
-    if let Some(command) = cached_command {
-        return Ok(Some(command));
-    }
-
-    let pc: u32 = core.read_core_reg(core.program_counter().id)?.try_into()?;
-
-    let mut actual_instruction = [0u8; 2];
-    core.read_8(pc as u64, &mut actual_instruction)?;
-    let actual_instruction = actual_instruction.as_slice();
-
-    tracing::debug!(
-        "Semihosting check pc={pc:#x} instruction={0:#02x}{1:#02x}",
-        actual_instruction[1],
-        actual_instruction[0]
-    );
-
-    let command = if TRAP_INSTRUCTION == actual_instruction {
-        Some(decode_semihosting_syscall(core)?)
-    } else {
-        None
-    };
-
-    Ok(command)
-}
+/// <https://github.com/ARM-software/abi-aa/blob/main/semihosting/semihosting.rst#the-semihosting-interface>
+pub(crate) const SEMIHOSTING_BKPT: u16 = 0xBEAB;
 
 /// Returns true if `instruction` is a Thumb `BKPT` (`0xBExx`).
 pub(crate) fn is_bkpt_instruction(instruction: u16) -> bool {
@@ -508,7 +470,7 @@ pub(crate) fn is_bkpt_instruction(instruction: u16) -> bool {
 /// Reads the halfword at `address` and checks if it is a `BKPT`.
 ///
 /// If the read fails we treat it as not a `BKPT`, so we never skip an instruction we couldn't read.
-pub(crate) fn is_bkpt_at(core: &mut dyn CoreInterface, address: u64) -> bool {
+pub(crate) fn is_bkpt_at(core: &mut dyn CoreDriver, address: u64) -> bool {
     let mut instruction = [0u8; 2];
     match core.read_8(address, &mut instruction) {
         Ok(()) => is_bkpt_instruction(u16::from_le_bytes(instruction)),

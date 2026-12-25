@@ -14,7 +14,7 @@ use crate::{
             armv7m::Armv7m,
             armv8a::Armv8a,
             armv8m::Armv8m,
-            core::{CortexARState, CortexMState},
+            core::{CortexARState, CortexMState, cortex_m_driver::CortexM},
             dp::DpAddress,
             sequences::{ArmDebugSequence, DefaultArmSequence},
         },
@@ -286,9 +286,15 @@ impl CombinedCoreState {
 
         let common = &mut self.common;
         Ok(match core {
-            ArmCore::V6m(s) => Core::new(target, Armv6m::new(memory, s, common, sequence)?),
-            ArmCore::V7m(s) => Core::new(target, Armv7m::new(memory, s, common, sequence)?),
-            ArmCore::V8m(s) => Core::new(target, Armv8m::new(memory, s, common, sequence)?),
+            ArmCore::V6m(s) => {
+                Core::new(target, CortexM::<Armv6m>::new(memory, s, common, sequence)?)
+            }
+            ArmCore::V7m(s) => {
+                Core::new(target, CortexM::<Armv7m>::new(memory, s, common, sequence)?)
+            }
+            ArmCore::V8m(s) => {
+                Core::new(target, CortexM::<Armv8m>::new(memory, s, common, sequence)?)
+            }
             ArmCore::V7a(s) | ArmCore::V7r(s) => Core::new(
                 target,
                 Armv7ar::new(

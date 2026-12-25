@@ -1,8 +1,7 @@
 use std::ops::Range;
 
 use probe_rs::{
-    CoreInterface, MemoryInterface, Session,
-    architecture::{riscv::Riscv32, xtensa::Xtensa},
+    Core, MemoryInterface, Session,
     config::MemoryRegion,
     flashing::{FlashError, FlashProgress, Flasher},
     semihosting::{SemihostingCommand, UnknownCommandDetails, WriteConsoleRequest},
@@ -12,47 +11,47 @@ pub(super) struct EspBreakpointHandler {}
 
 impl EspBreakpointHandler {
     pub fn handle_riscv_idf_semihosting(
-        arch: &mut Riscv32,
+        core: &mut Core<'_>,
         details: UnknownCommandDetails,
     ) -> Result<Option<SemihostingCommand>, crate::Error> {
         match details.operation {
             0x103 => {
                 // ESP_SEMIHOSTING_SYS_BREAKPOINT_SET. Can be either set or clear breakpoint, and
                 // depending on the operation the parameter pointer points to 2 or 3 words.
-                let set_breakpoint = arch.read_word_32(details.parameter as u64)?;
+                let set_breakpoint = core.read_word_32(details.parameter as u64)?;
                 if set_breakpoint != 0 {
                     let mut breakpoint_data = [0; 2];
-                    arch.read_32(details.parameter as u64 + 4, &mut breakpoint_data)?;
+                    core.read_32(details.parameter as u64 + 4, &mut breakpoint_data)?;
                     let [breakpoint_number, address] = breakpoint_data;
-                    arch.set_hw_breakpoint(breakpoint_number as usize, address as u64)?;
+                    core.set_hw_breakpoint_unit(breakpoint_number as usize, address as u64)?;
                 } else {
-                    let breakpoint_number = arch.read_word_32(details.parameter as u64 + 4)?;
-                    arch.clear_hw_breakpoint(breakpoint_number as usize)?;
+                    let breakpoint_number = core.read_word_32(details.parameter as u64 + 4)?;
+                    core.clear_hw_breakpoint_unit(breakpoint_number as usize)?;
                 }
                 Ok(None)
             }
-            0x116 => Self::read_panic_reason(arch, details.parameter),
+            0x116 => Self::read_panic_reason(core, details.parameter),
             _ => Ok(Some(SemihostingCommand::Unknown(details))),
         }
     }
     pub fn handle_xtensa_idf_semihosting(
-        arch: &mut Xtensa,
+        core: &mut Core<'_>,
         details: UnknownCommandDetails,
     ) -> Result<Option<SemihostingCommand>, crate::Error> {
         match details.operation {
             // There is no 0x103, Xtensa CPUs can set a breakpoint without semihosting
-            0x116 => Self::read_panic_reason(arch, details.parameter),
+            0x116 => Self::read_panic_reason(core, details.parameter),
             _ => Ok(Some(SemihostingCommand::Unknown(details))),
         }
     }
 
     /// Handles ESP_SEMIHOSTING_SYS_PANIC_REASON by turning it into a `WriteConsoleRequest` command.
     fn read_panic_reason(
-        arch: &mut dyn CoreInterface,
+        core: &mut Core<'_>,
         parameter: u32,
     ) -> Result<Option<SemihostingCommand>, crate::Error> {
         let mut buffer = [0; 2];
-        arch.read_32(parameter as u64, &mut buffer)?;
+        core.read_32(parameter as u64, &mut buffer)?;
 
         let [address, length] = buffer;
 

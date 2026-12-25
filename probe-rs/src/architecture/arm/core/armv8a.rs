@@ -10,8 +10,8 @@ use super::{
 };
 use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
-    Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType,
-    InstructionSet, MemoryInterface,
+    Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, InstructionSet,
+    MemoryInterface,
     architecture::arm::{
         ArmError, DapAccess, FullyQualifiedApAddress,
         ap::{ApRegister, BD0, BD2, BD3, TAR, TAR2},
@@ -791,7 +791,7 @@ impl<'probe> Armv8a<'probe> {
 
         // restore halt status
         if !original_halt_status {
-            self.run()?;
+            self.resume()?;
         }
         result
     }
@@ -1158,11 +1158,11 @@ impl<'probe> Armv8a<'probe> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, &mut self.common.status, new_status);
+        super::update_core_status(&mut self.memory, self.common, new_status);
     }
 }
 
-impl CoreInterface for Armv8a<'_> {
+impl CoreDriver for Armv8a<'_> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         let reg_num = address.0;
 
@@ -1198,6 +1198,9 @@ impl CoreInterface for Armv8a<'_> {
             ));
         }
         self.state.register_cache[reg_num as usize] = Some((value, true));
+        if address == self.program_counter().id() && self.common.status.is_halted() {
+            self.common.pc_written = true;
+        }
 
         Ok(())
     }
@@ -1277,10 +1280,12 @@ impl CoreInterface for Armv8a<'_> {
     fn is_64_bit(&self) -> bool {
         self.state.is_64_bit
     }
-}
 
-impl CoreDriver for Armv8a<'_> {
     fn common_state(&self) -> &CommonCoreState {
+        self.common
+    }
+
+    fn common_state_mut(&mut self) -> &mut CommonCoreState {
         self.common
     }
 
@@ -1302,6 +1307,9 @@ impl CoreDriver for Armv8a<'_> {
     fn core_halted(&mut self) -> Result<bool, Error> {
         let address = Edscr::get_mmio_address_from_base(self.base_address)?;
         let edscr = Edscr(self.memory.read_word_32(address)?);
+        if !edscr.halted() {
+            self.common.pc_written = false;
+        }
 
         Ok(edscr.halted())
     }
@@ -1370,7 +1378,7 @@ impl CoreDriver for Armv8a<'_> {
         })
     }
 
-    fn run(&mut self) -> Result<(), Error> {
+    fn resume(&mut self) -> Result<(), Error> {
         if matches!(self.common.status, CoreStatus::Running) {
             return Ok(());
         }
@@ -1464,6 +1472,7 @@ impl CoreDriver for Armv8a<'_> {
 
         // Reset our cached values
         self.reset_register_cache();
+        self.common.pc_written = false;
 
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
@@ -1474,7 +1483,7 @@ impl CoreDriver for Armv8a<'_> {
         })
     }
 
-    fn step(&mut self) -> Result<CoreInformation, Error> {
+    fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
         // Load EDECR, set SS bit for step mode
         let edecr_address = Edecr::get_mmio_address_from_base(self.base_address)?;
         let mut edecr = Edecr(self.memory.read_word_32(edecr_address)?);
@@ -1483,7 +1492,7 @@ impl CoreDriver for Armv8a<'_> {
         self.memory.write_word_32(edecr_address, edecr.into())?;
 
         // Resume
-        self.run()?;
+        self.resume()?;
 
         // Wait for halt
         self.wait_for_core_halted(Duration::from_millis(100))?;
@@ -1492,6 +1501,9 @@ impl CoreDriver for Armv8a<'_> {
         edecr.set_ss(false);
         self.memory.write_word_32(edecr_address, edecr.into())?;
 
+        // `resume` can record the core as running before the step completes.
+        self.status()?;
+
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
 
@@ -1499,6 +1511,10 @@ impl CoreDriver for Armv8a<'_> {
         Ok(CoreInformation {
             pc: pc_value.try_into()?,
         })
+    }
+
+    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+        Ok(None)
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
@@ -2565,7 +2581,7 @@ mod test {
     }
 
     #[test]
-    fn armv8a_run() {
+    fn armv8a_resume() {
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
         let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
@@ -2593,7 +2609,45 @@ mod test {
         )
         .unwrap();
 
-        armv8a.run().unwrap();
+        armv8a.resume().unwrap();
+    }
+
+    #[test]
+    fn armv8a_step_records_a_halt_that_comes_after_the_resume() {
+        let edecr = Edecr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap();
+        let mut single_step = Edecr(0);
+        single_step.set_ss(true);
+
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let mut state = CortexARState::new();
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
+
+        add_status_expectations(&mut probe, true);
+
+        probe.expected_read(edecr, 0);
+        probe.expected_write(edecr, single_step.into());
+        add_resume_expectations(&mut probe);
+        add_status_expectations(&mut probe, false);
+        add_resume_cleanup_expectations(&mut probe);
+        add_status_expectations(&mut probe, true);
+        probe.expected_write(edecr, 0);
+
+        add_status_expectations(&mut probe, true);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_pc_expectations(&mut probe, 0x2004);
+
+        let mut armv8a = Armv8a::new(
+            Box::new(probe),
+            &mut state,
+            &mut common,
+            TEST_BASE_ADDRESS,
+            TEST_CTI_ADDRESS,
+            DefaultArmSequence::create(),
+        )
+        .unwrap();
+
+        assert_eq!(armv8a.step_instruction().unwrap().pc, 0x2004);
+        assert!(armv8a.common.status.is_halted());
     }
 
     #[test]
