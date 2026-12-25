@@ -34,6 +34,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// uart = "b"
 /// uart_reset = "esp"
 ///
+/// [probes."0403:6014".driver]
+/// type = "ftdi"
+/// swd = { wiring = "direct" }
+///
 /// [probes."0403:6010-1".serial]
 /// usb = "1a86:7523"
 /// baud = 921600
@@ -351,12 +355,16 @@ impl<L: ProbeLister> ProbeLister for ConfiguredLister<L> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::{cell::Cell, collections::BTreeMap};
 
     use figment2::Figment;
     use figment2::providers::{Format as _, Toml};
     use probe_rs::integration::FakeProbe;
-    use probe_rs::probe::{DebugProbeInfo, cmsisdap::CmsisDapFactory};
+    use probe_rs::probe::{
+        DebugProbeInfo,
+        cmsisdap::CmsisDapFactory,
+        ftdi::{FtdiSwdConfig, PinLevel, SwdioWiring},
+    };
 
     fn configs(toml: &str) -> ProbeConfigs {
         Figment::from(Toml::string(toml)).extract().unwrap()
@@ -478,6 +486,35 @@ mod tests {
     }
 
     #[test]
+    fn ftdi_swd_wiring_is_read_from_toml() {
+        let configs = configs(
+            r#"
+            ["0403:6010".driver]
+            type = "ftdi"
+
+            ["0403:6010".driver.swd]
+            wiring = { buffer = { enable = "c4", active = "low" } }
+            pins = { d5 = "low", c5 = "high" }
+            "#,
+        );
+
+        let expected = FtdiSwdConfig {
+            wiring: SwdioWiring::Buffer {
+                enable: "c4".parse().unwrap(),
+                active: PinLevel::Low,
+            },
+            pins: BTreeMap::from([
+                ("d5".parse().unwrap(), PinLevel::Low),
+                ("c5".parse().unwrap(), PinLevel::High),
+            ]),
+        };
+        let Some(DriverConfig::Ftdi(config)) = configs.resolve(&probe("0403:6010")).driver else {
+            panic!("expected FTDI driver settings");
+        };
+        assert_eq!(config.swd, Some(expected));
+    }
+
+    #[test]
     fn invalid_driver_settings_are_rejected() {
         assert!(is_rejected(
             r#"
@@ -492,6 +529,16 @@ mod tests {
             uart = "e"
             "#
         ));
+        // SWCLK, DO and DI are fixed, and the wiring has no default.
+        for swd in [
+            r#"{ wiring = "direct", pins = { d1 = "high" } }"#,
+            r#"{ wiring = "direct", pins = { c8 = "high" } }"#,
+            r#"{ pins = { d3 = "high" } }"#,
+        ] {
+            assert!(is_rejected(&format!(
+                "[\"0403:6010\".driver]\ntype = \"ftdi\"\nswd = {swd}\n"
+            )));
+        }
         assert!(is_rejected(
             r#"
             ["1a86:55dd".driver]

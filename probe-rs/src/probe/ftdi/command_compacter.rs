@@ -1,5 +1,15 @@
 use crate::probe::BitSequence;
 
+/// The pins that one [`Command::SetPins`] changes. The value is the MPSSE opcode.
+#[derive(Clone, Copy, Debug)]
+#[repr(u8)]
+pub enum PinBank {
+    /// D0 to D7.
+    D = 0x80,
+    /// C0 to C7.
+    C = 0x82,
+}
+
 #[derive(Clone, Debug, Default)]
 pub enum Command {
     /// No command should be output.
@@ -28,6 +38,16 @@ pub enum Command {
         tdi_bits: u8,
         capture: bool,
     },
+
+    /// Set the levels and directions of eight pins.
+    SetPins {
+        bank: PinBank,
+        level: u8,
+        direction: u8,
+    },
+
+    /// Capture one or more bits, without changing the TDI line.
+    ClockIn { bit_count: usize },
 }
 
 const MAX_TMS_BITS: usize = 6;
@@ -103,7 +123,7 @@ impl Command {
     pub fn len(&self) -> usize {
         match self {
             Self::None => 0,
-            Self::TmsBits { .. } | Self::TdiBits { .. } => 3,
+            Self::TmsBits { .. } | Self::TdiBits { .. } | Self::SetPins { .. } => 3,
 
             Self::TdiSequence {
                 tdi_bytes,
@@ -118,6 +138,16 @@ impl Command {
             } if *bit_count == 7 => 3 + tdi_bytes.len() + 6,
 
             Self::TdiSequence { tdi_bytes, .. } => 3 + tdi_bytes.len() + 3,
+
+            Self::ClockIn { bit_count } => {
+                let bytes = if *bit_count >= 8 { 3 } else { 0 };
+                let bits = match bit_count % 8 {
+                    0 => 0,
+                    7 => 4,
+                    _ => 2,
+                };
+                bytes + bits
+            }
         }
     }
 
@@ -186,6 +216,14 @@ impl Command {
                     out.extend_from_slice(&[0x1b | cap_bit, bit_count - 1, tdi_bits]);
                 }
             }
+
+            Self::SetPins {
+                bank,
+                level,
+                direction,
+            } => out.extend_from_slice(&[*bank as u8, *level, *direction]),
+
+            Self::ClockIn { bit_count } => encode_clock_in(*bit_count, out),
         }
     }
 
@@ -195,7 +233,8 @@ impl Command {
     /// the commands we issue, we need to read a different number of bits from each byte.
     pub fn add_captured_bits(&self, bits: &mut Vec<usize>) {
         let capture = match self {
-            Self::None => false,
+            Self::None | Self::SetPins { .. } => false,
+            Self::ClockIn { .. } => true,
 
             Self::TmsBits { capture, .. }
             | Self::TdiBits { capture, .. }
@@ -207,7 +246,11 @@ impl Command {
         }
 
         match self {
-            Self::None => {}
+            Self::None | Self::SetPins { .. } => {}
+            Self::ClockIn { bit_count } => {
+                Self::add_bytes_to_captured_bits(bits, bit_count / 8);
+                Self::add_data_bits_to_captured_bits(bits, bit_count % 8);
+            }
             Self::TmsBits { bit_count, .. } => bits.push(*bit_count),
             Self::TdiBits { bit_count, .. } => {
                 Self::add_data_bits_to_captured_bits(bits, *bit_count);
@@ -236,6 +279,19 @@ impl Command {
         for _ in 0..byte_count {
             bits.push(8);
         }
+    }
+}
+
+fn encode_clock_in(bit_count: usize, out: &mut Vec<u8>) {
+    if bit_count >= 8 {
+        let [n_low, n_high] = ((bit_count / 8 - 1) as u16).to_le_bytes();
+        out.extend_from_slice(&[0x28, n_low, n_high]);
+    }
+    match (bit_count % 8) as u8 {
+        0 => {}
+        // Some FTDI chips have trouble with 7 bits
+        7 => out.extend_from_slice(&[0x2a, 5, 0x2a, 0]),
+        bits => out.extend_from_slice(&[0x2a, bits - 1]),
     }
 }
 

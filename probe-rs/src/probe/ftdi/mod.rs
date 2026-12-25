@@ -36,11 +36,15 @@ use std::{
 
 mod command_compacter;
 mod ftdaye;
+mod swd;
 
 use crate::probe::Batch;
 
 use command_compacter::Command;
 use ftdaye::{ChipType, error::FtdiError};
+use swd::{SwdPins, align_response};
+
+pub use swd::{FtdiPin, FtdiSwdConfig, PinLevel, SwdioWiring};
 
 #[derive(Debug)]
 struct JtagAdapter {
@@ -101,17 +105,22 @@ impl JtagAdapter {
         })
     }
 
-    pub fn attach(&mut self) -> Result<(), FtdiError> {
+    /// Starts the MPSSE for SWD with `swd_pins`, or for JTAG without them.
+    pub fn attach(&mut self, swd_pins: Option<SwdPins>) -> Result<(), FtdiError> {
         self.device.usb_reset()?;
-        // 0x0B configures pins for JTAG
-        self.device.set_bitmode(0x0b, ftdaye::BitMode::Mpsse)?;
+        // The clock and data outputs: TCK, TDI and TMS, or SWCLK and SWDIO.
+        let outputs = if swd_pins.is_some() { 0x03 } else { 0x0b };
+        self.device.set_bitmode(outputs, ftdaye::BitMode::Mpsse)?;
         self.device.set_latency_timer(1)?;
         self.device.usb_purge_buffers()?;
 
         let mut junk = vec![];
         let _ = self.device.read_to_end(&mut junk);
 
-        let (output, direction) = self.pin_layout();
+        let (output, direction) = match swd_pins {
+            Some(pins) => (pins.drive.level, pins.drive.direction),
+            None => self.pin_layout(),
+        };
         self.device.set_pins(output, direction)?;
 
         self.apply_clock_speed(self.speed_khz)?;
@@ -392,6 +401,7 @@ impl ProbeFactory for FtdiProbeFactory {
 
         let probe = FtdiProbe {
             adapter: JtagAdapter::open(ftdi, probes.pop().unwrap(), selector.interface)?,
+            protocol: WireProtocol::Jtag,
             jtag_state: JtagChainState::default(),
             swd_settings: SwdSettings::default(),
             config: FtdiConfig::default(),
@@ -447,6 +457,8 @@ pub struct FtdiConfig {
     /// The reset circuit on the DTR and RTS lines of the UART channel. The driver resets the
     /// target with it.
     pub uart_reset: Option<UartReset>,
+    /// The SWD wiring of the adapter. The driver supports SWD only if this is set.
+    pub swd: Option<FtdiSwdConfig>,
 }
 
 /// A channel of an FTDI chip.
@@ -490,6 +502,7 @@ const UART_RESET_PULSE: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 pub struct FtdiProbe {
     adapter: JtagAdapter,
+    protocol: WireProtocol,
     jtag_state: JtagChainState,
     swd_settings: SwdSettings,
     config: FtdiConfig,
@@ -503,7 +516,7 @@ impl FtdiProbe {
             && ftdaye::Interface::from(uart) == self.adapter.device.interface()
         {
             return Err(DebugProbeError::Other(format!(
-                "The UART channel {uart:?} is the JTAG channel"
+                "The UART channel {uart:?} is the debug channel"
             )));
         }
         if config.uart_reset.is_some() && config.uart.is_none() {
@@ -511,8 +524,32 @@ impl FtdiProbe {
                 "`uart_reset` needs the `uart` channel".to_string(),
             ));
         }
+        if let Some(swd) = &config.swd {
+            swd.check(self.adapter.ftdi.pins)
+                .map_err(DebugProbeError::Other)?;
+        }
         self.config = config.clone();
         Ok(())
+    }
+
+    /// Returns the pin states for SWD, or an error if the driver settings have no SWD wiring.
+    fn swd_pins(&self) -> Result<SwdPins, FtdiError> {
+        self.config
+            .swd
+            .as_ref()
+            .map(SwdPins::from)
+            .ok_or(FtdiError::SwdNotConfigured)
+    }
+
+    /// Fails if the interface needs JTAG and the probe uses SWD.
+    fn require_jtag(&self) -> Result<(), DebugProbeError> {
+        if self.protocol.is_jtag() {
+            Ok(())
+        } else {
+            Err(DebugProbeError::InterfaceNotAvailable {
+                interface_name: "JTAG",
+            })
+        }
     }
 
     /// Sets the reset line of the target through the UART reset circuit.
@@ -549,7 +586,11 @@ impl DebugProbe for FtdiProbe {
     fn attach(&mut self) -> Result<(), DebugProbeError> {
         tracing::debug!("Attaching...");
 
-        self.adapter.attach()?;
+        let swd_pins = match self.protocol {
+            WireProtocol::Swd => Some(self.swd_pins()?),
+            _ => None,
+        };
+        self.adapter.attach(swd_pins)?;
         Ok(())
     }
 
@@ -592,20 +633,31 @@ impl DebugProbe for FtdiProbe {
     }
 
     fn select_protocol(&mut self, protocol: WireProtocol) -> Result<(), DebugProbeError> {
-        if protocol != WireProtocol::Jtag {
-            Err(DebugProbeError::UnsupportedProtocol(protocol))
-        } else {
-            Ok(())
+        match protocol {
+            WireProtocol::Jtag => {}
+            WireProtocol::Swd => {
+                self.swd_pins()?;
+            }
+            WireProtocol::CJtag(_) => return Err(DebugProbeError::UnsupportedProtocol(protocol)),
         }
+        self.protocol = protocol;
+        Ok(())
     }
 
     fn active_protocol(&self) -> Option<WireProtocol> {
-        // Only supports JTAG
-        Some(WireProtocol::Jtag)
+        Some(self.protocol)
     }
 
     fn try_as_jtag_chain(&mut self) -> Option<JtagChain<'_>> {
-        Some(JtagChain::new(self))
+        self.protocol.is_jtag().then(|| JtagChain::new(self))
+    }
+
+    fn try_as_swd_probe(self: Box<Self>) -> Result<Box<dyn SwdProbe>, Box<dyn DebugProbe>> {
+        if self.protocol.is_jtag() {
+            Err(self)
+        } else {
+            Ok(self)
+        }
     }
 
     fn try_as_swd_probe_mut(&mut self) -> Option<&mut dyn SwdProbe> {
@@ -613,17 +665,18 @@ impl DebugProbe for FtdiProbe {
     }
 
     fn try_as_jtag_chain_access_mut(&mut self) -> Option<&mut dyn JtagChainAccess> {
-        Some(self)
+        self.protocol.is_jtag().then_some(self)
     }
 
     fn try_get_riscv_interface_builder<'probe>(
         &'probe mut self,
     ) -> Result<Box<dyn RiscvInterfaceBuilder<'probe> + 'probe>, RiscvError> {
+        self.require_jtag()?;
         Ok(Box::new(JtagDtmBuilder::new(self)))
     }
 
     fn has_riscv_interface(&self) -> bool {
-        true
+        self.protocol.is_jtag()
     }
 
     fn into_probe(self: Box<Self>) -> Box<dyn DebugProbe> {
@@ -635,9 +688,12 @@ impl DebugProbe for FtdiProbe {
         sequence: Arc<dyn ArmDebugSequence>,
     ) -> Result<Box<dyn ArmDebugInterface + 'probe>, (Box<dyn DebugProbe>, ArmError)> {
         let settings = SwdProbe::swd_settings(self.as_ref());
-        Ok(ArmCommunicationInterface::create_jtag(
-            self, settings, sequence, true,
-        ))
+        let interface = if self.protocol.is_jtag() {
+            ArmCommunicationInterface::create_jtag(self, settings, sequence, true)
+        } else {
+            ArmCommunicationInterface::create_swd(self, settings, sequence, true)
+        };
+        Ok(interface)
     }
 
     fn has_arm_interface(&self) -> bool {
@@ -648,11 +704,12 @@ impl DebugProbe for FtdiProbe {
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
+        self.require_jtag()?;
         Ok(XtensaCommunicationInterface::new(self, state))
     }
 
     fn has_xtensa_interface(&self) -> bool {
-        true
+        self.protocol.is_jtag()
     }
 }
 
@@ -683,6 +740,14 @@ impl BitbangSwd for FtdiProbe {
     where
         S: IntoIterator<Item = IoSequenceItem>,
     {
+        if self.protocol == WireProtocol::Swd {
+            let items = swdio.into_iter().collect::<Vec<_>>();
+            let commands = self.swd_pins()?.encode(&items);
+            self.adapter.append_commands(&commands)?;
+            let captured = self.adapter.read_captured_bits()?;
+            return Ok(align_response(&items, &captured));
+        }
+
         let levels = output_levels(swdio)?;
         self.adapter
             .append_commands(&Command::encode_tms_path(&levels, false))?;
@@ -711,6 +776,9 @@ struct FtdiProperties {
     /// Newer devices have 60MHz internal clocks, instead of 12MHz, however, they still
     /// fall back to 12MHz by default. This flag indicates whether we can disable the clock divider.
     has_divide_by_5: bool,
+
+    /// The pins of an MPSSE channel. The low byte is D0 to D7, and the high byte is C0 to C7.
+    pins: u16,
 }
 
 impl TryFrom<(FtdiDevice, Option<ChipType>)> for FtdiProperties {
@@ -726,26 +794,31 @@ impl TryFrom<(FtdiDevice, Option<ChipType>)> for FtdiProperties {
         };
 
         let properties = match chip_type {
-            ChipType::FT2232H
-            | ChipType::FT4232H
-            | ChipType::FT2233HP
-            | ChipType::FT4233HP
-            | ChipType::FT2232HP
-            | ChipType::FT4232HP
-            | ChipType::FT4232HA => Self {
+            ChipType::FT2232H | ChipType::FT2233HP | ChipType::FT2232HP => Self {
                 buffer_size: 4096,
                 max_clock: 30_000,
                 has_divide_by_5: true,
+                pins: 0xffff,
             },
+            ChipType::FT4232H | ChipType::FT4233HP | ChipType::FT4232HP | ChipType::FT4232HA => {
+                Self {
+                    buffer_size: 4096,
+                    max_clock: 30_000,
+                    has_divide_by_5: true,
+                    pins: 0x00ff,
+                }
+            }
             ChipType::FT232H | ChipType::FT233HP | ChipType::FT232HP => Self {
                 buffer_size: 1024,
                 max_clock: 30_000,
                 has_divide_by_5: true,
+                pins: 0xffff,
             },
             ChipType::FT2232C => Self {
                 buffer_size: 128,
                 max_clock: 6_000,
                 has_divide_by_5: false,
+                pins: 0x0fff,
             },
             not_mpsse => {
                 tracing::warn!("Unsupported FTDI chip: {:?}", not_mpsse);
