@@ -73,6 +73,30 @@ impl Request for TestDomainTimeCommand {
     }
 }
 
+/// Asks whether `DAP_Connect` takes the cJTAG port, which is not part of CMSIS-DAP.
+///
+/// The CherryDAP firmware says so in bit 1 of the second Capabilities byte. CMSIS-DAP reserves
+/// that bit, so the answer holds only for a probe that is known to run CherryDAP.
+#[derive(Copy, Clone, Debug)]
+pub struct CherryDapCjtagCommand {}
+
+impl Request for CherryDapCjtagCommand {
+    fn command(&self) -> CommandId {
+        CommandId::Info
+    }
+
+    type Response = bool;
+
+    fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, SendError> {
+        buffer[0] = 0xF0;
+        Ok(1)
+    }
+
+    fn parse_response(&self, buffer: &[u8]) -> Result<Self::Response, SendError> {
+        Ok(matches!(buffer, [length, _, info1, ..] if *length >= 2 && info1 & 0x02 != 0))
+    }
+}
+
 info_command!(0xFB, UartReceiveBufferSizeCommand, u32);
 info_command!(0xFC, UartTransmitBufferSizeCommand, u32);
 info_command!(0xFD, SWOTraceBufferSizeCommand, u32);
@@ -206,6 +230,14 @@ mod tests {
             vendor.parse_response(&[]),
             Err(SendError::NotEnoughData)
         ));
+    }
+
+    #[test]
+    fn the_cherrydap_cjtag_bit_is_in_the_second_info_byte() {
+        let cjtag = CherryDapCjtagCommand {};
+        assert!(cjtag.parse_response(&[0x02, 0x13, 0x02]).unwrap());
+        // With one info byte, what follows it is not part of the answer.
+        assert!(!cjtag.parse_response(&[0x01, 0x13, 0x02]).unwrap());
     }
 
     #[test]
