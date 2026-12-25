@@ -15,6 +15,10 @@ harness = false
 name = "cases"
 harness = false
 
+[[test]]
+name = "after_push"
+harness = false
+
 [dependencies]
 # No HAL: the cases only run instructions on the core, so the generic
 # cortex-m-rt vector table is enough.

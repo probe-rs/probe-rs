@@ -114,9 +114,6 @@ pub(crate) fn exception_details(
 
     let exception_frame_pc = registers.get_register_mut_by_role(&RegisterRole::ProgramCounter)?;
 
-    // TODO: If this was not a precise exception, the program counter will be the address of the next instruction.
-    //       We have to adjust the program counter to point to the instruction that caused the exception.
-
     // unwrap: We know that we have a PC value, unwinding an exception will retrieve it from the stack
     let pc_value = exception_frame_pc.value.unwrap();
 
