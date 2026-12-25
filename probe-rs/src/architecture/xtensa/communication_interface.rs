@@ -10,12 +10,12 @@ use zerocopy::IntoBytes;
 
 use crate::{
     BreakpointCause, Error as ProbeRsError, HaltReason, MemoryInterface,
+    architecture::register_cache::{CachedValue, RegisterCache},
     architecture::xtensa::{
         arch::{
             CpuRegister, FpRegister, Register, SpecialRegister, UserRegister,
             instruction::Instruction,
         },
-        register_cache::RegisterCache,
         xdm::{DebugStatus, XdmState},
     },
     memory::{Operation, OperationKind},
@@ -128,7 +128,7 @@ impl DebugLevel {
 #[derive(Default)]
 pub(super) struct XtensaInterfaceState {
     /// The register cache.
-    pub(super) register_cache: RegisterCache,
+    pub(super) register_cache: RegisterCache<Register, u32, Handle<CommandResult>>,
 
     /// Whether the core is halted.
     // This roughly relates to Core Debug States (true = Running, false = [Stopped, Stepping])
@@ -683,9 +683,13 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         register: impl Into<Register>,
     ) -> Result<MaybeDeferredResultIndex, XtensaError> {
         let register = register.into();
-        if let Some(value) = self.state.register_cache.original_value_of(register) {
-            // Already read, can be accessed from the cache.
-            return Ok(value);
+        // Already read, can be accessed from the cache.
+        match self.state.register_cache.get(register) {
+            Some(CachedValue::Known(value)) => return Ok(MaybeDeferredResultIndex::Value(*value)),
+            Some(CachedValue::Deferred(_)) => {
+                return Ok(MaybeDeferredResultIndex::Deferred(register));
+            }
+            None => {}
         }
 
         let reader = self.schedule_read_register_uncached(register)?;
@@ -816,23 +820,13 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             |r: &Register| r.is_cpu_register(),
         ];
         for filter in filters {
-            // Clone the list of saved registers so we can iterate over it, but code may still save
-            // new registers. We can't take it otherwise the restore loop would unnecessarily save
-            // registers.
-            let dirty_regs = self
-                .state
-                .register_cache
-                .iter()
-                .filter(|(r, entry)| entry.is_dirty() && filter(r))
-                .map(|(r, _)| r)
-                .collect::<Vec<_>>();
+            // Restoring a register can save a scratch register, so look for dirty registers again
+            // for each filter.
+            let mut dirty_regs = self.state.register_cache.dirty_registers();
+            dirty_regs.retain(filter);
 
             for register in dirty_regs {
-                let restore_value = self
-                    .state
-                    .register_cache
-                    .resolved_original_value_of(register, &mut self.xdm)
-                    .unwrap_or_else(|| panic!("Saved register {register:?} is not in the cache. This is a bug, please report it."))?;
+                let restore_value = self.cached_register(register)?;
 
                 self.schedule_write_register_untyped(register, restore_value)?;
             }
@@ -1161,7 +1155,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
     }
 
     pub(crate) fn clear_register_cache(&mut self) {
-        self.state.register_cache = RegisterCache::new();
+        self.state.register_cache.clear();
         self.state.coprocessors_enabled = false;
     }
 
@@ -1169,7 +1163,23 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         &mut self,
         result: MaybeDeferredResultIndex,
     ) -> Result<u32, XtensaError> {
-        self.state.register_cache.resolve(result, &mut self.xdm)
+        match result {
+            MaybeDeferredResultIndex::Value(value) => Ok(value),
+            MaybeDeferredResultIndex::Deferred(register) => self.cached_register(register),
+        }
+    }
+
+    /// Returns the value of a register that is in the cache.
+    fn cached_register(&mut self, register: Register) -> Result<u32, XtensaError> {
+        let xdm = &mut self.xdm;
+        self.state
+            .register_cache
+            .resolve(register, |read| {
+                Ok(xdm.read_deferred_result(read)?.into_u32())
+            })
+            .unwrap_or_else(|| {
+                panic!("Register {register:?} is not in cache. This is a bug, please report it.")
+            })
     }
 }
 

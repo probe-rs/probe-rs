@@ -4,9 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CoreStatus, HaltReason,
-    core::{BreakpointCause, RegisterValue},
+    core::{BreakpointCause, CommonCoreState, RegisterValue},
     memory_mapped_bitfield_register,
-    semihosting::SemihostingCommand,
 };
 
 use super::memory::ArmMemoryInterface;
@@ -20,6 +19,7 @@ pub mod armv8m;
 pub(crate) mod armv7ar_debug_regs;
 pub(crate) mod armv8a_debug_regs;
 pub(crate) mod cortex_m;
+pub(crate) mod cortex_m_driver;
 pub(crate) mod instructions;
 #[cfg(test)]
 pub(crate) mod mock;
@@ -141,19 +141,12 @@ pub struct CortexMState {
 
     fp_present: bool,
 
-    /// The semihosting command that was decoded at the current program counter
-    semihosting_command: Option<SemihostingCommand>,
-
     /// Set after issuing `C_STEP` until `CoreDriver::status()` reads the halt from DFSR.
     /// Cortex-M DFSR.HALTED is set for halt requests from both `C_HALT` and `C_STEP`, but it cannot
     /// be determined from registers alone which was the cause.
     /// `pending_step` tracks whether we're waiting for a step so that `CoreDriver::status()`
     /// can return `HaltReason::Step` instead of `HaltReason::Request` if a step was pending.
     pending_step: bool,
-
-    /// Whether the PC was written since we last halted. Used to avoid stepping over a
-    /// breakpoint the core is no longer sitting on.
-    pc_written: bool,
 
     /// The DEMCR bits of the vector catches that are on, to set them again after a reset that
     /// clears them.
@@ -166,9 +159,7 @@ impl CortexMState {
             initialized: false,
             hw_breakpoints_enabled: false,
             fp_present: false,
-            semihosting_command: None,
             pending_step: false,
-            pc_written: false,
             vector_catches: 0,
         }
     }
@@ -180,12 +171,10 @@ impl CortexMState {
     }
 
     /// Forgets what a reset of the debug logic clears, except the vector catches.
-    fn forget_debug_state(&mut self, status: &mut CoreStatus) {
+    fn forget_debug_state(&mut self, common: &mut CommonCoreState) {
         self.hw_breakpoints_enabled = false;
-        *status = CoreStatus::Unknown;
-        self.semihosting_command = None;
+        common.set_status(CoreStatus::Unknown);
         self.pending_step = false;
-        self.pc_written = false;
     }
 
     pub(crate) fn begin_step(&mut self) {
@@ -235,8 +224,8 @@ pub struct CortexARState {
     // Number of floating point registers
     fp_reg_count: usize,
 
-    // Cached semihosting command (for A/R-profile semihosting)
-    pub(crate) semihosting_command: Option<SemihostingCommand>,
+    // Whether a semihosting call halted the core. Resuming then returns from the exception.
+    pub(crate) at_semihosting_call: bool,
 
     // Enabled vector catches that use the Undefined Instruction vector catch
     pub(crate) catch_hardfault: bool,
@@ -250,7 +239,7 @@ impl CortexARState {
             is_64_bit: false,
             register_cache: vec![],
             fp_reg_count: 0,
-            semihosting_command: None,
+            at_semihosting_call: false,
             catch_hardfault: false,
             catch_hlt: false,
         }
@@ -271,13 +260,16 @@ impl CortexARState {
 /// It will reflect the core status to the probe/memory interface if
 /// the status has changed, and will replace `current_status` with
 /// `new_status`.
-pub fn update_core_status<P: ArmMemoryInterface + ?Sized, T: core::ops::DerefMut<Target = P>>(
+pub(crate) fn update_core_status<
+    P: ArmMemoryInterface + ?Sized,
+    T: core::ops::DerefMut<Target = P>,
+>(
     probe: &mut T,
-    current_status: &mut CoreStatus,
+    common: &mut CommonCoreState,
     new_status: CoreStatus,
 ) {
-    if *current_status != new_status {
+    if common.status != new_status {
         probe.deref_mut().update_core_status(new_status);
     }
-    *current_status = new_status;
+    common.set_status(new_status);
 }

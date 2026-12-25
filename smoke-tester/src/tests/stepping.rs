@@ -254,6 +254,15 @@ fn test_run_from_hw_breakpoint_after_sw_breakpoint(
     let counter: u64 = core.read_core_reg(counter_register)?;
     assert_eq!(counter, 1, "the core halted again without running the loop");
 
+    // The first instruction of the loop is as long as the breakpoint instruction.
+    let stepped = core.step()?;
+    assert_eq!(stepped.pc, loop_address + loop_offset);
+    let counter: u64 = core.read_core_reg(counter_register)?;
+    assert_eq!(counter, 2);
+
+    core.run()?;
+    expect_breakpoint_halt(core, loop_address)?;
+
     core.clear_hw_breakpoint(loop_address)?;
 
     Ok(())
