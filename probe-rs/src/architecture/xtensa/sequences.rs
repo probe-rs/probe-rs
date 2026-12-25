@@ -2,7 +2,7 @@
 
 use std::{fmt::Debug, sync::Arc, time::Duration};
 
-use crate::architecture::xtensa::Xtensa;
+use crate::Core;
 use crate::architecture::xtensa::communication_interface::XtensaCommunicationInterface;
 use crate::config::MemoryRegion;
 use crate::flashing::{DebugFlashSequence, FlashCompare, FlashError};
@@ -42,7 +42,7 @@ pub trait XtensaDebugSequence: Send + Sync + Debug {
     /// if the command was fully handled.
     fn on_unknown_semihosting_command(
         &self,
-        _interface: &mut Xtensa,
+        _core: &mut Core<'_>,
         details: UnknownCommandDetails,
     ) -> Result<Option<SemihostingCommand>, crate::Error> {
         Ok(Some(SemihostingCommand::Unknown(details)))

@@ -7,9 +7,8 @@ use std::{
 
 use crate::sequences::esp::{EspBreakpointHandler, detect_flash_size};
 use probe_rs::{
-    Error, MemoryInterface, Session,
+    Core, Error, MemoryInterface, Session,
     architecture::xtensa::{
-        Xtensa,
         communication_interface::{
             MemoryRegionProperties, ProgramCounter, XtensaCommunicationInterface, XtensaError,
         },
@@ -240,10 +239,10 @@ impl XtensaDebugSequence for ESP32S3 {
 
     fn on_unknown_semihosting_command(
         &self,
-        interface: &mut Xtensa,
+        core: &mut Core<'_>,
         details: UnknownCommandDetails,
     ) -> Result<Option<SemihostingCommand>, Error> {
-        EspBreakpointHandler::handle_xtensa_idf_semihosting(interface, details)
+        EspBreakpointHandler::handle_xtensa_idf_semihosting(core, details)
     }
 
     fn detect_memory_map(
