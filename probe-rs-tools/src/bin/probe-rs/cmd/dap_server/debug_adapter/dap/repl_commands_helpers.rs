@@ -354,6 +354,20 @@ fn format_repl_variable(
     response
 }
 
+/// Returns an error for the user if the core is running.
+pub(crate) async fn ensure_halted(
+    backend: &mut RpcBackend,
+    core_index: usize,
+) -> Result<(), DebuggerError> {
+    if backend.core_halted(core_index).await? {
+        Ok(())
+    } else {
+        Err(DebuggerError::UserMessage(
+            "The target is running. Use the 'break' command to halt it first.".to_string(),
+        ))
+    }
+}
+
 /// Read memory at the specified address (hex), using the [`GdbNuf`] specifiers to determine size and format.
 pub(crate) async fn memory_read_async(
     backend: &mut RpcBackend,
