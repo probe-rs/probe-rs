@@ -136,6 +136,9 @@ pub struct DebugAdapter {
     /// Flag to indicate that workarounds for VSCode-specific spec deviations etc. should be
     /// enabled.
     pub(crate) vscode_quirks: bool,
+    /// Send RTT data as `output` events instead of `probe-rs-rtt-data` events, and poll RTT
+    /// channels without waiting for `rttWindowOpened`.
+    pub(crate) rtt_console: bool,
     /// The `wait` REPL command that has no reply yet.
     pending_wait: Option<PendingWait>,
     adapter: BoxedAdapter,
@@ -154,6 +157,7 @@ impl DebugAdapter {
     pub fn new(adapter: impl ProtocolAdapter + Send + 'static) -> DebugAdapter {
         DebugAdapter {
             vscode_quirks: false,
+            rtt_console: false,
             halt_after_reset: false,
             configuration_done: false,
             all_cores_halted: true,
@@ -1733,8 +1737,26 @@ impl DebugAdapter {
             .is_ok()
     }
 
-    /// Send a custom `probe-rs-rtt-data` event to the MS DAP Client, to
+    /// Send RTT data to the client, as a custom `probe-rs-rtt-data` event, or as a `stdout`
+    /// `output` event if `rtt_console` is set.
     pub fn rtt_output(&mut self, channel_number: u32, rtt_data: String) -> bool {
+        if self.rtt_console {
+            let Ok(event_body) = serde_json::to_value(OutputEventBody {
+                output: rtt_data,
+                category: Some("stdout".to_owned()),
+                variables_reference: None,
+                source: None,
+                line: None,
+                column: None,
+                data: None,
+                group: None,
+                location_reference: None,
+            }) else {
+                return false;
+            };
+            return self.send_event("output", Some(event_body)).is_ok();
+        }
+
         let Ok(event_body) = serde_json::to_value(RttDataEventBody {
             channel_number,
             data: rtt_data,

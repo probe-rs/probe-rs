@@ -145,7 +145,8 @@ impl RttConnection {
 
 pub(crate) struct DebuggerRttChannel {
     pub(crate) channel_number: u32,
-    // We will not poll target RTT channels until we have confirmation from the client that the output window has been opened.
+    // We will not poll target RTT channels until we have confirmation from the client that the output window has been opened,
+    // unless RTT data goes to the debug console (`rttConsole`).
     pub(crate) has_client_window: bool,
     pub(crate) channel_data_format: StreamDecoder,
 }
