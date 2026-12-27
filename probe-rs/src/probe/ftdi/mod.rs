@@ -42,6 +42,26 @@ use crate::probe::Batch;
 use command_compacter::Command;
 use ftdaye::{ChipType, error::FtdiError};
 
+/// Markers Digilent stores in the EEPROM user data area of JTAG-HS2 adapters.
+const DIGILENT_HS2_EEPROM_MARKER: &[u8] = b"JtagHS2";
+
+/// FTDI's EEPROM layout for FT232H starts the string descriptor area at 0xA0; the fixed
+/// configuration header occupies 0x00..0x20.
+const FT232H_EEPROM_USER_DATA_START: usize = 0x20;
+const FT232H_EEPROM_STRING_START: usize = 0xA0;
+
+/// Returns whether the EEPROM user data identifies a Digilent JTAG-HS2.
+fn eeprom_indicates_digilent_hs2(eeprom: &[u8]) -> bool {
+    let Some(user_eeprom) = eeprom.get(FT232H_EEPROM_USER_DATA_START..FT232H_EEPROM_STRING_START)
+    else {
+        return false;
+    };
+
+    user_eeprom
+        .windows(DIGILENT_HS2_EEPROM_MARKER.len())
+        .any(|window| window.eq_ignore_ascii_case(DIGILENT_HS2_EEPROM_MARKER))
+}
+
 #[derive(Debug)]
 struct JtagAdapter {
     device: ftdaye::Device,
@@ -53,6 +73,9 @@ struct JtagAdapter {
     in_bit_counts: Vec<usize>,
     in_bits: BitVec,
     ftdi: FtdiProperties,
+
+    /// Whether the FTDI EEPROM user data identifies this probe as a Digilent JTAG-HS2.
+    digilent_hs2: bool,
 }
 
 impl JtagAdapter {
@@ -83,11 +106,32 @@ impl JtagAdapter {
         usb_interface: Option<u8>,
     ) -> Result<Self, DebugProbeError> {
         let interface = Self::map_interface(usb_interface);
-        let device = ftdaye::Builder::new()
+        let mut device = ftdaye::Builder::new()
             .with_interface(interface)
             .with_read_timeout(Duration::from_secs(5))
             .with_write_timeout(Duration::from_secs(5))
             .usb_open(usb_device)?;
+
+        let digilent_hs2 = if device.vendor_id() == 0x0403 && device.product_id() == 0x6014 {
+            match device.read_eeprom() {
+                Ok(eeprom) => {
+                    let is_hs2 = eeprom_indicates_digilent_hs2(&eeprom);
+                    tracing::debug!(
+                        "FTDI EEPROM ({} bytes) indicates Digilent HS2: {is_hs2}",
+                        eeprom.len()
+                    );
+                    is_hs2
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        "Failed to read FTDI EEPROM to identify Digilent probe: {error}"
+                    );
+                    false
+                }
+            }
+        } else {
+            false
+        };
 
         let ftdi = FtdiProperties::try_from((ftdi, device.chip_type()))?;
 
@@ -98,6 +142,7 @@ impl JtagAdapter {
             in_bit_counts: vec![],
             in_bits: BitVec::new(),
             ftdi,
+            digilent_hs2,
         })
     }
 
@@ -155,6 +200,9 @@ impl JtagAdapter {
             self.device.product_id(),
             self.device.product_string().unwrap_or(""),
         ) {
+            // Digilent HS2 and HS3 can share the "Digilent USB Device" product string. The
+            // EEPROM user data identifies an HS2 by its "JtagHs2"/"Digilent JTAG-HS2" marker.
+            (0x0403, 0x6014, "Digilent USB Device") if self.digilent_hs2 => (0x00e8, 0x60eb),
             // Digilent HS3
             (0x0403, 0x6014, "Digilent USB Device") => (0x2088, 0x308b),
             // Digilent HS2
@@ -1107,5 +1155,39 @@ mod golden_tests {
             REGISTER_WRITE_EIGHT_IDLE.1,
             REGISTER_WRITE_EIGHT_IDLE.2,
         );
+    }
+}
+
+#[cfg(test)]
+mod digilent_eeprom_tests {
+    use super::eeprom_indicates_digilent_hs2;
+
+    #[test]
+    fn detects_digilent_hs2_eeprom_markers() {
+        for marker in [&b"JtagHs2"[..], &b"JtagHS2"[..]] {
+            let mut eeprom = vec![0u8; 256];
+            eeprom[0x2a..0x2a + marker.len()].copy_from_slice(marker);
+            assert!(eeprom_indicates_digilent_hs2(&eeprom));
+        }
+    }
+
+    #[test]
+    fn ignores_markers_outside_the_user_data_area() {
+        let mut eeprom = vec![0u8; 256];
+        eeprom[0xa2..0xa2 + b"JtagHs2".len()].copy_from_slice(b"JtagHs2");
+        assert!(!eeprom_indicates_digilent_hs2(&eeprom));
+    }
+
+    #[test]
+    fn ignores_smaller_eeproms_with_no_user_data_area() {
+        let mut eeprom = vec![0u8; 128];
+        eeprom[0x20..0x20 + b"JtagHs2".len()].copy_from_slice(b"JtagHs2");
+        assert!(!eeprom_indicates_digilent_hs2(&eeprom));
+    }
+
+    #[test]
+    fn ignores_eeprom_without_digilent_hs2_marker() {
+        let eeprom = vec![0u8; 256];
+        assert!(!eeprom_indicates_digilent_hs2(&eeprom));
     }
 }
