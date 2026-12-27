@@ -1214,6 +1214,12 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
         Ok(())
     }
 
+    /// This method is used for optionally setting up faster clocks
+    /// after reset and halt, and before flashing the target.
+    fn prepare_for_flashing(&self, _core: &mut crate::Core<'_>) -> Result<(), crate::Error> {
+        Ok(())
+    }
+
     /// Called once per session, before the first flash loader is built. Changes to
     /// `memory_map`, which starts as a copy of the session target's memory map, replace that
     /// memory map.
