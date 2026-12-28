@@ -1105,7 +1105,8 @@ impl DebugAdapter {
             let parsed: Vec<Option<u64>> = requested
                 .iter()
                 .map(|rb| {
-                    MemoryAddress::try_from(rb.instruction_reference.as_str())
+                    rb.instruction_reference
+                        .parse()
                         .ok()
                         .map(|MemoryAddress(addr)| addr)
                 })

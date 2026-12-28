@@ -55,7 +55,7 @@ enum BreakpointLocation<'a> {
 /// (e.g. `C:\foo.rs:42` or `C:\foo.rs:42:5`) are handled correctly.
 fn parse_breakpoint_location(input: &str) -> Result<BreakpointLocation<'_>, DebuggerError> {
     if let Some(addr_str) = input.strip_prefix('*') {
-        let MemoryAddress(address) = addr_str.try_into()?;
+        let MemoryAddress(address) = addr_str.parse()?;
         return Ok(BreakpointLocation::Address(address));
     }
 
@@ -79,7 +79,7 @@ fn parse_breakpoint_location(input: &str) -> Result<BreakpointLocation<'_>, Debu
         });
     }
 
-    if let Ok(MemoryAddress(address)) = input.try_into() {
+    if let Ok(MemoryAddress(address)) = input.parse() {
         return Ok(BreakpointLocation::Address(address));
     }
 

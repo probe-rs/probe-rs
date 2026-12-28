@@ -163,7 +163,7 @@ async fn examine_memory<'a>(
     let mut input_address = None;
 
     for input_argument in input_arguments {
-        if let Ok(MemoryAddress(addr)) = MemoryAddress::try_from(input_argument) {
+        if let Ok(MemoryAddress(addr)) = input_argument.parse() {
             input_address = Some(addr);
         } else if input_argument.starts_with('/') {
             let Some(gdb_nuf_string) = input_argument.strip_prefix('/') else {
