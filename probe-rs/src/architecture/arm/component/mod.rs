@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub use self::itm::Itm;
-pub use dwt::Dwt;
+pub use dwt::{Dwt, WatchpointAccess};
 pub use scs::Scs;
 pub use swo::Swo;
 pub use tmc::TraceMemoryController;

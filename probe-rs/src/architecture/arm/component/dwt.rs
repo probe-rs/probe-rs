@@ -11,6 +11,52 @@ use super::DebugComponentInterface;
 use crate::architecture::arm::{ArmDebugInterface, ArmError};
 use crate::{Error, memory_mapped_bitfield_register};
 
+/// Access type watched by a DWT data watchpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchpointAccess {
+    /// Trigger on reads.
+    Read,
+    /// Trigger on writes.
+    Write,
+    /// Trigger on reads and writes.
+    ReadWrite,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DwtArchitecture {
+    Armv7M,
+    Armv8M,
+}
+
+impl WatchpointAccess {
+    fn armv7_m_function_code(self) -> u32 {
+        match self {
+            WatchpointAccess::Read => 0b0101,
+            WatchpointAccess::Write => 0b0110,
+            WatchpointAccess::ReadWrite => 0b0111,
+        }
+    }
+
+    fn armv8_m_match_code(self) -> u32 {
+        match self {
+            WatchpointAccess::Read => 0b0110,
+            WatchpointAccess::Write => 0b0101,
+            WatchpointAccess::ReadWrite => 0b0100,
+        }
+    }
+}
+
+fn dwt_architecture(function: u32) -> DwtArchitecture {
+    // On Armv8-M, DWT_FUNCTION.ID[4:0] occupies bits[31:27] and is nonzero.
+    // On Armv7-M those bits are reserved and read as zero. See DDI 0553B D1.2.64
+    // and DDI 0403E.e C1.8.1.
+    if (function >> 27) != 0 {
+        DwtArchitecture::Armv8M
+    } else {
+        DwtArchitecture::Armv7M
+    }
+}
+
 /// A struct representing a DWT unit on target.
 pub struct Dwt<'a> {
     component: &'a CoresightComponent,
@@ -62,11 +108,27 @@ impl<'a> Dwt<'a> {
         mask.store_unit(self.component, self.interface, unit)?;
 
         let mut function = Function::load_unit(self.component, self.interface, unit)?;
-        function.set_datavsize(0b10);
-        function.set_emitrange(false);
-        function.set_datavmatch(false);
-        function.set_cycmatch(false);
-        function.set_function(0b11);
+        match dwt_architecture(function.0) {
+            DwtArchitecture::Armv7M => {
+                // This is an address comparison function. ARMv7-M C1.8.1 requires
+                // DATAVADDR1, DATAVADDR0 and DATAVSIZE to be zero (SBZ) for address
+                // comparisons; non-zero values are UNPREDICTABLE.
+                function.set_datavaddr1(0);
+                function.set_datavaddr0(0);
+                function.set_datavsize(0);
+                function.set_emitrange(false);
+                function.set_datavmatch(false);
+                function.set_cycmatch(false);
+                function.set_function(0b11);
+            }
+            DwtArchitecture::Armv8M => {
+                // Armv8-M DWT_FUNCTION: MATCH=Data Address, ACTION=Data Trace
+                // Match packet, DATAVSIZE=byte, preserving read-only ID bits.
+                function.0 &= !(0xFFFF << 4);
+                function.0 = (function.0 & !0xF) | 0b0100;
+                function.0 |= 0b10 << 4;
+            }
+        }
 
         function.store_unit(self.component, self.interface, unit)
     }
@@ -75,6 +137,58 @@ impl<'a> Dwt<'a> {
     pub fn disable_data_trace(&mut self, unit: usize) -> Result<(), ArmError> {
         let mut function = Function::load_unit(self.component, self.interface, unit)?;
         function.set_function(0x0);
+        function.store_unit(self.component, self.interface, unit)
+    }
+
+    /// Configures a DWT comparator as a data address watchpoint.
+    ///
+    /// The watchpoint triggers a Watchpoint debug event when the target accesses
+    /// `address` with the requested access type. `DEMCR.TRCENA` must be set for
+    /// the DWT to be enabled.
+    pub fn enable_data_watchpoint(
+        &mut self,
+        unit: usize,
+        address: u32,
+        access: WatchpointAccess,
+    ) -> Result<(), ArmError> {
+        let mut comp = Comp::load_unit(self.component, self.interface, unit)?;
+        comp.set_comp(address);
+        comp.store_unit(self.component, self.interface, unit)?;
+
+        let mut mask = Mask::load_unit(self.component, self.interface, unit)?;
+        mask.set_mask(0);
+        mask.store_unit(self.component, self.interface, unit)?;
+
+        let mut function = Function::load_unit(self.component, self.interface, unit)?;
+        match dwt_architecture(function.0) {
+            DwtArchitecture::Armv7M => {
+                // Address comparison functions require DATAVADDR1/DATAVADDR0/DATAVSIZE
+                // to be zero (DDI 0403E.e C1.8.1).
+                function.set_datavaddr1(0);
+                function.set_datavaddr0(0);
+                function.set_datavsize(0);
+                function.set_datavmatch(false);
+                function.set_cycmatch(false);
+                function.set_emitrange(false);
+                function.set_function(access.armv7_m_function_code());
+            }
+            DwtArchitecture::Armv8M => {
+                // Armv8-M DWT_FUNCTION: MATCH selects the access type, ACTION=0b01
+                // generates a debug event. DATAVSIZE=0b00 watches one byte, matching
+                // the Armv7-M single-address behavior. Preserve the read-only ID bits.
+                function.0 &= !(0xFFFF << 4);
+                function.0 = (function.0 & !0xF) | access.armv8_m_match_code();
+                function.0 |= 0b01 << 4;
+            }
+        }
+
+        function.store_unit(self.component, self.interface, unit)
+    }
+
+    /// Disables a DWT data watchpoint on the given comparator.
+    pub fn disable_data_watchpoint(&mut self, unit: usize) -> Result<(), ArmError> {
+        let mut function = Function::load_unit(self.component, self.interface, unit)?;
+        function.set_function(0);
         function.store_unit(self.component, self.interface, unit)
     }
 

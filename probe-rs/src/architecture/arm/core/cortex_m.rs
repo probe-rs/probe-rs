@@ -107,6 +107,21 @@ impl Mvfr0 {
     }
 }
 
+memory_mapped_bitfield_register! {
+    /// Media and VFP Feature Register 1
+    pub struct Mvfr1(pub u32);
+    0xE000_EF44, "MVFR1",
+    impl From;
+    /// M-profile Vector Extension support.
+    pub mve, _: 11, 8;
+}
+
+impl Mvfr1 {
+    pub fn mve_present(&self) -> bool {
+        self.mve() != 0
+    }
+}
+
 pub enum SecurityExtension {
     NotImplemented,
     Implemented,

@@ -15,9 +15,6 @@ use crate::{
     },
 };
 
-// Constant to be written to ABORT
-const JTAG_ABORT_VALUE: u64 = 0x8;
-
 // IR values for JTAG registers
 const JTAG_ABORT_IR_VALUE: u32 = 0x8; // A DAP abort, compatible with DPv0
 const JTAG_DEBUG_PORT_IR_VALUE: u32 = 0xA;
@@ -45,7 +42,7 @@ const AP_ACCESS_IDLE_CYCLES: usize = 8;
 fn build_jtag_payload_and_address(transfer: &DapTransfer, ir_len: usize) -> (u64, u32) {
     if transfer.is_abort() {
         (
-            JTAG_ABORT_VALUE,
+            u64::from(transfer.value) << 3,
             dap_instruction(JTAG_ABORT_IR_VALUE, ir_len),
         )
     } else {
@@ -283,7 +280,7 @@ impl DapTransfer {
 
         let (payload, address) = if self.is_abort() {
             (
-                JTAG_ABORT_VALUE,
+                u64::from(self.value) << 3,
                 dap_instruction(JTAG_ABORT_IR_VALUE, ir_len),
             )
         } else {

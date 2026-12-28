@@ -982,7 +982,11 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
                 memory_access.save_scratch_registers(this)?;
                 this.write_memory_impl(memory_access, address, data)
             })
-        })
+        })?;
+        // The slow memory access queues writes without a completion read, so flush them before
+        // returning from a write to a core that was already halted.
+        self.xdm.execute()?;
+        Ok(())
     }
 
     /// Executes a single memory operation when the processor is halted.

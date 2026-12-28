@@ -7,8 +7,8 @@
 use super::icepick::{DefaultProtocol, Icepick};
 use crate::MemoryMappedRegister;
 use crate::architecture::arm::armv7ar::{
-    clear_hw_breakpoint, core_halted, get_hw_breakpoint, read_word_32, request_halt, run,
-    set_hw_breakpoint, wait_for_core_halted, write_word_32,
+    clear_hw_breakpoint, clear_stale_dtrrx, core_halted, get_hw_breakpoint, read_word_32,
+    request_halt, run, set_hw_breakpoint, wait_for_core_halted, write_word_32,
 };
 use crate::architecture::arm::core::armv7ar_debug_regs::Dbgdscr;
 use crate::architecture::arm::dp::{DebugPortError, DpAddress};
@@ -71,6 +71,7 @@ impl<'a> TemporaryCore<'a> {
     pub fn write_word_32(&mut self, address: u32, data: u32) -> Result<(), ArmError> {
         self.halted_access(|core| {
             core.ensure_itren()?;
+            clear_stale_dtrrx(core.memory, core.base_address)?;
             write_word_32(core.memory, core.base_address, address, data)
         })
     }
@@ -78,6 +79,7 @@ impl<'a> TemporaryCore<'a> {
     pub fn read_word_32(&mut self, address: u32) -> Result<u32, ArmError> {
         self.halted_access(|core| {
             core.ensure_itren()?;
+            clear_stale_dtrrx(core.memory, core.base_address)?;
             read_word_32(core.memory, core.base_address, address)
         })
     }
@@ -123,7 +125,7 @@ impl<'a> TemporaryCore<'a> {
         bp_unit_index: usize,
         addr: u32,
     ) -> Result<(), ArmError> {
-        set_hw_breakpoint(self.memory, self.base_address, bp_unit_index, addr)
+        set_hw_breakpoint(self.memory, self.base_address, bp_unit_index, addr, false)
     }
 
     pub(crate) fn get_hw_breakpoint(
@@ -253,7 +255,6 @@ impl ArmDebugSequence for TMS570 {
             } else {
                 core.clear_hw_breakpoint(0)?;
             }
-
             clear_ecc_memory(core)?;
 
             Ok(())

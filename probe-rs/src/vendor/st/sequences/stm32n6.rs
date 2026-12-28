@@ -15,7 +15,7 @@ use crate::{
         core::{
             cortex_m::write_core_reg,
             registers::{
-                armv8m::V8M_MAIN_SEC_FP_REGISTERS, cortex_m::CORTEX_M_WITH_FP_CORE_REGISTERS,
+                armv8m::V8M_MAIN_SEC_FP_MVE_REGISTERS, cortex_m::CORTEX_M_WITH_FP_CORE_REGISTERS,
             },
         },
         memory::ArmMemoryInterface,
@@ -194,8 +194,8 @@ impl ArmDebugSequence for Stm32n6 {
             }
         }
 
-        // Includes both EXTRA_S and EXTRA_NS, clearing both banks of interrupt masks.
-        for reg in V8M_MAIN_SEC_FP_REGISTERS.all_registers() {
+        // Includes VPR and both EXTRA_S and EXTRA_NS, clearing both banks of interrupt masks.
+        for reg in V8M_MAIN_SEC_FP_MVE_REGISTERS.all_registers() {
             write_core_reg(core, reg.into(), 0u32)?;
         }
 
@@ -285,7 +285,7 @@ mod tests {
     fn expect_reset_catch_clear(core: &mut MockProbe, previous: u32, ictr: u32) {
         expect_operations(core, &interrupt_operations(previous, ictr));
 
-        for reg in V8M_MAIN_SEC_FP_REGISTERS.all_registers() {
+        for reg in V8M_MAIN_SEC_FP_MVE_REGISTERS.all_registers() {
             core.expected_write(0xE000_EDF8, 0);
             core.expected_write(0xE000_EDF4, 0x10000 | u32::from(reg.id().0));
             core.expected_read(0xE000_EDF0, 1 << 16);

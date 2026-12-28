@@ -187,7 +187,7 @@ impl<'probe> Xtensa<'probe> {
         Ok(CoreInformation { pc: pc.try_into()? })
     }
 
-    fn skip_breakpoint(&mut self) -> Result<(), Error> {
+    fn skip_breakpoint(&mut self) -> Result<Option<bool>, Error> {
         self.state.current_instruction = CurrentInstruction::Undecoded;
         if !self.state.pc_written {
             let debug_cause = self.debug_cause()?;
@@ -212,15 +212,16 @@ impl<'probe> Xtensa<'probe> {
                 if let Some(bp_unit) = bps.iter().position(|bp| *bp == Some(pc_value as u64)) {
                     // Disable the breakpoint
                     self.clear_hw_breakpoint(bp_unit)?;
-                    // Single step
-                    self.step_instruction()?;
+                    // Single step over the breakpointed instruction.
+                    let ran = self.step_instruction()?;
                     // Re-enable the breakpoint
                     self.set_hw_breakpoint(bp_unit, pc_value as u64)?;
+                    return Ok(Some(ran));
                 }
             }
         }
 
-        Ok(())
+        Ok(None)
     }
 
     /// Steps the core by one instruction, emulating instructions that the core can not step.
@@ -568,7 +569,7 @@ impl CoreDriver for Xtensa<'_> {
     fn run(&mut self) -> Result<(), Error> {
         // Stepping past a breakpoint runs the core, and it can fail after that.
         self.common.status = CoreStatus::Unknown;
-        self.skip_breakpoint()?;
+        let _ = self.skip_breakpoint()?;
         self.interface.resume_core()?;
         self.common.status = CoreStatus::Running;
         Ok(())
@@ -596,10 +597,17 @@ impl CoreDriver for Xtensa<'_> {
 
     fn step(&mut self) -> Result<CoreInformation, Error> {
         self.common.status = CoreStatus::Unknown;
-        self.skip_breakpoint()?;
-
-        if self.step_instruction()? {
-            self.on_halted()?;
+        match self.skip_breakpoint()? {
+            Some(ran) => {
+                if ran {
+                    self.on_halted()?;
+                }
+            }
+            None => {
+                if self.step_instruction()? {
+                    self.on_halted()?;
+                }
+            }
         }
 
         self.core_info()

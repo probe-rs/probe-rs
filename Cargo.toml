@@ -29,6 +29,7 @@ members = [
     "probe-rs-espressif",
     "probe-rs-linux",
     "probe-rs-zephyr",
+    "virtual-targets",
 ]
 exclude = ["probe-rs/tests/gpio-hal-blinky"]
 
