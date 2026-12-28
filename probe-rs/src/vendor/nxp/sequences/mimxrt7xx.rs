@@ -788,7 +788,7 @@ mod test {
         // Cold attach: debug is off, so the sequence turns it on.
         assert!(MIMXRT7xx.enable_core1_debug(&mut *interface, &ap));
 
-        // Halt the core the way `Armv8m::halt` does.
+        // Halt the core the way `CortexM::halt` does.
         let mut request = Dhcsr(0);
         request.set_c_halt(true);
         request.set_c_debugen(true);
