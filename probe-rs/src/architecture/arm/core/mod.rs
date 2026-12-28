@@ -234,6 +234,10 @@ pub struct CortexARState {
     // Cached semihosting command (for A/R-profile semihosting)
     pub(crate) semihosting_command: Option<SemihostingCommand>,
 
+    /// The address of the instruction that the last step executed in Thumb state, until the core
+    /// resumes or resets.
+    stepped_thumb_address: Option<u32>,
+
     // Enabled vector catches that use the Undefined Instruction vector catch
     pub(crate) catch_hardfault: bool,
     pub(crate) catch_hlt: bool,
@@ -247,6 +251,7 @@ impl CortexARState {
             register_cache: vec![],
             fp_reg_count: 0,
             semihosting_command: None,
+            stepped_thumb_address: None,
             catch_hardfault: false,
             catch_hlt: false,
         }

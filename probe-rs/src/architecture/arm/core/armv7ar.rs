@@ -406,6 +406,7 @@ impl<'probe> Armv7ar<'probe> {
     }
 
     fn reset_register_cache(&mut self) {
+        self.state.stepped_thumb_address = None;
         self.state.register_cache = vec![None; 51];
     }
 
@@ -448,6 +449,37 @@ impl<'probe> Armv7ar<'probe> {
             .chain([16, 15])
             .chain(0..=14);
         Ok(order)
+    }
+
+    /// Makes the breakpoints on the word at the program counter match a single halfword, if the
+    /// core is in Thumb state.
+    ///
+    /// Without this, a breakpoint on the lower halfword also halts the core on the upper one, and
+    /// the core can not leave the upper one.
+    fn narrow_breakpoints_at_pc(&mut self) -> Result<(), Error> {
+        if !matches!(self.instruction_set()?, InstructionSet::Thumb2) {
+            return Ok(());
+        }
+        let pc: u32 = self.read_core_reg(PC.id())?.try_into()?;
+
+        for bp_unit_index in 0..self.available_breakpoint_units()? {
+            let offset = u64::from(bp_unit_index) * size_of::<u32>() as u64;
+            let bp_control_addr = Dbgbcr::get_mmio_address_from_base(self.base_address)? + offset;
+            let mut bp_control = Dbgbcr(self.memory.read_word_32(bp_control_addr)?);
+            let is_word_breakpoint =
+                bp_control.e() && bp_control.bt() == 0 && bp_control.bas() == BAS_WORD;
+            if !is_word_breakpoint {
+                continue;
+            }
+
+            let bp_value_addr = Dbgbvr::get_mmio_address_from_base(self.base_address)? + offset;
+            if self.memory.read_word_32(bp_value_addr)? == pc & !0b11 {
+                bp_control.set_bas(BAS_LOWER_HALFWORD);
+                self.memory
+                    .write_word_32(bp_control_addr, bp_control.into())?;
+            }
+        }
+        Ok(())
     }
 
     /// Moves r0 to CPSR.
@@ -806,13 +838,55 @@ pub(crate) fn core_halted(
     Ok(dbgdscr.halted())
 }
 
+/// Byte address select of a breakpoint on an ARM instruction.
+const BAS_WORD: u32 = 0b1111;
+/// Byte address select of a breakpoint on the Thumb instruction in the lower halfword.
+const BAS_LOWER_HALFWORD: u32 = 0b0011;
+/// Byte address select of a breakpoint on the Thumb instruction in the upper halfword.
+const BAS_UPPER_HALFWORD: u32 = 0b1100;
+
+/// Returns the byte address select of a breakpoint on the Thumb instruction at `address`.
+fn thumb_byte_address_select(address: u32) -> u32 {
+    if address & 0b10 != 0 {
+        BAS_UPPER_HALFWORD
+    } else {
+        BAS_LOWER_HALFWORD
+    }
+}
+
 /// Set and enable a specific breakpoint. If the breakpoint is in use, it
 /// will be cleared.
+///
+/// The instruction set of the code at `addr` is not known here. An address in the lower halfword of
+/// a word matches the whole word, as ARM instructions need. In Thumb code, this also matches the
+/// upper halfword, until [`Armv7ar::narrow_breakpoints_at_pc`] corrects it.
 pub(crate) fn set_hw_breakpoint(
     memory: &mut dyn ArmMemoryInterface,
     base_address: u64,
     bp_unit_index: usize,
     addr: u32,
+) -> Result<(), ArmError> {
+    let byte_address_select = if addr & 0b10 != 0 {
+        BAS_UPPER_HALFWORD
+    } else {
+        BAS_WORD
+    };
+    write_hw_breakpoint(
+        memory,
+        base_address,
+        bp_unit_index,
+        addr,
+        byte_address_select,
+    )
+}
+
+/// Sets and enables a breakpoint that matches the selected bytes of the word at `addr`.
+fn write_hw_breakpoint(
+    memory: &mut dyn ArmMemoryInterface,
+    base_address: u64,
+    bp_unit_index: usize,
+    addr: u32,
+    byte_address_select: u32,
 ) -> Result<(), ArmError> {
     let bp_value_addr = Dbgbvr::get_mmio_address_from_base(base_address)?
         + (bp_unit_index * size_of::<u32>()) as u64;
@@ -825,12 +899,11 @@ pub(crate) fn set_hw_breakpoint(
     // Match on all modes
     bp_control.set_hmc(true);
     bp_control.set_pmc(0b11);
-    // Match on all bytes
-    bp_control.set_bas(0b1111);
+    bp_control.set_bas(byte_address_select);
     // Enable
     bp_control.set_e(true);
 
-    memory.write_word_32(bp_value_addr, addr)?;
+    memory.write_word_32(bp_value_addr, addr & !0b11)?;
     memory.write_word_32(bp_control_addr, bp_control.into())?;
 
     Ok(())
@@ -866,7 +939,14 @@ pub(crate) fn get_hw_breakpoint(
         + (bp_unit_index * size_of::<u32>()) as u64;
     let bp_control = Dbgbcr(memory.read_word_32(bp_control_addr)?);
 
-    Ok(if bp_control.e() { Some(bp_value) } else { None })
+    if !bp_control.e() {
+        return Ok(None);
+    }
+    Ok(Some(if bp_control.bas() == BAS_UPPER_HALFWORD {
+        bp_value + 2
+    } else {
+        bp_value
+    }))
 }
 
 fn check_and_clear_data_abort(
@@ -1318,6 +1398,8 @@ impl CoreDriver for Armv7ar<'_> {
         // Clear cached semihosting command
         self.state.semihosting_command = None;
 
+        self.narrow_breakpoints_at_pc()?;
+
         // set writeback values
         self.writeback_registers()?;
 
@@ -1423,12 +1505,18 @@ impl CoreDriver for Armv7ar<'_> {
         // Match on all modes
         bp_control.set_hmc(true);
         bp_control.set_pmc(0b11);
-        // Match on all bytes
-        bp_control.set_bas(0b1111);
+        // Match on the current instruction only, so that the next one halts the core
+        let is_thumb = matches!(self.instruction_set()?, InstructionSet::Thumb2);
+        bp_control.set_bas(if is_thumb {
+            thumb_byte_address_select(current_pc)
+        } else {
+            BAS_WORD
+        });
         // Enable
         bp_control.set_e(true);
 
-        self.memory.write_word_32(bp_value_addr, current_pc)?;
+        self.memory
+            .write_word_32(bp_value_addr, current_pc & !0b11)?;
         self.memory
             .write_word_32(bp_control_addr, bp_control.into())?;
 
@@ -1441,6 +1529,7 @@ impl CoreDriver for Armv7ar<'_> {
         self.memory.write_word_32(bp_value_addr, saved_bp_value)?;
         self.memory
             .write_word_32(bp_control_addr, saved_bp_control)?;
+        self.state.stepped_thumb_address = is_thumb.then_some(current_pc);
         stepped?;
 
         // `resume` can record the core as running before the step completes.
@@ -1481,19 +1570,8 @@ impl CoreDriver for Armv7ar<'_> {
         let num_hw_breakpoints = self.available_breakpoint_units()? as usize;
 
         for bp_unit_index in 0..num_hw_breakpoints {
-            let bp_value_addr = Dbgbvr::get_mmio_address_from_base(self.base_address)?
-                + (bp_unit_index * size_of::<u32>()) as u64;
-            let bp_value = self.memory.read_word_32(bp_value_addr)?;
-
-            let bp_control_addr = Dbgbcr::get_mmio_address_from_base(self.base_address)?
-                + (bp_unit_index * size_of::<u32>()) as u64;
-            let bp_control = Dbgbcr(self.memory.read_word_32(bp_control_addr)?);
-
-            if bp_control.e() {
-                breakpoints.push(Some(bp_value as u64));
-            } else {
-                breakpoints.push(None);
-            }
+            let address = get_hw_breakpoint(&mut *self.memory, self.base_address, bp_unit_index)?;
+            breakpoints.push(address.map(u64::from));
         }
         Ok(breakpoints)
     }
@@ -1505,7 +1583,18 @@ impl CoreDriver for Armv7ar<'_> {
 
     fn set_hw_breakpoint(&mut self, bp_unit_index: usize, addr: u64) -> Result<(), Error> {
         let addr = valid_32bit_address(addr)?;
-        set_hw_breakpoint(&mut *self.memory, self.base_address, bp_unit_index, addr)?;
+        if self.state.stepped_thumb_address == Some(addr) {
+            // Do not widen a breakpoint that was removed for the step.
+            write_hw_breakpoint(
+                &mut *self.memory,
+                self.base_address,
+                bp_unit_index,
+                addr,
+                thumb_byte_address_select(addr),
+            )?;
+        } else {
+            set_hw_breakpoint(&mut *self.memory, self.base_address, bp_unit_index, addr)?;
+        }
         Ok(())
     }
 
@@ -2843,6 +2932,7 @@ mod test {
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_fp_count_expectations(&mut probe);
 
+        add_read_cpsr_expectations(&mut probe, 0);
         add_resume_expectations(&mut probe);
 
         let mock_mem = Box::new(probe) as _;
@@ -2946,7 +3036,7 @@ mod test {
     #[test]
     fn armv7a_hw_breakpoints() {
         const BP_COUNT: u32 = 4;
-        const BP1: u64 = 0x2345;
+        const BP1: u64 = 0x2346;
         const BP2: u64 = 0x8000_0000;
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
@@ -2962,14 +3052,18 @@ mod test {
         // Read breakpoint count
         add_idr_expectations(&mut probe, BP_COUNT);
 
+        let mut upper_halfword = Dbgbcr(0);
+        upper_halfword.set_bas(0b1100);
+        upper_halfword.set_e(true);
+
         // Read BP values and controls
         probe.expected_read(
             Dbgbvr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
-            BP1 as u32,
+            0x2344,
         );
         probe.expected_read(
             Dbgbcr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
-            1,
+            upper_halfword.into(),
         );
 
         probe.expected_read(
@@ -3020,7 +3114,7 @@ mod test {
 
     #[test]
     fn armv7a_set_hw_breakpoint() {
-        const BP_VALUE: u64 = 0x2345;
+        const BP_VALUE: u64 = 0x2346;
         let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
         let mut state = CortexARState::new();
         let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
@@ -3037,14 +3131,14 @@ mod test {
         // Match on all modes
         dbgbcr.set_hmc(true);
         dbgbcr.set_pmc(0b11);
-        // Match on all bytes
-        dbgbcr.set_bas(0b1111);
+        // Match on the upper halfword
+        dbgbcr.set_bas(0b1100);
         // Enable
         dbgbcr.set_e(true);
 
         probe.expected_write(
             Dbgbvr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
-            BP_VALUE as u32,
+            0x2344,
         );
         probe.expected_write(
             Dbgbcr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
