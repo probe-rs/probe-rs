@@ -6,6 +6,7 @@ use super::{
         aarch64,
         thumb2::{build_ldr, build_mcr, build_mrc, build_str, build_vmov, build_vmrs},
     },
+    is_next_to_breakpoint,
     registers::{aarch32::AARCH32_WITH_FP_32_CORE_REGISTERS, aarch64::AARCH64_CORE_REGISTERS},
     thumb_byte_address_select, thumb_pc,
 };
@@ -226,7 +227,7 @@ impl<'probe> Armv8a<'probe> {
                 CoreStatus::Running
             };
 
-            common.status = core_state;
+            common.set_status(core_state);
             state.is_64_bit = edscr.currently_64_bit();
             // Always 32 FP regs for v8-a
             state.fp_reg_count = 32;
@@ -405,10 +406,11 @@ impl<'probe> Armv8a<'probe> {
     ///
     /// Without this, a breakpoint on the lower halfword can also halt the core on the upper one,
     /// and the core can not leave the upper one.
-    fn narrow_breakpoints_at_pc(&mut self) -> Result<(), Error> {
+    fn narrow_breakpoints_at_pc(&mut self) -> Result<bool, Error> {
         let Some(pc) = thumb_pc(self)? else {
-            return Ok(());
+            return Ok(false);
         };
+        let mut narrowed = false;
 
         for (unit, address) in self.hw_breakpoints()?.into_iter().enumerate() {
             if address != Some(u64::from(pc & !0b11)) {
@@ -421,9 +423,10 @@ impl<'probe> Armv8a<'probe> {
                 bp_control.set_bas(BAS_LOWER_HALFWORD);
                 self.memory
                     .write_word_32(bp_control_addr, bp_control.into())?;
+                narrowed = true;
             }
         }
-        Ok(())
+        Ok(narrowed)
     }
 
     fn reset_register_cache(&mut self) {
@@ -1363,6 +1366,14 @@ impl CoreDriver for Armv8a<'_> {
         self.set_core_status(CoreStatus::Running);
 
         Ok(CoreStatus::Running)
+    }
+
+    fn clear_false_halt(&mut self) -> Result<bool, Error> {
+        // The halt reason of a hardware breakpoint has no known cause.
+        if self.status()? != CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Unknown)) {
+            return Ok(false);
+        }
+        Ok(is_next_to_breakpoint(self)? && self.narrow_breakpoints_at_pc()?)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {

@@ -6,6 +6,7 @@ use super::{
         build_ldc, build_mcr, build_mov, build_mrc, build_mrs, build_mrs_spsr, build_msr,
         build_stc, build_vmov, build_vmrs, build_vmsr,
     },
+    is_next_to_breakpoint,
     registers::{
         aarch32::{
             AARCH32_CORE_REGISTERS, AARCH32_WITH_FP_16_CORE_REGISTERS,
@@ -271,7 +272,7 @@ impl<'probe> Armv7ar<'probe> {
                 CoreStatus::Running
             };
 
-            common.status = core_state;
+            common.set_status(core_state);
 
             // DBGVCR persists across sessions. U is shared by HardFault and HLT, count it as HLT.
             let address = Dbgvcr::get_mmio_address_from_base(base_address)?;
@@ -456,10 +457,11 @@ impl<'probe> Armv7ar<'probe> {
     ///
     /// Without this, a breakpoint on the lower halfword also halts the core on the upper one, and
     /// the core can not leave the upper one.
-    fn narrow_breakpoints_at_pc(&mut self) -> Result<(), Error> {
+    fn narrow_breakpoints_at_pc(&mut self) -> Result<bool, Error> {
         let Some(pc) = thumb_pc(self)? else {
-            return Ok(());
+            return Ok(false);
         };
+        let mut narrowed = false;
 
         for bp_unit_index in 0..self.available_breakpoint_units()? {
             let offset = u64::from(bp_unit_index) * size_of::<u32>() as u64;
@@ -476,9 +478,10 @@ impl<'probe> Armv7ar<'probe> {
                 bp_control.set_bas(BAS_LOWER_HALFWORD);
                 self.memory
                     .write_word_32(bp_control_addr, bp_control.into())?;
+                narrowed = true;
             }
         }
-        Ok(())
+        Ok(narrowed)
     }
 
     /// Moves r0 to CPSR.
@@ -1305,6 +1308,17 @@ impl CoreDriver for Armv7ar<'_> {
             return Ok(CoreStatus::Running);
         }
         Ok(status)
+    }
+
+    fn clear_false_halt(&mut self) -> Result<bool, Error> {
+        // Leave any other halt to `status`, which can resume the core.
+        let address = Dbgdscr::get_mmio_address_from_base(self.base_address)?;
+        let dbgdscr = Dbgdscr(self.memory.read_word_32(address)?);
+        if dbgdscr.halt_reason() != HaltReason::Breakpoint(BreakpointCause::Hardware) {
+            return Ok(false);
+        }
+        self.update_status()?;
+        Ok(is_next_to_breakpoint(self)? && self.narrow_breakpoints_at_pc()?)
     }
 
     fn at_semihosting_call(&mut self) -> Result<bool, Error> {

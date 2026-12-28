@@ -302,7 +302,8 @@ fn thumb_byte_address_select(address: u32) -> u32 {
 ///
 /// An address in the lower halfword of a word matches the whole word, as A32 and A64 instructions
 /// need. In Thumb code, this also matches the upper halfword, so the drivers narrow the breakpoint
-/// when the core resumes from that word in Thumb state.
+/// when it halts the core on the upper halfword, or when the core resumes from that word in Thumb
+/// state.
 fn byte_address_select(address: u32) -> u32 {
     if address & 0b10 != 0 {
         BAS_UPPER_HALFWORD
@@ -327,6 +328,16 @@ fn thumb_pc(core: &mut dyn CoreDriver) -> Result<Option<u32>, Error> {
     }
     let pc: u32 = core.read_core_reg(core.program_counter().id)?.try_into()?;
     Ok(Some(pc))
+}
+
+/// Whether the halted core is on a Thumb instruction in the upper halfword of a word, and no
+/// breakpoint is set on that instruction. A breakpoint on the lower halfword can halt it there.
+fn is_next_to_breakpoint(core: &mut dyn CoreDriver) -> Result<bool, Error> {
+    let Some(pc) = thumb_pc(core)? else {
+        return Ok(false);
+    };
+    let is_upper_halfword = pc & 0b10 != 0;
+    Ok(is_upper_halfword && !core.hw_breakpoints()?.contains(&Some(pc.into())))
 }
 
 /// Returns the size in bytes of the instruction at the program counter of `core`, if
