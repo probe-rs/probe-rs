@@ -1261,14 +1261,6 @@ impl DebugProbe for BlackMagicProbe {
         Ok(())
     }
 
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        // TODO we could add this by using a GPIO. However, different probes may connect
-        // different pins (if any) to the reset line, so we would need to make this configurable.
-        Err(DebugProbeError::NotImplemented {
-            function_name: "target_reset",
-        })
-    }
-
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
         self.reset_line.check_assert()?;
         self.command(RemoteCommand::TargetReset(true))?;

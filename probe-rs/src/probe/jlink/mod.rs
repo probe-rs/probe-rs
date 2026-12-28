@@ -1651,12 +1651,6 @@ mod test {
                 Ok(())
             }
 
-            fn target_reset(&mut self) -> Result<(), crate::probe::DebugProbeError> {
-                Err(crate::probe::DebugProbeError::CommandNotSupportedByProbe {
-                    command_name: "target_reset",
-                })
-            }
-
             fn target_reset_assert(&mut self) -> Result<(), crate::probe::DebugProbeError> {
                 Err(crate::probe::DebugProbeError::CommandNotSupportedByProbe {
                     command_name: "target_reset_assert",
@@ -1789,12 +1783,6 @@ mod test {
 
             fn detach(&mut self) -> Result<(), crate::Error> {
                 Ok(())
-            }
-
-            fn target_reset(&mut self) -> Result<(), crate::probe::DebugProbeError> {
-                Err(crate::probe::DebugProbeError::CommandNotSupportedByProbe {
-                    command_name: "target_reset",
-                })
             }
 
             fn target_reset_assert(&mut self) -> Result<(), crate::probe::DebugProbeError> {

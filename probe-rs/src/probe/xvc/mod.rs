@@ -148,12 +148,6 @@ impl DebugProbe for XvcProbe {
         Ok(())
     }
 
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        Err(DebugProbeError::NotImplemented {
-            function_name: "target_reset",
-        })
-    }
-
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
         Err(DebugProbeError::NotImplemented {
             function_name: "target_reset_assert",

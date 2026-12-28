@@ -214,10 +214,6 @@ impl DebugProbe for Ch347 {
         Ok(self.device.set_led(false)?)
     }
 
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        self.device.target_reset()
-    }
-
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
         self.device.target_reset_assert()
     }
