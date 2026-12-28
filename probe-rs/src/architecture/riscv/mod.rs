@@ -510,6 +510,30 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         Ok(tselect_index as u32)
     }
 
+    /// Returns the size in bytes of the breakpoint instruction at `address`, or `None` if another
+    /// instruction is there.
+    fn breakpoint_instruction_size(&mut self, address: u64) -> Result<Option<usize>, Error> {
+        // Not every core supports 16-bit memory access, so read whole words. With compressed
+        // instructions, a 4-byte instruction can start in the upper half of a word.
+        let word_address = address & !3;
+        let mut instruction = self.read_word_32(word_address)?;
+        if address & 2 != 0 {
+            instruction >>= 16;
+            let is_compressed = instruction & 0x3 != 0x3;
+            if !is_compressed {
+                instruction |= self.read_word_32(word_address + 4)? << 16;
+            }
+        }
+
+        Ok(if instruction == assembly::EBREAK {
+            Some(4)
+        } else if instruction & 0xFFFF == assembly::C_EBREAK {
+            Some(2)
+        } else {
+            None
+        })
+    }
+
     fn on_halted(&mut self) -> Result<(), Error> {
         let status = self.status()?;
         tracing::debug!("Core halted: {:#?}", status);
@@ -803,28 +827,17 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
             return Ok(None);
         }
 
+        // `dcsr.cause` stays after a skip, so check that the PC is still on a breakpoint
+        // instruction.
         let mut debug_pc = self.read_core_reg(RegisterId(0x7b1))?;
-        // Advance the dpc by the size of the EBREAK (ebreak or c.ebreak) instruction.
-        if let InstructionSet::Riscv { c: true, .. } = self.instruction_set()? {
-            // We may have been halted by either an EBREAK or a C.EBREAK instruction.
-            // We need to read back the instruction to determine how many bytes to skip.
-            // Its first halfword says whether it is compressed, and with compressed
-            // instructions it is only 2-byte aligned. Read the word that holds it, because
-            // not every core supports 16-bit memory access.
-            let address: u64 = debug_pc.try_into().unwrap();
-            let word = self.read_word_32(address & !3)?;
-            let instruction = word >> ((address & 2) * 8);
-            if instruction & 0x3 != 0x3 {
-                // Compressed instruction.
-                debug_pc.increment_address(2)?;
-            } else {
-                debug_pc.increment_address(4)?;
-            }
-        } else {
-            debug_pc.increment_address(4)?;
-        }
+        let Some(size) = self.breakpoint_instruction_size(debug_pc.try_into()?)? else {
+            return Ok(None);
+        };
+
+        debug_pc.increment_address(size)?;
         self.write_core_reg(RegisterId(0x7b1), debug_pc)?;
         self.state.semihosting_command = None;
+        self.common.pc_written = false;
 
         Ok(Some(CoreInformation {
             pc: debug_pc.try_into()?,
