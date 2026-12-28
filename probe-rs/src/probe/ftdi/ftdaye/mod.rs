@@ -139,7 +139,7 @@ impl FtdiContext {
         Ok(())
     }
 
-    fn sio_read(&mut self, request: u8, value: u16, index: u16, length: u16) -> Result<Vec<u8>> {
+    fn sio_read(&self, request: u8, value: u16, index: u16, length: u16) -> Result<Vec<u8>> {
         let data = self
             .handle
             .control_in(
@@ -546,7 +546,7 @@ impl Device {
     }
 
     /// Reads one 16-bit word from the FTDI EEPROM.
-    pub fn read_eeprom_word(&mut self, address: u16) -> Result<[u8; 2]> {
+    pub fn read_eeprom_word(&self, address: u16) -> Result<[u8; 2]> {
         const SIO_READ_EEPROM_REQUEST: u8 = 0x90;
 
         let data = self
@@ -565,7 +565,7 @@ impl Device {
     /// Reads the FTDI EEPROM and returns exactly the detected EEPROM contents.
     ///
     /// A blank/absent EEPROM returns an empty vector.
-    pub fn read_eeprom(&mut self) -> Result<Vec<u8>> {
+    pub fn read_eeprom(&self) -> Result<Vec<u8>> {
         let mut data = [0u8; MAX_EEPROM_SIZE];
         let read_slice = if self.chip_type == Some(ChipType::R) {
             &mut data[..R_TYPE_EEPROM_SIZE]

@@ -62,6 +62,48 @@ fn eeprom_indicates_digilent_hs2(eeprom: &[u8]) -> bool {
         .any(|window| window.eq_ignore_ascii_case(DIGILENT_HS2_EEPROM_MARKER))
 }
 
+fn is_digilent_hs2(device: &ftdaye::Device) -> bool {
+    match device.read_eeprom() {
+        Ok(eeprom) => eeprom_indicates_digilent_hs2(&eeprom),
+        Err(error) => {
+            tracing::warn!("Failed to read the FTDI EEPROM, assuming a Digilent HS3: {error}");
+            false
+        }
+    }
+}
+
+/// Returns the output levels and the directions of the pins for JTAG.
+fn jtag_pin_layout(device: &ftdaye::Device) -> (u16, u16) {
+    const DIGILENT_HS1: (u16, u16) = (0x0088, 0x008b);
+    const DIGILENT_HS2: (u16, u16) = (0x00e8, 0x60eb);
+    const DIGILENT_HS3: (u16, u16) = (0x2088, 0x308b);
+
+    match (
+        device.vendor_id(),
+        device.product_id(),
+        device.product_string().unwrap_or(""),
+    ) {
+        // The HS3 and some HS2 share these IDs. Only the EEPROM tells them apart.
+        (0x0403, 0x6014, "Digilent USB Device") => {
+            if is_digilent_hs2(device) {
+                DIGILENT_HS2
+            } else {
+                DIGILENT_HS3
+            }
+        }
+        (0x0403, 0x6014, "Digilent Adept USB Device") => DIGILENT_HS2,
+        (0x0403, 0x6010, "Digilent Adept USB Device") => DIGILENT_HS1,
+        // Built-in Digilent HS1 (on-board)
+        (0x0403, 0x6010, "Digilent USB Device") => DIGILENT_HS1,
+        // TinCanTools Flyswatter2
+        (0x0403, 0x6010, "Flyswatter2") => (0x0538, 0x057b),
+        // Other devices:
+        // TMS starts high
+        // TMS, TDI and TCK are outputs
+        _ => (0x0008, 0x000b),
+    }
+}
+
 #[derive(Debug)]
 struct JtagAdapter {
     device: ftdaye::Device,
@@ -74,8 +116,8 @@ struct JtagAdapter {
     in_bits: BitVec,
     ftdi: FtdiProperties,
 
-    /// Whether the FTDI EEPROM user data identifies this probe as a Digilent JTAG-HS2.
-    digilent_hs2: bool,
+    /// The output levels and the directions of the pins for JTAG.
+    jtag_pins: (u16, u16),
 }
 
 impl JtagAdapter {
@@ -106,34 +148,14 @@ impl JtagAdapter {
         usb_interface: Option<u8>,
     ) -> Result<Self, DebugProbeError> {
         let interface = Self::map_interface(usb_interface);
-        let mut device = ftdaye::Builder::new()
+        let device = ftdaye::Builder::new()
             .with_interface(interface)
             .with_read_timeout(Duration::from_secs(5))
             .with_write_timeout(Duration::from_secs(5))
             .usb_open(usb_device)?;
 
-        let digilent_hs2 = if device.vendor_id() == 0x0403 && device.product_id() == 0x6014 {
-            match device.read_eeprom() {
-                Ok(eeprom) => {
-                    let is_hs2 = eeprom_indicates_digilent_hs2(&eeprom);
-                    tracing::debug!(
-                        "FTDI EEPROM ({} bytes) indicates Digilent HS2: {is_hs2}",
-                        eeprom.len()
-                    );
-                    is_hs2
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        "Failed to read FTDI EEPROM to identify Digilent probe: {error}"
-                    );
-                    false
-                }
-            }
-        } else {
-            false
-        };
-
         let ftdi = FtdiProperties::try_from((ftdi, device.chip_type()))?;
+        let jtag_pins = jtag_pin_layout(&device);
 
         Ok(Self {
             device,
@@ -142,7 +164,7 @@ impl JtagAdapter {
             in_bit_counts: vec![],
             in_bits: BitVec::new(),
             ftdi,
-            digilent_hs2,
+            jtag_pins,
         })
     }
 
@@ -160,7 +182,7 @@ impl JtagAdapter {
         let mut junk = vec![];
         let _ = self.device.read_to_end(&mut junk);
 
-        let (output, direction) = self.pin_layout();
+        let (output, direction) = self.jtag_pins;
         self.device.set_pins(output, direction)?;
 
         self.apply_clock_speed(self.speed_khz)?;
@@ -192,33 +214,6 @@ impl JtagAdapter {
                 Err(_) => return,
             }
         }
-    }
-
-    fn pin_layout(&self) -> (u16, u16) {
-        let (output, direction) = match (
-            self.device.vendor_id(),
-            self.device.product_id(),
-            self.device.product_string().unwrap_or(""),
-        ) {
-            // Digilent HS2 and HS3 can share the "Digilent USB Device" product string. The
-            // EEPROM user data identifies an HS2 by its "JtagHs2"/"Digilent JTAG-HS2" marker.
-            (0x0403, 0x6014, "Digilent USB Device") if self.digilent_hs2 => (0x00e8, 0x60eb),
-            // Digilent HS3
-            (0x0403, 0x6014, "Digilent USB Device") => (0x2088, 0x308b),
-            // Digilent HS2
-            (0x0403, 0x6014, "Digilent Adept USB Device") => (0x00e8, 0x60eb),
-            // Digilent HS1
-            (0x0403, 0x6010, "Digilent Adept USB Device") => (0x0088, 0x008b),
-            // Built-in Digilent HS1 (on-board)
-            (0x0403, 0x6010, "Digilent USB Device") => (0x0088, 0x008b),
-            // TinCanTools Flyswatter2
-            (0x0403, 0x6010, "Flyswatter2") => (0x0538, 0x057b),
-            // Other devices:
-            // TMS starts high
-            // TMS, TDO and TCK are outputs
-            _ => (0x0008, 0x000b),
-        };
-        (output, direction)
     }
 
     fn speed_khz(&self) -> u32 {
