@@ -266,10 +266,15 @@ impl CommonCoreState {
     /// program counter that was written and the semihosting call.
     pub(crate) fn set_status(&mut self, status: CoreStatus) {
         if !status.is_halted() {
-            self.pc_written = false;
-            self.semihosting_command = None;
+            self.end_halt();
         }
         self.status = status;
+    }
+
+    /// Forgets everything that only holds until the core runs, steps or resets.
+    pub(crate) fn end_halt(&mut self) {
+        self.pc_written = false;
+        self.semihosting_command = None;
     }
 
     /// Records that the program counter of the halted core was written. The breakpoint that halted
@@ -403,6 +408,7 @@ impl<'probe> Core<'probe> {
             }
         }
         let info = step_without_breakpoints(self.inner.as_mut())?;
+        // The driver cleared `pc_written`, unless it emulated the step.
         self.inner.common_state_mut().semihosting_command = None;
         Ok(info)
     }
@@ -426,9 +432,7 @@ impl<'probe> Core<'probe> {
         pc.increment_address(size)?;
         self.inner.write_core_reg(pc_register, pc)?;
         // The core can be on another breakpoint now, which the next run or step must handle.
-        let common = self.inner.common_state_mut();
-        common.pc_written = false;
-        common.semihosting_command = None;
+        self.inner.common_state_mut().end_halt();
 
         Ok(Some(CoreInformation { pc: pc.try_into()? }))
     }
@@ -486,10 +490,23 @@ impl<'probe> Core<'probe> {
             return Ok(command);
         }
 
+        // The core has not executed the instruction at a program counter that was written.
+        if self.pc_written() {
+            return Ok(None);
+        }
+
+        let at_call = match self.inner.at_semihosting_call() {
+            Ok(at_call) => at_call,
+            Err(error) => {
+                // The core is halted, also when its memory is not readable. The next read tries again.
+                tracing::warn!("Could not check a breakpoint for a semihosting call: {error}");
+                return Ok(None);
+            }
+        };
         // Decoding changes the registers, so a failed attempt must not run again. The hook of the
         // debug sequence can also read the status.
         self.inner.common_state_mut().semihosting_command = Some(None);
-        if !self.inner.at_semihosting_call()? {
+        if !at_call {
             return Ok(None);
         }
         let command = self.decode_semihosting_call()?;

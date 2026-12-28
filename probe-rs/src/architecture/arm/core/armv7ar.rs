@@ -714,6 +714,7 @@ impl<'probe> Armv7ar<'probe> {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
+        self.state.at_semihosting_call = false;
         self.set_core_status(CoreStatus::Running);
 
         Ok(CoreStatus::Running)
@@ -1289,7 +1290,8 @@ impl CoreDriver for Armv7ar<'_> {
     fn core_halted(&mut self) -> Result<bool, Error> {
         let halted = core_halted(&mut *self.memory, self.base_address)?;
         if !halted {
-            self.common.pc_written = false;
+            self.common.end_halt();
+            self.state.at_semihosting_call = false;
         }
         Ok(halted)
     }
@@ -1436,7 +1438,7 @@ impl CoreDriver for Armv7ar<'_> {
         self.wait_for_core_halted(timeout)?;
 
         self.reset_register_cache();
-        self.common.pc_written = false;
+        self.common.end_halt();
 
         self.state.at_semihosting_call = false;
 

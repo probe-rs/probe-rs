@@ -1336,7 +1336,7 @@ impl CoreDriver for Armv8a<'_> {
         let address = Edscr::get_mmio_address_from_base(self.base_address)?;
         let edscr = Edscr(self.memory.read_word_32(address)?);
         if !edscr.halted() {
-            self.common.pc_written = false;
+            self.common.end_halt();
         }
 
         Ok(edscr.halted())
@@ -1502,7 +1502,7 @@ impl CoreDriver for Armv8a<'_> {
 
         // Reset our cached values
         self.reset_register_cache();
-        self.common.pc_written = false;
+        self.common.end_halt();
 
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;

@@ -142,7 +142,7 @@ impl<'probe> Xtensa<'probe> {
                 tracing::debug!("Core was reset");
                 *self.state = XtensaCoreState::new();
                 self.common.set_status(CoreStatus::Unknown);
-                self.common.pc_written = false;
+                self.common.end_halt();
             }
             if debug_reset {
                 tracing::debug!("Debug was reset");
@@ -470,7 +470,7 @@ impl CoreDriver for Xtensa<'_> {
             self.on_halted()?;
         }
         if !is_halted {
-            self.common.pc_written = false;
+            self.common.end_halt();
         }
 
         Ok(is_halted)
@@ -522,7 +522,7 @@ impl CoreDriver for Xtensa<'_> {
         self.state.current_instruction = CurrentInstruction::Undecoded;
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
-        self.common.pc_written = false;
+        self.common.end_halt();
 
         self.on_halted()?;
 
