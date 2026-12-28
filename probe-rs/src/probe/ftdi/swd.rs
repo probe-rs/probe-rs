@@ -113,21 +113,12 @@ impl<'de> Deserialize<'de> for FtdiPin {
 }
 
 impl FtdiSwdConfig {
-    /// The pin that enables the SWDIO buffer.
-    fn enable(&self) -> Option<FtdiPin> {
-        match self.wiring {
-            SwdioWiring::Buffer { enable, .. } => Some(enable),
-            SwdioWiring::Direct | SwdioWiring::Resistor => None,
-        }
-    }
-
-    pub(super) fn uses(&self, pin: FtdiPin) -> bool {
-        self.enable() == Some(pin) || self.pins.contains_key(&pin)
-    }
-
     /// Checks the pins against `available`, the mask of the pins that the chip has.
     pub(super) fn check(&self, available: u16) -> Result<(), String> {
-        let enable = self.enable();
+        let enable = match self.wiring {
+            SwdioWiring::Buffer { enable, .. } => Some(enable),
+            SwdioWiring::Direct | SwdioWiring::Resistor => None,
+        };
         if let Some(enable) = enable
             && self.pins.contains_key(&enable)
         {
@@ -137,7 +128,7 @@ impl FtdiSwdConfig {
         }
         for pin in self.pins.keys().copied().chain(enable) {
             if pin.mask() & available == 0 {
-                return Err(format!("The FTDI chip has no pin {pin}"));
+                return Err(format!("The pin {pin} is not available for `swd`"));
             }
         }
         Ok(())

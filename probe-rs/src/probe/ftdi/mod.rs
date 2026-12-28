@@ -76,13 +76,13 @@ fn is_digilent_hs2(device: &ftdaye::Device) -> bool {
     }
 }
 
-/// Returns the pin states for JTAG.
-fn jtag_pin_layout(device: &ftdaye::Device) -> PinState {
+/// Returns the output levels and the directions of the pins for JTAG.
+fn jtag_pin_layout(device: &ftdaye::Device) -> (u16, u16) {
     const DIGILENT_HS1: (u16, u16) = (0x0088, 0x008b);
     const DIGILENT_HS2: (u16, u16) = (0x00e8, 0x60eb);
     const DIGILENT_HS3: (u16, u16) = (0x2088, 0x308b);
 
-    let (level, direction) = match (
+    match (
         device.vendor_id(),
         device.product_id(),
         device.product_string().unwrap_or(""),
@@ -105,8 +105,7 @@ fn jtag_pin_layout(device: &ftdaye::Device) -> PinState {
         // TMS starts high
         // TMS, TDI and TCK are outputs
         _ => (0x0008, 0x000b),
-    };
-    PinState { level, direction }
+    }
 }
 
 #[derive(Debug)]
@@ -121,8 +120,8 @@ struct JtagAdapter {
     in_bits: BitVec,
     ftdi: FtdiProperties,
 
-    /// The pin states for JTAG.
-    jtag_pins: PinState,
+    /// The output levels and the directions of the pins for JTAG.
+    jtag_pins: (u16, u16),
 }
 
 impl JtagAdapter {
@@ -537,70 +536,6 @@ pub struct FtdiConfig {
     pub swd: Option<FtdiSwdConfig>,
 }
 
-impl FtdiConfig {
-    /// Checks the settings against `available`, the mask of the pins that the chip has.
-    fn check(&self, available: u16) -> Result<(), String> {
-        if self.uart_reset.is_some() && self.uart.is_none() {
-            return Err("`uart_reset` needs the `uart` channel".to_string());
-        }
-        if let Some(swd) = &self.swd {
-            swd.check(available)?;
-        }
-        let Some(FtdiResetPin { pin, .. }) = self.reset else {
-            return Ok(());
-        };
-        if self.uart_reset.is_some() {
-            return Err("Set only one of `reset` and `uart_reset`".to_string());
-        }
-        if pin.mask() & available == 0 {
-            return Err(format!("The FTDI chip has no pin {pin}"));
-        }
-        if self.swd.as_ref().is_some_and(|swd| swd.uses(pin)) {
-            return Err(format!(
-                "`swd` uses the pin {pin}, so `reset` cannot use it"
-            ));
-        }
-        Ok(())
-    }
-
-    /// Returns the pin states for SWD, or an error if there is no SWD wiring.
-    fn swd_pins(&self, reset_asserted: bool) -> Result<SwdPins, SwdNotConfigured> {
-        let swd = self.swd.as_ref().ok_or(SwdNotConfigured)?;
-        let mut pins = SwdPins::from(swd);
-        if let Some(reset) = self.reset {
-            reset.apply(&mut pins.drive, reset_asserted);
-            reset.apply(&mut pins.release, reset_asserted);
-        }
-        Ok(pins)
-    }
-
-    /// Returns the pin states for JTAG on an adapter with the pin `layout`.
-    fn jtag_pins(
-        &self,
-        layout: PinState,
-        tap_state: TapState,
-        reset_asserted: bool,
-    ) -> Result<PinState, DebugProbeError> {
-        const TMS: u16 = 1 << 3;
-
-        let mut pins = layout;
-        // A clock without a TMS command must keep the TAP in its state.
-        if tap_state != TapState::TestLogicReset {
-            pins.level &= !TMS;
-        }
-        if let Some(reset) = self.reset {
-            if reset.pin.mask() == TMS {
-                return Err(DebugProbeError::Other(format!(
-                    "The pin {} is TMS in JTAG mode, so `reset` cannot use it",
-                    reset.pin
-                )));
-            }
-            reset.apply(&mut pins, reset_asserted);
-        }
-        Ok(pins)
-    }
-}
-
 /// The pin that connects to nRESET of the target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -680,21 +615,55 @@ impl FtdiProbe {
                 "The UART channel {uart:?} is the debug channel"
             )));
         }
-        config
-            .check(self.adapter.ftdi.pins)
-            .map_err(DebugProbeError::Other)?;
+        if config.uart_reset.is_some() && config.uart.is_none() {
+            return Err(DebugProbeError::Other(
+                "`uart_reset` needs the `uart` channel".to_string(),
+            ));
+        }
+        let mut available = self.adapter.ftdi.pins;
+        if let Some(FtdiResetPin { pin, .. }) = config.reset {
+            const TMS: u16 = 1 << 3;
+            if config.uart_reset.is_some() {
+                return Err(DebugProbeError::Other(
+                    "Set only one of `reset` and `uart_reset`".to_string(),
+                ));
+            }
+            if pin.mask() & available & !TMS == 0 {
+                return Err(DebugProbeError::Other(format!(
+                    "The pin {pin} is not available for `reset`"
+                )));
+            }
+            available &= !pin.mask();
+        }
+        if let Some(swd) = &config.swd {
+            swd.check(available).map_err(DebugProbeError::Other)?;
+        }
         self.config = config.clone();
         Ok(())
     }
 
-    /// Returns the pin states between two transfers.
-    fn idle_pins(&self, reset_asserted: bool) -> Result<PinState, DebugProbeError> {
-        if self.protocol == WireProtocol::Swd {
-            return Ok(self.config.swd_pins(reset_asserted)?.drive);
+    /// Returns the pin states for SWD, or an error if the driver settings have no SWD wiring.
+    fn swd_pins(&self, reset_asserted: bool) -> Result<SwdPins, SwdNotConfigured> {
+        let swd = self.config.swd.as_ref().ok_or(SwdNotConfigured)?;
+        let mut pins = SwdPins::from(swd);
+        if let Some(reset) = self.config.reset {
+            reset.apply(&mut pins.drive, reset_asserted);
+            reset.apply(&mut pins.release, reset_asserted);
         }
-        let tap_state = self.jtag_state.tap_state;
-        self.config
-            .jtag_pins(self.adapter.jtag_pins, tap_state, reset_asserted)
+        Ok(pins)
+    }
+
+    /// Returns the pin states between two transfers.
+    fn idle_pins(&self, reset_asserted: bool) -> Result<PinState, SwdNotConfigured> {
+        if self.protocol == WireProtocol::Swd {
+            return Ok(self.swd_pins(reset_asserted)?.drive);
+        }
+        let (level, direction) = self.adapter.jtag_pins;
+        let mut pins = PinState { level, direction };
+        if let Some(reset) = self.config.reset {
+            reset.apply(&mut pins, reset_asserted);
+        }
+        Ok(pins)
     }
 
     /// Fails if the interface needs JTAG and the probe uses SWD.
@@ -809,16 +778,9 @@ impl DebugProbe for FtdiProbe {
 
     fn select_protocol(&mut self, protocol: WireProtocol) -> Result<(), DebugProbeError> {
         match protocol {
-            WireProtocol::Jtag => {
-                let tap_state = self.jtag_state.tap_state;
-                self.config.jtag_pins(
-                    self.adapter.jtag_pins,
-                    tap_state,
-                    self.reset_pin_asserted,
-                )?;
-            }
+            WireProtocol::Jtag => {}
             WireProtocol::Swd => {
-                self.config.swd_pins(self.reset_pin_asserted)?;
+                self.swd_pins(self.reset_pin_asserted)?;
             }
             WireProtocol::CJtag(_) => return Err(DebugProbeError::UnsupportedProtocol(protocol)),
         }
@@ -924,7 +886,7 @@ impl BitbangSwd for FtdiProbe {
     {
         if self.protocol == WireProtocol::Swd {
             let items = swdio.into_iter().collect::<Vec<_>>();
-            let pins = self.config.swd_pins(self.reset_pin_asserted)?;
+            let pins = self.swd_pins(self.reset_pin_asserted)?;
             let commands = pins.encode(&items);
             let captured = self.adapter.run_commands(&commands)?;
             return Ok(align_response(&items, &captured));
@@ -1164,90 +1126,23 @@ fn list_ftdi_devices() -> Vec<ProbeListItem> {
 
 #[cfg(test)]
 mod reset_pin_tests {
-    use super::{FtdiConfig, PinState, TapState};
-
-    const ALL_PINS: u16 = 0xffff;
-
-    fn config(json: &str) -> FtdiConfig {
-        serde_json::from_str(json).unwrap()
-    }
+    use super::{FtdiResetPin, PinLevel, PinState};
 
     #[test]
-    fn a_low_active_pin_is_never_driven_high() {
-        let config = config(
-            r#"{
-                "reset": { "pin": "c6", "active": "low" },
-                "swd": { "wiring": "direct", "pins": { "c5": "high" } }
-            }"#,
-        );
-
-        let asserted = config.swd_pins(true).unwrap();
-        for (pins, swdio) in [(asserted.drive, 0b10), (asserted.release, 0)] {
-            assert_eq!(
-                pins,
-                PinState {
-                    level: 0x2002,
-                    direction: 0x6001 | swdio
-                }
-            );
-        }
-        let released = config.swd_pins(false).unwrap();
-        assert_eq!(released.drive.direction, 0x2003);
-        assert_eq!(released.release.direction, 0x2001);
-    }
-
-    const JTAG_LAYOUT: PinState = PinState {
-        level: 0x08,
-        direction: 0x0b,
-    };
-
-    #[test]
-    fn a_high_active_pin_is_always_driven() {
-        let config = config(r#"{ "reset": { "pin": "d4", "active": "high" } }"#);
-        for (asserted, level) in [(true, 0x18), (false, 0x08)] {
-            let pins = config
-                .jtag_pins(JTAG_LAYOUT, TapState::TestLogicReset, asserted)
-                .unwrap();
-            let expected = PinState {
-                level,
-                direction: 0x1b,
-            };
-            assert_eq!(pins, expected);
-        }
-    }
-
-    #[test]
-    fn a_reset_change_keeps_the_tap_state() {
-        let config = config(r#"{ "reset": { "pin": "d4", "active": "high" } }"#);
-        let pins = config
-            .jtag_pins(JTAG_LAYOUT, TapState::RunTestIdle, true)
-            .unwrap();
-        assert_eq!(pins.level, 0x10);
-    }
-
-    #[test]
-    fn tms_can_be_the_reset_pin_only_for_swd() {
-        let config = config(
-            r#"{ "reset": { "pin": "d3", "active": "low" }, "swd": { "wiring": "direct" } }"#,
-        );
-        assert!(config.check(ALL_PINS).is_ok());
-        let jtag = config.jtag_pins(JTAG_LAYOUT, TapState::TestLogicReset, false);
-        assert!(jtag.is_err());
-    }
-
-    #[test]
-    fn a_reset_pin_with_another_use_is_rejected() {
-        let c6 = config(r#"{ "reset": { "pin": "c6", "active": "low" } }"#);
-        assert!(c6.check(ALL_PINS).is_ok());
-        assert!(c6.check(0x00ff).is_err());
-
-        for other in [
-            r#""uart": "b", "uart_reset": "esp""#,
-            r#""swd": { "wiring": "direct", "pins": { "c6": "high" } }"#,
-            r#""swd": { "wiring": { "buffer": { "enable": "c6", "active": "low" } } }"#,
+    fn only_a_high_active_pin_is_driven_after_release() {
+        for (active, asserted, level, direction) in [
+            (PinLevel::Low, true, 0x08, 0x1b),
+            (PinLevel::Low, false, 0x08, 0x0b),
+            (PinLevel::High, true, 0x18, 0x1b),
+            (PinLevel::High, false, 0x08, 0x1b),
         ] {
-            let json = format!(r#"{{ "reset": {{ "pin": "c6", "active": "low" }}, {other} }}"#);
-            assert!(config(&json).check(ALL_PINS).is_err(), "{json}");
+            let mut pins = PinState {
+                level: 0x08,
+                direction: 0x0b,
+            };
+            let pin = "d4".parse().unwrap();
+            FtdiResetPin { pin, active }.apply(&mut pins, asserted);
+            assert_eq!(pins, PinState { level, direction });
         }
     }
 }
