@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreStatus, HaltReason,
-    core::{BreakpointCause, RegisterValue},
+    CoreStatus, Error, HaltReason, InstructionSet,
+    core::{BreakpointCause, CommonCoreState, CoreDriver, RegisterValue},
     memory_mapped_bitfield_register,
     semihosting::SemihostingCommand,
 };
@@ -151,10 +151,6 @@ pub struct CortexMState {
     /// can return `HaltReason::Step` instead of `HaltReason::Request` if a step was pending.
     pending_step: bool,
 
-    /// Whether the PC was written since we last halted. Used to avoid stepping over a
-    /// breakpoint the core is no longer sitting on.
-    pc_written: bool,
-
     /// The DEMCR bits of the vector catches that are on, to set them again after a reset that
     /// clears them.
     vector_catches: u32,
@@ -168,7 +164,6 @@ impl CortexMState {
             fp_present: false,
             semihosting_command: None,
             pending_step: false,
-            pc_written: false,
             vector_catches: 0,
         }
     }
@@ -180,12 +175,13 @@ impl CortexMState {
     }
 
     /// Forgets what a reset of the debug logic clears, except the vector catches.
-    fn forget_debug_state(&mut self, status: &mut CoreStatus) {
+    fn forget_debug_state(&mut self, common: &mut CommonCoreState) {
         self.hw_breakpoints_enabled = false;
-        *status = CoreStatus::Unknown;
+        common.set_status(CoreStatus::Unknown);
+        // The core was reset, so its program counter no longer holds the written value.
+        common.pc_written = false;
         self.semihosting_command = None;
         self.pending_step = false;
-        self.pc_written = false;
     }
 
     pub(crate) fn begin_step(&mut self) {
@@ -271,13 +267,42 @@ impl CortexARState {
 /// It will reflect the core status to the probe/memory interface if
 /// the status has changed, and will replace `current_status` with
 /// `new_status`.
-pub fn update_core_status<P: ArmMemoryInterface + ?Sized, T: core::ops::DerefMut<Target = P>>(
+pub(crate) fn update_core_status<
+    P: ArmMemoryInterface + ?Sized,
+    T: core::ops::DerefMut<Target = P>,
+>(
     probe: &mut T,
-    current_status: &mut CoreStatus,
+    common: &mut CommonCoreState,
     new_status: CoreStatus,
 ) {
-    if *current_status != new_status {
+    if common.status != new_status {
         probe.deref_mut().update_core_status(new_status);
     }
-    *current_status = new_status;
+    common.set_status(new_status);
+}
+
+/// Returns the size in bytes of the instruction at the program counter of `core`, if
+/// `is_breakpoint` accepts it.
+fn instruction_size_at_pc(
+    core: &mut dyn CoreDriver,
+    is_breakpoint: fn(InstructionSet, u32) -> bool,
+) -> Result<Option<usize>, Error> {
+    let pc: u64 = core.read_core_reg(core.program_counter().id)?.try_into()?;
+    let instruction_set = core.instruction_set()?;
+    let size = match instruction_set {
+        // The breakpoint instructions of T32 are 2 bytes long.
+        InstructionSet::Thumb2 => 2,
+        _ => 4,
+    };
+
+    let mut instruction = [0u8; 4];
+    if let Err(error) = core.read_8(pc, &mut instruction[..size]) {
+        // Do not skip an instruction that we could not read.
+        tracing::warn!(
+            "Could not read the instruction at {pc:#010x}, not advancing the PC: {error}"
+        );
+        return Ok(None);
+    }
+
+    Ok(is_breakpoint(instruction_set, u32::from_le_bytes(instruction)).then_some(size))
 }
