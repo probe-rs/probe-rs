@@ -7,7 +7,7 @@ use std::time::Duration;
 use nusb::{
     DeviceInfo, Endpoint, MaybeFuture,
     descriptors::TransferType,
-    transfer::{Bulk, ControlOut, ControlType, Direction, In, Out, Recipient},
+    transfer::{Bulk, ControlIn, ControlOut, ControlType, Direction, In, Out, Recipient},
 };
 
 use error::FtdiError;
@@ -15,6 +15,9 @@ use tracing::{debug, trace, warn};
 
 use crate::probe::DebugProbeError;
 use crate::probe::usb_util::{BulkReadExt, BulkWriteExt};
+
+const MAX_EEPROM_SIZE: usize = 0x100;
+const R_TYPE_EEPROM_SIZE: usize = 0x80;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ChipType {
@@ -134,6 +137,33 @@ impl FtdiContext {
         tracing::debug!("Control transfer {:02X}/{:04X} completed", request, value);
 
         Ok(())
+    }
+
+    fn sio_read(&self, request: u8, value: u16, index: u16, length: u16) -> Result<Vec<u8>> {
+        let data = self
+            .handle
+            .control_in(
+                ControlIn {
+                    control_type: ControlType::Vendor,
+                    recipient: Recipient::Device,
+                    request,
+                    value,
+                    index,
+                    length,
+                },
+                self.usb_read_timeout,
+            )
+            .wait()
+            .map_err(|e| FtdiError::Usb(std::io::Error::from(e)))?;
+
+        tracing::debug!(
+            "Control transfer IN {:02X}/{:04X} returned {} bytes",
+            request,
+            index,
+            data.len()
+        );
+
+        Ok(data)
     }
 
     fn usb_reset(&mut self) -> Result<()> {
@@ -515,6 +545,48 @@ impl Device {
         self.serial_number.as_deref()
     }
 
+    /// Reads one 16-bit word from the FTDI EEPROM.
+    pub fn read_eeprom_word(&self, address: u16) -> Result<[u8; 2]> {
+        const SIO_READ_EEPROM_REQUEST: u8 = 0x90;
+
+        let data = self
+            .context
+            .sio_read(SIO_READ_EEPROM_REQUEST, 0, address, 2)?;
+        let Some(word) = data.first_chunk::<2>() else {
+            return Err(FtdiError::Other(format!(
+                "short EEPROM read at word {address:#04x}: expected 2 bytes, got {}",
+                data.len()
+            )));
+        };
+
+        Ok(*word)
+    }
+
+    /// Reads the FTDI EEPROM and returns exactly the detected EEPROM contents.
+    ///
+    /// A blank/absent EEPROM returns an empty vector.
+    pub fn read_eeprom(&self) -> Result<Vec<u8>> {
+        let mut data = [0u8; MAX_EEPROM_SIZE];
+        let read_slice = if self.chip_type == Some(ChipType::R) {
+            &mut data[..R_TYPE_EEPROM_SIZE]
+        } else {
+            &mut data
+        };
+
+        for (index, word) in read_slice.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            word.copy_from_slice(&self.read_eeprom_word(index as u16)?);
+        }
+
+        let size = if self.chip_type == Some(ChipType::R) {
+            R_TYPE_EEPROM_SIZE
+        } else {
+            detect_eeprom_size(&data)
+        };
+        tracing::debug!("Detected FTDI EEPROM size: {size} bytes");
+
+        Ok(data[..size].to_vec())
+    }
+
     /// The channel that this device uses.
     pub fn interface(&self) -> Interface {
         self.context.interface
@@ -572,4 +644,47 @@ impl Write for Device {
     }
 }
 
+/// Detect EEPROM size based on image in content
+///
+/// If the EEPROM is 0x80 big, then reading 0x81 actually reads 0x01
+/// - use these "images" to detect the actual size of the EEPROM
+fn detect_eeprom_size(data: &[u8; MAX_EEPROM_SIZE]) -> usize {
+    if data.iter().all(|&byte| byte == 0xFF) {
+        return 0;
+    }
+
+    if data[..0x40] == data[0x40..0x80] {
+        0x40
+    } else if data[..0x80] == data[0x80..] {
+        0x80
+    } else {
+        0x100
+    }
+}
+
 pub type Result<T, E = FtdiError> = std::result::Result<T, E>;
+
+#[cfg(test)]
+mod eeprom_size_tests {
+    use super::{MAX_EEPROM_SIZE, detect_eeprom_size};
+
+    #[test]
+    fn detects_eeprom_sizes_from_wrapping() {
+        let mut data = [0u8; MAX_EEPROM_SIZE];
+        for (index, byte) in data.iter_mut().enumerate() {
+            *byte = index as u8;
+        }
+        assert_eq!(detect_eeprom_size(&data), 0x100);
+
+        data.copy_within(..0x80, 0x80);
+        assert_eq!(detect_eeprom_size(&data), 0x80);
+
+        data.copy_within(..0x40, 0x40);
+        data.copy_within(..0x40, 0x80);
+        data.copy_within(..0x40, 0xc0);
+        assert_eq!(detect_eeprom_size(&data), 0x40);
+
+        data.fill(0xFF);
+        assert_eq!(detect_eeprom_size(&data), 0);
+    }
+}
