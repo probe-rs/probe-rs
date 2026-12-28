@@ -1293,7 +1293,7 @@ impl CoreDriver for Armv7ar<'_> {
     fn core_halted(&mut self) -> Result<bool, Error> {
         let halted = core_halted(&mut *self.memory, self.base_address)?;
         if !halted {
-            self.common.end_halt();
+            self.common.set_not_halted();
             self.state.at_semihosting_call = false;
         }
         Ok(halted)
@@ -1452,7 +1452,6 @@ impl CoreDriver for Armv7ar<'_> {
         self.wait_for_core_halted(timeout)?;
 
         self.reset_register_cache();
-        self.common.end_halt();
 
         self.state.at_semihosting_call = false;
 

@@ -370,7 +370,6 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     fn reset(&mut self) -> Result<(), Error> {
         self.state.clear_pending_step();
-        self.common.end_halt();
 
         clear_step_before_reset(&mut *self.memory, false)?;
 
@@ -389,7 +388,6 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         // This will halt the core after reset.
         self.reset_catch_set()?;
         self.state.clear_pending_step();
-        self.common.end_halt();
 
         clear_step_before_reset(&mut *self.memory, true)?;
 
@@ -457,8 +455,6 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         }
 
         let pc = self.read_core_reg(self.program_counter().into())?;
-
-        self.common.end_halt();
 
         Ok(CoreInformation { pc: pc.try_into()? })
     }

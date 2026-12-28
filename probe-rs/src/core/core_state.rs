@@ -264,6 +264,16 @@ impl CombinedCoreState {
         )
     }
 
+    /// Forgets the register values that were read from `cores`, because the caller can change them.
+    /// The core with the index `except` keeps its values.
+    pub(crate) fn forget_registers(cores: &mut [Self], except: Option<usize>) {
+        for (index, core) in cores.iter_mut().enumerate() {
+            if Some(index) != except {
+                core.common.forget_registers();
+            }
+        }
+    }
+
     pub(crate) fn attach_arm<'probe>(
         &'probe mut self,
         target: &'probe mut Target,

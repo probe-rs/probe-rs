@@ -174,8 +174,6 @@ impl CortexMState {
     fn forget_debug_state(&mut self, common: &mut CommonCoreState) {
         self.hw_breakpoints_enabled = false;
         common.set_status(CoreStatus::Unknown);
-        // The core was reset, so its program counter no longer holds the written value.
-        common.end_halt();
         self.pending_step = false;
     }
 

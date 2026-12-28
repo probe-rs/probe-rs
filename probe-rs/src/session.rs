@@ -726,6 +726,9 @@ impl Session {
     // By design, this is called frequently in a session, therefore we limit tracing level to "trace" to avoid spamming the logs.
     #[tracing::instrument(level = "trace", skip(self), name = "attach_to_core")]
     pub fn core(&mut self, core_index: usize) -> Result<Core<'_>, Error> {
+        // This core can reset the other ones.
+        CombinedCoreState::forget_registers(&mut self.cores, Some(core_index));
+
         let combined_state = self
             .cores
             .get_mut(core_index)
@@ -795,6 +798,7 @@ impl Session {
 
     /// Get the Arm probe interface.
     pub fn get_arm_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, ArmError> {
+        CombinedCoreState::forget_registers(&mut self.cores, None);
         let interface = match &mut self.interfaces {
             ArchitectureInterface::Arm(state) => state.deref_mut(),
             ArchitectureInterface::ArmWithRiscv { arm, .. } => arm.deref_mut(),
@@ -809,6 +813,7 @@ impl Session {
         &mut self,
         core_id: usize,
     ) -> Result<RiscvCommunicationInterface<'_>, Error> {
+        CombinedCoreState::forget_registers(&mut self.cores, None);
         // Get tap_idx first so its borrow of self ends before we borrow self.interfaces.
         let tap_idx = self.interface_idx(core_id)?;
         match &mut self.interfaces {
@@ -847,6 +852,7 @@ impl Session {
         &mut self,
         core_id: usize,
     ) -> Result<XtensaCommunicationInterface<'_>, Error> {
+        CombinedCoreState::forget_registers(&mut self.cores, None);
         let tap_idx = self.interface_idx(core_id)?;
         if let ArchitectureInterface::Jtag(probe, ifaces) = &mut self.interfaces {
             if let Some(mut chain) = probe.try_as_jtag_chain() {
@@ -973,6 +979,7 @@ impl Session {
     /// NotImplemented if no custom erase sequence exists
     /// Err(e) if the custom erase sequence failed
     pub fn sequence_erase_all(&mut self) -> Result<(), Error> {
+        CombinedCoreState::forget_registers(&mut self.cores, None);
         let interface_ref = match &mut self.interfaces {
             ArchitectureInterface::Arm(i) => i.deref_mut(),
             ArchitectureInterface::ArmWithRiscv { arm, .. } => arm.deref_mut(),
