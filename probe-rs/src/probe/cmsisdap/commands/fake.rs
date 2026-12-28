@@ -65,12 +65,12 @@ impl FakeProbe {
         self.sent_timeouts.push(self.usb_timeout);
         let abort = command.first() == Some(&CommandId::TransferAbort.id());
         if abort && self.abort_interrupts {
-            self.ready.extend(self.late.drain(..));
-            self.ready.extend(self.held.drain(..));
+            self.ready.append(&mut self.late);
+            self.ready.append(&mut self.held);
             self.timed_out = false;
         } else if !abort && std::mem::take(&mut self.timed_out) {
             // The probe finished while the host gave up on the read.
-            self.late.extend(self.held.drain(..));
+            self.late.append(&mut self.held);
         }
         match (self.respond)(command) {
             Reply::Held(reply) => self.held.push_back(reply),
@@ -109,7 +109,7 @@ impl FakeProbe {
     pub(crate) fn drain(&mut self) -> bool {
         let drained = !self.ready.is_empty();
         self.ready.clear();
-        self.ready.extend(self.late.drain(..));
+        self.ready.append(&mut self.late);
         drained
     }
 }

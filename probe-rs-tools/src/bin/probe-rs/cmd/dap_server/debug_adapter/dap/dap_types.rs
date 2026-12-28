@@ -6,6 +6,7 @@ use parse_int::parse;
 use probe_rs_rpc::rtt_config::DataFormat;
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
+use std::str::FromStr;
 
 // Convert the MSDAP `debugProtocol.json` file into Rust types.
 // Regenerate with `cargo xtask update-dap-schema`.
@@ -16,10 +17,10 @@ pub use debug_protocol::*;
 /// Memory addresses come in as strings, but we want to use them as u64s.
 pub struct MemoryAddress(pub u64);
 
-impl TryFrom<&str> for MemoryAddress {
-    type Error = DebuggerError;
+impl FromStr for MemoryAddress {
+    type Err = DebuggerError;
     /// Convert either a decimal or hexadecimal string into a `MemoryAddress(u64)`.
-    fn try_from(string_address: &str) -> Result<Self, Self::Error> {
+    fn from_str(string_address: &str) -> Result<Self, Self::Err> {
         let address = parse_int::parse(string_address).map_err(|error| {
             DebuggerError::UserMessage(format!(
                 "Invalid memory address: {string_address:?}: {error:?}"
@@ -254,15 +255,16 @@ impl Display for Message {
 #[allow(clippy::unwrap_used, reason = "Test code")]
 mod test {
     use crate::cmd::dap_server::debug_adapter::dap::dap_types::MemoryAddress;
+    use std::str::FromStr;
 
     #[test]
     fn memory_address() {
-        assert!(MemoryAddress::try_from("").is_err());
-        assert!(MemoryAddress::try_from("0x").is_err());
-        assert!(MemoryAddress::try_from("0X").is_err());
-        assert_eq!(MemoryAddress::try_from("0").unwrap().0, 0);
-        assert_eq!(MemoryAddress::try_from("0x40001000").unwrap().0, 0x40001000);
-        assert_eq!(MemoryAddress::try_from("0X40001000").unwrap().0, 0x40001000);
-        assert_eq!(MemoryAddress::try_from("1073745920").unwrap().0, 0x40001000);
+        assert!(MemoryAddress::from_str("").is_err());
+        assert!(MemoryAddress::from_str("0x").is_err());
+        assert!(MemoryAddress::from_str("0X").is_err());
+        assert_eq!(MemoryAddress::from_str("0").unwrap().0, 0);
+        assert_eq!(MemoryAddress::from_str("0x40001000").unwrap().0, 0x40001000);
+        assert_eq!(MemoryAddress::from_str("0X40001000").unwrap().0, 0x40001000);
+        assert_eq!(MemoryAddress::from_str("1073745920").unwrap().0, 0x40001000);
     }
 }
