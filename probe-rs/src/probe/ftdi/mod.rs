@@ -102,6 +102,10 @@ impl JtagAdapter {
     }
 
     pub fn attach(&mut self) -> Result<(), FtdiError> {
+        self.device.set_latency_timer(1)?;
+        self.device.set_bitmode(0, ftdaye::BitMode::Reset)?;
+        self.discard_replies();
+
         self.device.usb_reset()?;
         // 0x0B configures pins for JTAG
         self.device.set_bitmode(0x0b, ftdaye::BitMode::Mpsse)?;
@@ -119,6 +123,30 @@ impl JtagAdapter {
         self.device.disable_loopback()?;
 
         Ok(())
+    }
+
+    /// Reads the replies that a previous session left in the chip.
+    ///
+    /// The MPSSE must be off. Otherwise the chip continues with the commands that it still holds.
+    fn discard_replies(&mut self) {
+        // A purge does not remove these replies. The chip sends them with gaps, so an empty read is
+        // not the end. At a TCK of 1 kHz, a wait of 3 ms is too short.
+        const QUIET_TIME: Duration = Duration::from_millis(20);
+        // With the MPSSE off, the chip is a UART, so noise on its RX pin can look like replies.
+        const TIMEOUT: Duration = Duration::from_millis(200);
+
+        // A read returns only when the slice is full or a packet is empty. A small slice keeps the
+        // time between two checks of the timeout short.
+        let mut replies = [0; 64];
+        let start = Instant::now();
+        let mut last_reply = start;
+        while last_reply.elapsed() < QUIET_TIME && start.elapsed() < TIMEOUT {
+            match self.device.read(&mut replies) {
+                Ok(0) => {}
+                Ok(_) => last_reply = Instant::now(),
+                Err(_) => return,
+            }
+        }
     }
 
     fn pin_layout(&self) -> (u16, u16) {
@@ -250,8 +278,14 @@ impl JtagAdapter {
     }
 
     fn append_commands(&mut self, commands: &[Command]) -> Result<(), DebugProbeError> {
+        // The chip stops when its reply buffer is full, and the host reads the replies only after
+        // the write. A write that captures data must therefore fit in the buffer of the chip.
+        // `append_command` adds the send immediate command and keeps one byte free.
+        let max_len = self.ftdi.buffer_size - 2;
         for command in commands {
-            self.append_command(command.clone())?;
+            for part in command.clone().split(max_len) {
+                self.append_command(part)?;
+            }
         }
         Ok(())
     }
@@ -719,17 +753,18 @@ impl TryFrom<(FtdiDevice, Option<ChipType>)> for FtdiProperties {
         };
 
         let properties = match chip_type {
-            ChipType::FT2232H
-            | ChipType::FT4232H
-            | ChipType::FT2233HP
-            | ChipType::FT4233HP
-            | ChipType::FT2232HP
-            | ChipType::FT4232HP
-            | ChipType::FT4232HA => Self {
+            ChipType::FT2232H | ChipType::FT2233HP | ChipType::FT2232HP => Self {
                 buffer_size: 4096,
                 max_clock: 30_000,
                 has_divide_by_5: true,
             },
+            ChipType::FT4232H | ChipType::FT4233HP | ChipType::FT4232HP | ChipType::FT4232HA => {
+                Self {
+                    buffer_size: 2048,
+                    max_clock: 30_000,
+                    has_divide_by_5: true,
+                }
+            }
             ChipType::FT232H | ChipType::FT233HP | ChipType::FT232HP => Self {
                 buffer_size: 1024,
                 max_clock: 30_000,
