@@ -489,6 +489,30 @@ impl<'probe> Armv7ar<'probe> {
         Ok(())
     }
 
+    /// Reads the PC of the halted core. CPSR must not have been written since the halt.
+    fn read_pc(&mut self) -> Result<u32, Error> {
+        // PC, must access via r0
+        self.prepare_r0_for_clobber()?;
+
+        // The offset added to the preferred return address depends on
+        // the instruction set state at Debug state entry: 8 in ARM
+        // state, 4 in Thumb/ThumbEE state (DDI 0406C.b Table C5-1).
+        let offset = match self.instruction_set()? {
+            InstructionSet::Thumb2 => 4,
+            _ => 8,
+        };
+
+        // MOV r0, PC
+        let instruction = build_mov(0, 15);
+        self.execute_instruction(instruction)?;
+
+        // Read from r0
+        let instruction = build_mcr(14, 0, 0, 0, 5, 0);
+        let pra_plus_offset = self.execute_instruction_with_result(instruction)?;
+
+        Ok(pra_plus_offset.wrapping_sub(offset))
+    }
+
     fn set_r0(&mut self, value: u32) -> Result<(), Error> {
         let instruction = build_mrc(14, 0, 0, 0, 5, 0);
 
@@ -959,19 +983,9 @@ impl CoreInterface for Armv7ar<'_> {
                 Ok(val.into())
             }
             15 => {
-                // PC, must access via r0
-                self.prepare_r0_for_clobber()?;
+                let pc = self.read_pc()?;
 
-                // MOV r0, PC
-                let instruction = build_mov(0, 15);
-                self.execute_instruction(instruction)?;
-
-                // Read from r0
-                let instruction = build_mcr(14, 0, 0, 0, 5, 0);
-                let pra_plus_offset = self.execute_instruction_with_result(instruction)?;
-
-                // PC returned is PC + 8
-                Ok((pra_plus_offset - 8).into())
+                Ok(pc.into())
             }
             16 => {
                 // CPSR, must access via r0
@@ -2044,6 +2058,12 @@ mod test {
     }
 
     fn add_read_pc_expectations(probe: &mut MockProbe, value: u32) {
+        add_read_pc_expectations_with_cpsr(probe, value, 0);
+    }
+
+    fn add_read_pc_expectations_with_cpsr(probe: &mut MockProbe, value: u32, cpsr: u32) {
+        add_read_cpsr_expectations(probe, cpsr);
+
         let mut dbgdscr = Dbgdscr(0);
         dbgdscr.set_instrcoml_l(true);
         dbgdscr.set_txfull_l(true);
@@ -2056,8 +2076,9 @@ mod test {
             Dbgdscr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap(),
             dbgdscr.into(),
         );
-        // + 8 to add expected offset on halt
-        add_read_reg_expectations(probe, 0, value + 8);
+        // ARM state reads PC+8, Thumb state reads PC+4 (DDI0406C.b Table C5-1).
+        let offset = if cpsr & (1 << 5) != 0 { 4 } else { 8 };
+        add_read_reg_expectations(probe, 0, value + offset);
     }
 
     fn add_read_fp_count_expectations(probe: &mut MockProbe) {
@@ -2607,6 +2628,40 @@ mod test {
         );
 
         // Second read will cache, no new expectations
+        assert_eq!(
+            RegisterValue::from(REG_VALUE),
+            armv7ar.read_core_reg(RegisterId(15)).unwrap()
+        );
+    }
+
+    #[test]
+    fn armv7a_read_core_reg_pc_thumb() {
+        const REG_VALUE: u32 = 0xABCD;
+
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let mut state = CortexARState::new();
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
+
+        add_status_expectations(&mut probe, true);
+        add_vector_catch_expectations(&mut probe);
+        add_enable_itr_expectations(&mut probe);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_fp_count_expectations(&mut probe);
+
+        add_read_pc_expectations_with_cpsr(&mut probe, REG_VALUE, 1 << 5);
+
+        let mock_mem = Box::new(probe) as _;
+
+        let mut armv7ar = Armv7ar::new(
+            mock_mem,
+            &mut state,
+            &mut common,
+            TEST_BASE_ADDRESS,
+            DefaultArmSequence::create(),
+            CoreType::Armv7a,
+        )
+        .unwrap();
+
         assert_eq!(
             RegisterValue::from(REG_VALUE),
             armv7ar.read_core_reg(RegisterId(15)).unwrap()
