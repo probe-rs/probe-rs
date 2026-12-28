@@ -17,8 +17,8 @@ use super::{
 };
 use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
-    Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType, Endian,
-    HaltReason, InstructionSet, MemoryInterface,
+    Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, Endian, HaltReason,
+    InstructionSet, MemoryInterface,
     architecture::arm::{
         ArmError, DapAccess, FullyQualifiedApAddress,
         ap::{ApRegister, BD0, BD1, BD2, BD3, TAR, TAR2},
@@ -32,7 +32,6 @@ use crate::{
     },
     error::Error,
     memory::{MemoryNotAlignedError, Operation, OperationKind, valid_32bit_address},
-    semihosting::{SemihostingCommand, decode_semihosting_syscall},
 };
 use std::{
     mem::size_of,
@@ -655,7 +654,7 @@ impl<'probe> Armv7ar<'probe> {
     }
 
     /// Whether the core halted on the Undefined Instruction vector catch, which only HLT
-    /// semihosting asked for. Call it after [`check_for_semihosting`] found no semihosting call.
+    /// semihosting asked for. Call it after [`is_semihosting_call`] found no semihosting call.
     fn undef_left_to_application(&mut self) -> Result<bool, Error> {
         if !self.state.catch_hlt || self.state.catch_hardfault {
             return Ok(false);
@@ -699,14 +698,11 @@ impl<'probe> Armv7ar<'probe> {
                 let lr: u32 = self.read_core_reg(RegisterId(14))?.try_into()?;
                 let catch_hlt = self.state.catch_hlt;
 
-                self.state.semihosting_command = check_for_semihosting(
-                    self.state.semihosting_command.take(),
-                    self,
-                    lr,
-                    catch_hlt,
-                )?;
-                if let Some(command) = self.state.semihosting_command {
-                    reason = HaltReason::Breakpoint(BreakpointCause::Semihosting(command));
+                if !self.state.at_semihosting_call {
+                    self.state.at_semihosting_call = is_semihosting_call(self, lr, catch_hlt)?;
+                }
+                if self.state.at_semihosting_call {
+                    reason = HaltReason::Breakpoint(BreakpointCause::Software);
                     self.set_core_status(CoreStatus::Halted(reason));
                 }
             }
@@ -718,6 +714,7 @@ impl<'probe> Armv7ar<'probe> {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
+        self.state.at_semihosting_call = false;
         self.set_core_status(CoreStatus::Running);
 
         Ok(CoreStatus::Running)
@@ -1075,7 +1072,7 @@ pub(crate) fn read_word_32(
     get_instruction_result(memory, base_address)
 }
 
-impl CoreInterface for Armv7ar<'_> {
+impl CoreDriver for Armv7ar<'_> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         let reg_num = address.0;
 
@@ -1277,9 +1274,7 @@ impl CoreInterface for Armv7ar<'_> {
     fn floating_point_register_count(&mut self) -> Result<usize, Error> {
         Ok(self.state.fp_reg_count)
     }
-}
 
-impl CoreDriver for Armv7ar<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -1295,7 +1290,8 @@ impl CoreDriver for Armv7ar<'_> {
     fn core_halted(&mut self) -> Result<bool, Error> {
         let halted = core_halted(&mut *self.memory, self.base_address)?;
         if !halted {
-            self.common.pc_written = false;
+            self.common.end_halt();
+            self.state.at_semihosting_call = false;
         }
         Ok(halted)
     }
@@ -1309,6 +1305,10 @@ impl CoreDriver for Armv7ar<'_> {
             return Ok(CoreStatus::Running);
         }
         Ok(status)
+    }
+
+    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+        Ok(self.state.at_semihosting_call)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
@@ -1336,7 +1336,7 @@ impl CoreDriver for Armv7ar<'_> {
             return Ok(());
         }
 
-        if self.state.semihosting_command.is_some() {
+        if self.state.at_semihosting_call {
             // We're in an exception mode after vector catch (SVC mode for
             // SVC vector catch, or Undefined mode for HLT/UNDEF vector catch).
             // Need to:
@@ -1366,8 +1366,7 @@ impl CoreDriver for Armv7ar<'_> {
             );
         }
 
-        // Clear cached semihosting command
-        self.state.semihosting_command = None;
+        self.state.at_semihosting_call = false;
 
         self.narrow_breakpoints_at_pc()?;
 
@@ -1401,6 +1400,7 @@ impl CoreDriver for Armv7ar<'_> {
 
         // Reset our cached values
         self.reset_register_cache();
+        self.state.at_semihosting_call = false;
 
         // Recompute / verify current state
         self.set_core_status(CoreStatus::Running);
@@ -1438,10 +1438,9 @@ impl CoreDriver for Armv7ar<'_> {
         self.wait_for_core_halted(timeout)?;
 
         self.reset_register_cache();
-        self.common.pc_written = false;
+        self.common.end_halt();
 
-        // Clear any cached semihosting command from before reset
-        self.state.semihosting_command = None;
+        self.state.at_semihosting_call = false;
 
         let _ = self.update_status()?;
 
@@ -1516,10 +1515,11 @@ impl CoreDriver for Armv7ar<'_> {
     }
 
     fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
-        if !matches!(
-            self.common.status,
-            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
-        ) {
+        // A semihosting call halts the core on the exception vector, not on the instruction.
+        if self.state.at_semihosting_call
+            || self.common.status
+                != CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
+        {
             return Ok(None);
         }
         super::instruction_size_at_pc(self, is_bkpt_instruction)
@@ -2023,17 +2023,7 @@ const VECTOR_TABLE_MASK: u32 = 32 - 1;
 ///
 /// HLT-based semihosting is preferred as it doesn't interfere with baremetal/OS/RTOS SVC usage.
 /// Spec: <https://github.com/ARM-software/abi-aa/blob/2025Q1/semihosting/semihosting.rst#the-semihosting-interface>
-pub(crate) fn check_for_semihosting(
-    cached_command: Option<SemihostingCommand>,
-    core: &mut dyn CoreInterface,
-    lr: u32,
-    catch_hlt: bool,
-) -> Result<Option<SemihostingCommand>, Error> {
-    // Return cached command if already decoded (avoid re-decoding on repeated status() calls)
-    if let Some(command) = cached_command {
-        return Ok(Some(command));
-    }
-
+fn is_semihosting_call(core: &mut dyn CoreDriver, lr: u32, catch_hlt: bool) -> Result<bool, Error> {
     // Vector table layout (32-byte aligned):
     //   0x00=Reset, 0x04=Undef, 0x08=SVC, ...
     //
@@ -2054,13 +2044,13 @@ pub(crate) fn check_for_semihosting(
             pc,
             vector_offset
         );
-        return Ok(None);
+        return Ok(false);
     }
 
     // The Undefined Instruction vector catch is also used by HardFault, only service HLT when
     // asked to.
     if vector_offset == UNDEF_VECTOR_OFFSET && !catch_hlt {
-        return Ok(None);
+        return Ok(false);
     }
 
     // Semihosting instruction encodings:
@@ -2094,10 +2084,6 @@ pub(crate) fn check_for_semihosting(
         _ => unreachable!(), // Already handled above in early return
     };
 
-    if !is_semihosting {
-        return Ok(None);
-    }
-
     tracing::debug!(
         "{} instruction check: LR={:#x}, bytes at {:#x} = {:#010x}, match={}",
         mechanism,
@@ -2106,15 +2092,7 @@ pub(crate) fn check_for_semihosting(
         u32::from_le_bytes(instruction),
         is_semihosting
     );
-
-    let command = decode_semihosting_syscall(core)?;
-    tracing::debug!(
-        "Semihosting {} detected at PC={:#x}: {:?}",
-        mechanism,
-        pc,
-        command
-    );
-    Ok(Some(command))
+    Ok(is_semihosting)
 }
 
 /// Whether `instruction` is a `BKPT`, which halts an ARMv7-A/R core.

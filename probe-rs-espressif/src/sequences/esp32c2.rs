@@ -7,9 +7,9 @@ use std::{
 
 use crate::sequences::esp::{EspBreakpointHandler, detect_flash_size};
 use probe_rs::{
-    Error, MemoryInterface, Session,
+    Core, Error, MemoryInterface, Session,
     architecture::riscv::{
-        Dmcontrol, Dmstatus, Riscv32, communication_interface::RiscvCommunicationInterface,
+        Dmcontrol, Dmstatus, communication_interface::RiscvCommunicationInterface,
         sequences::RiscvDebugSequence,
     },
     config::MemoryRegion,
@@ -106,10 +106,10 @@ impl RiscvDebugSequence for ESP32C2 {
 
     fn on_unknown_semihosting_command(
         &self,
-        interface: &mut Riscv32,
+        core: &mut Core<'_>,
         details: UnknownCommandDetails,
     ) -> Result<Option<SemihostingCommand>, Error> {
-        EspBreakpointHandler::handle_riscv_idf_semihosting(interface, details)
+        EspBreakpointHandler::handle_riscv_idf_semihosting(core, details)
     }
 
     fn detect_memory_map(

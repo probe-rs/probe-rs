@@ -6,8 +6,7 @@ use std::{sync::Arc, time::Duration};
 use probe_rs_target::{Architecture, CoreType, InstructionSet};
 
 use crate::{
-    CoreInformation, CoreInterface, CoreRegister, CoreStatus, Error, HaltReason, MemoryInterface,
-    RegisterRole,
+    CoreInformation, CoreRegister, CoreStatus, Error, HaltReason, MemoryInterface, RegisterRole,
     architecture::xtensa::{
         arch::{
             CpuRegister, Register, SpecialRegister,
@@ -26,7 +25,6 @@ use crate::{
         registers::{CoreRegisters, RegisterId, RegisterValue},
     },
     memory::CoreMemoryInterface,
-    semihosting::{SemihostingCommand, decode_semihosting_syscall},
 };
 
 pub(crate) mod arch;
@@ -46,11 +44,8 @@ enum CurrentInstruction {
     /// The instruction needs no special handling.
     Other,
 
-    /// A semihosting `break`, whose command has not been decoded yet.
+    /// The `break` that makes a semihosting call.
     SemihostingBreak,
-
-    /// A semihosting call.
-    Semihosting(SemihostingCommand),
 
     /// A `break` or `break.n` of the given size in bytes, other than a semihosting `break`.
     Break(usize),
@@ -99,7 +94,7 @@ impl XtensaCoreState {
 }
 
 /// An interface to operate an Xtensa core.
-pub struct Xtensa<'probe> {
+pub(crate) struct Xtensa<'probe> {
     interface: XtensaCommunicationInterface<'probe>,
     state: &'probe mut XtensaCoreState,
     /// The state of the core that is the same for every architecture.
@@ -147,7 +142,7 @@ impl<'probe> Xtensa<'probe> {
                 tracing::debug!("Core was reset");
                 *self.state = XtensaCoreState::new();
                 self.common.set_status(CoreStatus::Unknown);
-                self.common.pc_written = false;
+                self.common.end_halt();
             }
             if debug_reset {
                 tracing::debug!("Debug was reset");
@@ -268,35 +263,6 @@ impl<'probe> Xtensa<'probe> {
         Ok(self.state.current_instruction)
     }
 
-    /// Check if the current breakpoint is a semihosting call
-    // OpenOCD implementation: https://github.com/espressif/openocd-esp32/blob/93dd01511fd13d4a9fb322cd9b600c337becef9e/src/target/espressif/esp_xtensa_semihosting.c#L42-L103
-    fn check_for_semihosting(&mut self) -> Result<Option<SemihostingCommand>, Error> {
-        match self.current_instruction()? {
-            // We only want to decode the semihosting command once, since answering it might
-            // change some of the registers.
-            CurrentInstruction::Semihosting(command) => Ok(Some(command)),
-
-            CurrentInstruction::SemihostingBreak => {
-                let syscall = decode_semihosting_syscall(self)?;
-                let command = if let SemihostingCommand::Unknown(details) = syscall {
-                    self.sequence
-                        .clone()
-                        .on_unknown_semihosting_command(self, details)?
-                } else {
-                    Some(syscall)
-                };
-
-                if let Some(command) = command {
-                    self.state.current_instruction = CurrentInstruction::Semihosting(command);
-                }
-
-                Ok(command)
-            }
-
-            _ => Ok(None),
-        }
-    }
-
     fn on_halted(&mut self) -> Result<(), Error> {
         // NB: do not clear the register cache here. We clear it before resuming,
         // and clearing here would interfere with instruction stepping.
@@ -402,7 +368,7 @@ impl CoreMemoryInterface for Xtensa<'_> {
     }
 }
 
-impl CoreInterface for Xtensa<'_> {
+impl CoreDriver for Xtensa<'_> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         self.halted_access(|this| {
             let register = Register::try_from(address)?;
@@ -420,7 +386,7 @@ impl CoreInterface for Xtensa<'_> {
             this.interface.write_register_untyped(register, value)?;
             // A core that was running runs again after the write, which clears this.
             if address == this.program_counter().id() {
-                this.common.pc_written = true;
+                this.common.record_pc_write();
                 this.state.current_instruction = CurrentInstruction::Undecoded;
             }
 
@@ -480,9 +446,7 @@ impl CoreInterface for Xtensa<'_> {
     fn spill_registers(&mut self) -> Result<(), Error> {
         self.spill_registers()
     }
-}
 
-impl CoreDriver for Xtensa<'_> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -506,7 +470,7 @@ impl CoreDriver for Xtensa<'_> {
             self.on_halted()?;
         }
         if !is_halted {
-            self.common.pc_written = false;
+            self.common.end_halt();
         }
 
         Ok(is_halted)
@@ -516,21 +480,20 @@ impl CoreDriver for Xtensa<'_> {
         let status = if self.core_halted()? {
             let debug_cause = self.debug_cause()?;
 
-            let mut reason = debug_cause.halt_reason();
-            if reason == HaltReason::Breakpoint(BreakpointCause::Software) {
-                // Check if the breakpoint is a semihosting call
-                if let Some(cmd) = self.check_for_semihosting()? {
-                    reason = HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd));
-                }
-            }
-
-            CoreStatus::Halted(reason)
+            CoreStatus::Halted(debug_cause.halt_reason())
         } else {
             CoreStatus::Running
         };
 
         self.common.set_status(status);
         Ok(status)
+    }
+
+    // OpenOCD implementation: https://github.com/espressif/openocd-esp32/blob/93dd01511fd13d4a9fb322cd9b600c337becef9e/src/target/espressif/esp_xtensa_semihosting.c#L42-L103
+    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+        Ok(self.common.status
+            == CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
+            && self.current_instruction()? == CurrentInstruction::SemihostingBreak)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
@@ -559,7 +522,7 @@ impl CoreDriver for Xtensa<'_> {
         self.state.current_instruction = CurrentInstruction::Undecoded;
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
-        self.common.pc_written = false;
+        self.common.end_halt();
 
         self.on_halted()?;
 
@@ -593,7 +556,7 @@ impl CoreDriver for Xtensa<'_> {
 
         Ok(match self.current_instruction()? {
             CurrentInstruction::Break(size) => Some(size),
-            CurrentInstruction::SemihostingBreak | CurrentInstruction::Semihosting(_) => Some(3),
+            CurrentInstruction::SemihostingBreak => Some(3),
             _ => None,
         })
     }

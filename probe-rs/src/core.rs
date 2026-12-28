@@ -1,7 +1,9 @@
 use crate::{
     CoreType, Endian, InstructionSet, MemoryInterface, Target,
+    config::DebugSequence,
     error::{BreakpointError, Error},
     memory::CoreMemoryInterface,
+    semihosting::{SemihostingCommand, decode_semihosting_syscall},
 };
 pub use probe_rs_target::Architecture;
 use probe_rs_target::MemoryRegion;
@@ -90,8 +92,32 @@ pub trait CoreInterface: MemoryInterface {
     }
 }
 
-/// The execution control of a core, implemented by each architecture. [`Core`] drives it.
-pub(crate) trait CoreDriver: CoreInterface {
+/// The registers, memory and execution control of a core, implemented by each architecture.
+/// [`Core`] drives it, and adds what is the same for every architecture.
+pub(crate) trait CoreDriver: MemoryInterface {
+    // See `CoreInterface` for these methods.
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error>;
+    fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error>;
+    fn registers(&self) -> &'static CoreRegisters;
+    fn program_counter(&self) -> &'static CoreRegister;
+    fn frame_pointer(&self) -> &'static CoreRegister;
+    fn stack_pointer(&self) -> &'static CoreRegister;
+    fn return_address(&self) -> &'static CoreRegister;
+    fn architecture(&self) -> Architecture;
+    fn core_type(&self) -> CoreType;
+    fn instruction_set(&mut self) -> Result<InstructionSet, Error>;
+    fn endianness(&mut self) -> Result<Endian, Error> {
+        Ok(Endian::Little)
+    }
+    fn fpu_support(&mut self) -> Result<bool, Error>;
+    fn floating_point_register_count(&mut self) -> Result<usize, Error>;
+    fn is_64_bit(&self) -> bool {
+        false
+    }
+    fn spill_registers(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// Returns the state of the core that is the same for every architecture.
     fn common_state(&self) -> &CommonCoreState;
 
@@ -106,8 +132,15 @@ pub(crate) trait CoreDriver: CoreInterface {
     /// a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) error will be returned.
     fn core_halted(&mut self) -> Result<bool, Error>;
 
-    /// Returns the current status of the core.
+    /// Returns the current status of the core. A semihosting call is a software breakpoint here,
+    /// [`Core::status`] decodes the call.
     fn status(&mut self) -> Result<CoreStatus, Error>;
+
+    /// Whether the breakpoint that halted the core is a semihosting call. Read the status first:
+    /// this uses the halt reason of the last status read.
+    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+        Ok(false)
+    }
 
     /// Try to halt the core. This function ensures the core is actually halted, and
     /// returns a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) otherwise.
@@ -211,6 +244,11 @@ pub(crate) struct CommonCoreState {
     /// when it writes the program counter of the halted core, and clears it when the core steps,
     /// runs or resets.
     pub(crate) pc_written: bool,
+
+    /// The semihosting call that halted the core, or `Some(None)` if the breakpoint that halted
+    /// the core has no call for the host. `None` until [`Core::status`] checks the breakpoint.
+    /// Decoded once per halt, because the answer to a call changes the registers.
+    semihosting_command: Option<Option<SemihostingCommand>>,
 }
 
 impl CommonCoreState {
@@ -220,16 +258,30 @@ impl CommonCoreState {
             id,
             status: CoreStatus::Unknown,
             pc_written: false,
+            semihosting_command: None,
         }
     }
 
     /// Records the status of the core. A core that is not halted left debug mode, and with it the
-    /// program counter that was written.
+    /// program counter that was written and the semihosting call.
     pub(crate) fn set_status(&mut self, status: CoreStatus) {
         if !status.is_halted() {
-            self.pc_written = false;
+            self.end_halt();
         }
         self.status = status;
+    }
+
+    /// Forgets everything that only holds until the core runs, steps or resets.
+    pub(crate) fn end_halt(&mut self) {
+        self.pc_written = false;
+        self.semihosting_command = None;
+    }
+
+    /// Records that the program counter of the halted core was written. The breakpoint that halted
+    /// the core, and its semihosting call, are no longer at the program counter.
+    pub(crate) fn record_pc_write(&mut self) {
+        self.pc_written = true;
+        self.semihosting_command = None;
     }
 
     /// Records a halt whose reason was not read. The status is unknown until the next read, and a
@@ -245,6 +297,7 @@ impl CommonCoreState {
             id: 0,
             status,
             pc_written: false,
+            semihosting_command: None,
         }
     }
 }
@@ -339,6 +392,7 @@ impl<'probe> Core<'probe> {
     /// [`reset`]: Core::reset
     #[tracing::instrument(skip(self))]
     pub fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
+        self.inner.common_state_mut().semihosting_command = None;
         self.inner.reset_and_halt(timeout)
     }
 
@@ -353,12 +407,22 @@ impl<'probe> Core<'probe> {
                 return Ok(info);
             }
         }
-        step_without_breakpoints(self.inner.as_mut())
+        let info = step_without_breakpoints(self.inner.as_mut())?;
+        // The driver cleared `pc_written`, unless it emulated the step.
+        self.inner.common_state_mut().semihosting_command = None;
+        Ok(info)
     }
 
     /// Moves the program counter past the breakpoint instruction that halted the core, if there is
-    /// one, without executing it.
+    /// one, without executing it. The target gets the failure result of a semihosting call that
+    /// nobody answered.
     fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+        if let CoreStatus::Halted(HaltReason::Breakpoint(_)) = self.inner.common_state().status
+            && let Err(error) = self.semihosting_command()
+        {
+            tracing::debug!("Could not check a breakpoint for a semihosting call: {error}");
+        }
+
         let Some(size) = self.inner.breakpoint_instruction_size()? else {
             return Ok(None);
         };
@@ -368,7 +432,7 @@ impl<'probe> Core<'probe> {
         pc.increment_address(size)?;
         self.inner.write_core_reg(pc_register, pc)?;
         // The core can be on another breakpoint now, which the next run or step must handle.
-        self.inner.common_state_mut().pc_written = false;
+        self.inner.common_state_mut().end_halt();
 
         Ok(Some(CoreInformation { pc: pc.try_into()? }))
     }
@@ -409,7 +473,71 @@ impl<'probe> Core<'probe> {
     /// Returns the current status of the core.
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn status(&mut self) -> Result<CoreStatus, Error> {
-        self.inner.status()
+        let status = self.inner.status()?;
+        if let CoreStatus::Halted(HaltReason::Breakpoint(_)) = status
+            && let Some(command) = self.semihosting_command()?
+        {
+            return Ok(CoreStatus::Halted(HaltReason::Breakpoint(
+                BreakpointCause::Semihosting(command),
+            )));
+        }
+        Ok(status)
+    }
+
+    /// Returns the semihosting call for the host, if one halted the core on a breakpoint.
+    fn semihosting_command(&mut self) -> Result<Option<SemihostingCommand>, Error> {
+        if let Some(command) = self.inner.common_state().semihosting_command {
+            return Ok(command);
+        }
+
+        // The core has not executed the instruction at a program counter that was written.
+        if self.pc_written() {
+            return Ok(None);
+        }
+
+        let at_call = match self.inner.at_semihosting_call() {
+            Ok(at_call) => at_call,
+            Err(error) => {
+                // The core is halted, also when its memory is not readable. The next read tries again.
+                tracing::warn!("Could not check a breakpoint for a semihosting call: {error}");
+                return Ok(None);
+            }
+        };
+        // Decoding changes the registers, so a failed attempt must not run again. The hook of the
+        // debug sequence can also read the status.
+        self.inner.common_state_mut().semihosting_command = Some(None);
+        if !at_call {
+            return Ok(None);
+        }
+        let command = self.decode_semihosting_call()?;
+
+        // The hook can also have resumed the core.
+        let current = &mut self.inner.common_state_mut().semihosting_command;
+        if current.is_some() {
+            *current = Some(command);
+        }
+        Ok(command)
+    }
+
+    /// Decodes the semihosting call that halted the core. Returns `None` if the debug sequence of
+    /// the target handled it.
+    fn decode_semihosting_call(&mut self) -> Result<Option<SemihostingCommand>, Error> {
+        let command = decode_semihosting_syscall(self)?;
+        let SemihostingCommand::Unknown(details) = command else {
+            return Ok(Some(command));
+        };
+
+        // The sequence of the target can be for another architecture than this core.
+        let target = self.target;
+        match (&target.debug_sequence, self.architecture()) {
+            (DebugSequence::Riscv(sequence), Architecture::Riscv) => {
+                sequence.on_unknown_semihosting_command(self, details)
+            }
+            (DebugSequence::Xtensa(sequence), Architecture::Xtensa) => {
+                sequence.on_unknown_semihosting_command(self, details)
+            }
+            _ => Ok(Some(command)),
+        }
     }
 
     /// Read the value of a core register.

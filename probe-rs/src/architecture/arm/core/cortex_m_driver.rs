@@ -4,15 +4,15 @@ use super::{
     CortexMState, Dfsr,
     armv7m::{FpCtrl, FpRev1CompX},
     cortex_m::{
-        self, Dhcsr, IdPfr1, Mvfr0, check_for_semihosting, clear_dfsr_if_set,
-        clear_step_before_reset, exit_halt, read_debug_status,
+        self, Dhcsr, IdPfr1, Mvfr0, clear_dfsr_if_set, clear_step_before_reset, exit_halt,
+        read_debug_status,
     },
     instruction_size_at_pc,
     registers::cortex_m::{FP, PC, RA, SP, XPSR},
 };
 use crate::{
-    Architecture, BreakpointCause, CoreInformation, CoreInterface, CoreRegister, CoreStatus,
-    CoreType, HaltReason, InstructionSet, MemoryInterface, MemoryMappedRegister,
+    Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, HaltReason, InstructionSet,
+    MemoryInterface, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface, sequences::ArmDebugSequence},
     core::{
         CommonCoreState, CoreDriver, CoreRegisters, RegisterId, RegisterValue, VectorCatchCondition,
@@ -191,8 +191,7 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
         }
 
         if let Some(dfsr) = dfsr {
-            let mut reason = dfsr.halt_reason();
-            reason = self.state.resolve_halt_reason(reason);
+            let reason = self.state.resolve_halt_reason(dfsr.halt_reason());
 
             // Clear bits from Dfsr register
             clear_dfsr_if_set(&mut *self.memory, dfsr)?;
@@ -215,19 +214,9 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
                 );
             }
 
-            // Set the status so any semihosting operations will know we're halted
+            // A new halt reason can come from a reset of the halted core.
+            self.common.end_halt();
             self.set_core_status(CoreStatus::Halted(reason));
-
-            if let HaltReason::Breakpoint(_) = reason {
-                self.state.semihosting_command =
-                    check_for_semihosting(self.state.semihosting_command.take(), self)?;
-                if let Some(command) = self.state.semihosting_command {
-                    reason = HaltReason::Breakpoint(BreakpointCause::Semihosting(command));
-                }
-
-                // Set it again if it's changed
-                self.set_core_status(CoreStatus::Halted(reason));
-            }
 
             return Ok(CoreStatus::Halted(reason));
         }
@@ -243,7 +232,7 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
     }
 }
 
-impl<V: CortexMVariant> CoreInterface for CortexM<'_, V> {
+impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         if self.common.status.is_halted() {
             let val = cortex_m::read_core_reg(&mut *self.memory, address)?;
@@ -257,8 +246,7 @@ impl<V: CortexMVariant> CoreInterface for CortexM<'_, V> {
         if self.common.status.is_halted() {
             cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
             if address == self.program_counter().id() {
-                self.common.pc_written = true;
-                self.state.semihosting_command = None;
+                self.common.record_pc_write();
             }
             Ok(())
         } else {
@@ -305,9 +293,7 @@ impl<V: CortexMVariant> CoreInterface for CortexM<'_, V> {
     fn floating_point_register_count(&mut self) -> Result<usize, Error> {
         Ok(V::FLOATING_POINT_REGISTERS)
     }
-}
 
-impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -328,6 +314,23 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     fn status(&mut self) -> Result<CoreStatus, Error> {
         self.read_status(self.common.status.is_halted())
+    }
+
+    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+        if !matches!(
+            self.common.status,
+            CoreStatus::Halted(HaltReason::Breakpoint(_))
+        ) {
+            return Ok(false);
+        }
+        let pc = self.read_core_reg(PC.id())?.try_into()?;
+        let mut instruction = [0; 2];
+        self.read_8(pc, &mut instruction)?;
+        let instruction = u16::from_le_bytes(instruction);
+
+        tracing::debug!("Semihosting check pc={pc:#x} instruction={instruction:#06x}");
+
+        Ok(instruction == cortex_m::SEMIHOSTING_BKPT)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
@@ -355,7 +358,6 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn resume(&mut self) -> Result<(), Error> {
-        self.state.semihosting_command = None;
         self.state.clear_pending_step();
 
         exit_halt(&mut *self.memory, false)?;
@@ -367,9 +369,8 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn reset(&mut self) -> Result<(), Error> {
-        self.state.semihosting_command = None;
         self.state.clear_pending_step();
-        self.common.pc_written = false;
+        self.common.end_halt();
 
         clear_step_before_reset(&mut *self.memory, false)?;
 
@@ -388,7 +389,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         // This will halt the core after reset.
         self.reset_catch_set()?;
         self.state.clear_pending_step();
-        self.common.pc_written = false;
+        self.common.end_halt();
 
         clear_step_before_reset(&mut *self.memory, true)?;
 
@@ -455,11 +456,9 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
             self.halt(Duration::from_millis(100))?;
         }
 
-        self.state.semihosting_command = None;
-
         let pc = self.read_core_reg(self.program_counter().into())?;
 
-        self.common.pc_written = false;
+        self.common.end_halt();
 
         Ok(CoreInformation { pc: pc.try_into()? })
     }

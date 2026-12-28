@@ -2,8 +2,8 @@
 
 use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
-    CoreInterface, CoreRegister, CoreStatus, CoreType, Error, HaltReason, InstructionSet,
-    MemoryInterface, MemoryMappedRegister, Xlen,
+    CoreRegister, CoreStatus, CoreType, Error, HaltReason, InstructionSet, MemoryInterface,
+    MemoryMappedRegister, Xlen,
     architecture::riscv::sequences::RiscvDebugSequence,
     core::{
         Architecture, BreakpointCause, CoreInformation, CoreRegisters, RegisterId, RegisterValue,
@@ -11,8 +11,6 @@ use crate::{
     memory::{CoreMemoryInterface, valid_32bit_address},
     memory_mapped_bitfield_register,
     probe::DebugProbeError,
-    semihosting::decode_semihosting_syscall,
-    semihosting::{SemihostingCommand, UnknownCommandDetails},
 };
 use bitfield::bitfield;
 use communication_interface::{AbstractCommandErrorKind, RiscvCommunicationInterface, RiscvError};
@@ -60,16 +58,12 @@ fn repack_mcontrol64(raw: u64, ctrl: Mcontrol) -> u64 {
 
 // ── XlenMode trait ────────────────────────────────────────────────────────────
 
-mod sealed {
-    pub trait Sealed {}
-}
-
 /// Marker trait that distinguishes RV32 from RV64 operation.
 ///
 /// Implemented only by [`Xlen32`] and [`Xlen64`].  Methods on the trait encode
 /// all XLEN-dependent differences so that [`RiscvCore`] can be a single generic
 /// struct rather than two near-duplicate types.
-pub trait XlenMode: sealed::Sealed + 'static {
+pub(crate) trait XlenMode: 'static {
     /// The register width of this core.
     const XLEN: Xlen;
     /// Configure the communication interface for this XLEN (e.g. set 64-bit mode).
@@ -106,25 +100,14 @@ pub trait XlenMode: sealed::Sealed + 'static {
     fn build_new_exec_tdata1(trigger_type: u32, ctrl_low32: u32) -> u64;
     /// Validate a breakpoint address for this XLEN. RV32 restricts to 32 bits.
     fn validate_bp_address(addr: u64) -> Result<u64, Error>;
-    /// Handle an unknown semihosting command, potentially forwarding to the
-    /// debug sequence.  RV32 forwards to the sequence; RV64 returns it unchanged.
-    fn handle_unknown_semihosting(
-        core: &mut RiscvCore<Self>,
-        details: UnknownCommandDetails,
-    ) -> Result<Option<SemihostingCommand>, Error>
-    where
-        Self: Sized;
 }
 
 // ── Concrete XLEN markers ─────────────────────────────────────────────────────
 
 /// Marker type selecting 32-bit RISC-V operation.
-pub struct Xlen32;
+pub(crate) struct Xlen32;
 /// Marker type selecting 64-bit RISC-V operation.
-pub struct Xlen64;
-
-impl sealed::Sealed for Xlen32 {}
-impl sealed::Sealed for Xlen64 {}
+pub(crate) struct Xlen64;
 
 impl XlenMode for Xlen32 {
     const XLEN: Xlen = Xlen::X32;
@@ -191,15 +174,6 @@ impl XlenMode for Xlen32 {
     fn validate_bp_address(addr: u64) -> Result<u64, Error> {
         valid_32bit_address(addr).map(u64::from)
     }
-
-    fn handle_unknown_semihosting(
-        core: &mut RiscvCore<Xlen32>,
-        details: UnknownCommandDetails,
-    ) -> Result<Option<SemihostingCommand>, Error> {
-        core.sequence
-            .clone()
-            .on_unknown_semihosting_command(core, details)
-    }
 }
 
 impl XlenMode for Xlen64 {
@@ -258,13 +232,6 @@ impl XlenMode for Xlen64 {
     fn validate_bp_address(addr: u64) -> Result<u64, Error> {
         Ok(addr)
     }
-
-    fn handle_unknown_semihosting(
-        _core: &mut RiscvCore<Xlen64>,
-        details: UnknownCommandDetails,
-    ) -> Result<Option<SemihostingCommand>, Error> {
-        Ok(Some(SemihostingCommand::Unknown(details)))
-    }
 }
 
 // ── Generic core struct ───────────────────────────────────────────────────────
@@ -273,7 +240,7 @@ impl XlenMode for Xlen64 {
 ///
 /// Use the type aliases [`Riscv32`] and [`Riscv64`] instead of naming this
 /// type directly.
-pub struct RiscvCore<'state, X: XlenMode> {
+pub(crate) struct RiscvCore<'state, X: XlenMode> {
     interface: RiscvCommunicationInterface<'state>,
     state: &'state mut RiscvCoreState,
     /// The state of the core that is the same for every architecture.
@@ -283,9 +250,9 @@ pub struct RiscvCore<'state, X: XlenMode> {
 }
 
 /// An interface to operate a 32-bit RISC-V (RV32) core.
-pub type Riscv32<'state> = RiscvCore<'state, Xlen32>;
+pub(crate) type Riscv32<'state> = RiscvCore<'state, Xlen32>;
 /// An interface to operate a 64-bit RISC-V (RV64) core.
-pub type Riscv64<'state> = RiscvCore<'state, Xlen64>;
+pub(crate) type Riscv64<'state> = RiscvCore<'state, Xlen64>;
 
 // ── Constructors (XLEN-specific) ──────────────────────────────────────────────
 
@@ -353,16 +320,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
 
             let reason = match dcsr.cause() {
                 // An ebreak instruction was hit
-                1 => {
-                    if let Some(cmd) = self.check_for_semihosting()? {
-                        HaltReason::Breakpoint(BreakpointCause::Semihosting(cmd))
-                    } else {
-                        HaltReason::Breakpoint(BreakpointCause::Software)
-                    }
-                    // TODO: Add testcase to probe-rs-debugger-test to validate
-                    //       semihosting exit/abort work and unknown semihosting
-                    //       operations are skipped
-                }
+                1 => HaltReason::Breakpoint(BreakpointCause::Software),
                 // Trigger module caused halt
                 2 => HaltReason::Breakpoint(BreakpointCause::Hardware),
                 // Debugger requested a halt
@@ -391,64 +349,9 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
     }
 
     fn resume_core(&mut self) -> Result<(), Error> {
-        self.state.semihosting_command = None;
         self.interface.resume_core()?;
         self.common.set_status(CoreStatus::Running);
         Ok(())
-    }
-
-    /// Check if the current breakpoint is a semihosting call.
-    ///
-    /// The Riscv Semihosting Specification, specifies the following sequence of instructions,
-    /// to trigger a semihosting call:
-    /// <https://github.com/riscv-software-src/riscv-semihosting/blob/main/riscv-semihosting-spec.adoc>
-    fn check_for_semihosting(&mut self) -> Result<Option<SemihostingCommand>, Error> {
-        const TRAP_INSTRUCTIONS: [u32; 3] = [
-            0x01f01013, // slli x0, x0, 0x1f (Entry NOP)
-            0x00100073, // ebreak (Break to debugger)
-            0x40705013, // srai x0, x0, 7 (NOP encoding the semihosting call number 7)
-        ];
-
-        // We only want to decode the semihosting command once, since answering
-        // it might change some of the registers.
-        if let Some(command) = self.state.semihosting_command {
-            return Ok(Some(command));
-        }
-
-        let pc: u64 = self.interface.read_csr(X::program_counter().id.0)?;
-
-        let command = if pc < 4 {
-            None
-        } else {
-            // Read the actual instructions, starting at the instruction before the ebreak (PC-4).
-            // The spec does not require the sequence to be word-aligned, and with compressed
-            // instructions it can start at any halfword.
-            let mut bytes = [0u8; 12];
-            self.read(pc - 4, &mut bytes)?;
-            let actual_instructions: [u32; 3] = std::array::from_fn(|i| {
-                u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
-            });
-
-            tracing::debug!(
-                "Semihosting check pc={pc:#x} instructions={0:#08x} {1:#08x} {2:#08x}",
-                actual_instructions[0],
-                actual_instructions[1],
-                actual_instructions[2]
-            );
-
-            if TRAP_INSTRUCTIONS == actual_instructions {
-                let syscall = decode_semihosting_syscall(self)?;
-                if let SemihostingCommand::Unknown(details) = syscall {
-                    X::handle_unknown_semihosting(self, details)?
-                } else {
-                    Some(syscall)
-                }
-            } else {
-                None
-            }
-        };
-        self.state.semihosting_command = command;
-        Ok(command)
     }
 
     fn determine_number_of_hardware_breakpoints(&mut self) -> Result<u32, RiscvError> {
@@ -554,80 +457,11 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
             Ok(value)
         })
     }
-
-    /// Sets trigger `bp_unit_index` to halt the core when it executes the instruction at `addr`.
-    pub fn set_hw_breakpoint(&mut self, bp_unit_index: usize, addr: u64) -> Result<(), Error> {
-        let addr = X::validate_bp_address(addr)?;
-
-        const TSELECT: u16 = 0x7a0;
-        const TDATA1: u16 = 0x7a1;
-        const TDATA2: u16 = 0x7a2;
-
-        tracing::info!("Setting breakpoint {} at {:#x}", bp_unit_index, addr);
-
-        // select requested trigger
-        self.interface.write_csr(TSELECT, bp_unit_index as u64)?;
-
-        // Verify the trigger is a supported type for execution breakpoints:
-        // type 2 = mcontrol (spec 0.13), type 6 = mcontrol6 (spec 1.0).
-        let (trigger_type, _) = X::unpack_tdata1(self.interface.read_csr(TDATA1)?);
-        if trigger_type != 2 && trigger_type != 6 {
-            return Err(RiscvError::UnexpectedTriggerType(trigger_type).into());
-        }
-
-        // Build the control word. Bits 0–15 are position-compatible between
-        // mcontrol and mcontrol6, so a single Mcontrol value covers both.
-        let mut instruction_breakpoint = Mcontrol(0);
-        // Enter debug mode on trigger fire
-        instruction_breakpoint.set_action(1);
-        // Exact address match
-        instruction_breakpoint.set_match(0);
-        instruction_breakpoint.set_m(true);
-        instruction_breakpoint.set_u(true);
-        // Trigger on instruction fetch
-        instruction_breakpoint.set_execute(true);
-        // Match on address, not data value
-        instruction_breakpoint.set_select(false);
-
-        let tdata1_val = X::build_new_exec_tdata1(trigger_type, instruction_breakpoint.0);
-
-        self.interface.write_csr(TDATA1, 0)?;
-        self.interface.write_csr(TDATA2, addr)?;
-        self.interface.write_csr(TDATA1, tdata1_val)?;
-
-        Ok(())
-    }
-
-    /// Clears trigger `unit_index`. A running core is halted for the change, and resumed after.
-    pub fn clear_hw_breakpoint(&mut self, unit_index: usize) -> Result<(), Error> {
-        // This can be called w/o halting the core via Session::new -
-        // temporarily halt if not halted.
-        tracing::info!("Clearing breakpoint {}", unit_index);
-
-        let was_running = !self.core_halted()?;
-        if was_running {
-            self.halt(Duration::from_millis(100))?;
-        }
-
-        const TSELECT: u16 = 0x7a0;
-        const TDATA1: u16 = 0x7a1;
-        const TDATA2: u16 = 0x7a2;
-
-        self.interface.write_csr(TSELECT, unit_index as u64)?;
-        self.interface.write_csr(TDATA1, 0)?;
-        self.interface.write_csr(TDATA2, 0)?;
-
-        if was_running {
-            self.resume_core()?;
-        }
-
-        Ok(())
-    }
 }
 
-// ── CoreInterface and CoreDriver implementations ─────────────────────────────
+// ── CoreDriver implementation ─────────────────────────────
 
-impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
+impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         self.with_fpu_for(address, |interface| interface.read_csr(address.0))
             .map(X::csr_to_register_value)
@@ -638,8 +472,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         let v = X::register_value_to_csr(value)?;
         self.with_fpu_for(address, |interface| interface.write_csr(address.0, v))?;
         if address == self.program_counter().id() {
-            self.common.pc_written = true;
-            self.state.semihosting_command = None;
+            self.common.record_pc_write();
         }
         Ok(())
     }
@@ -698,9 +531,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
             InstructionSet::Riscv { f: true, .. }
         ))
     }
-}
 
-impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn common_state(&self) -> &CommonCoreState {
         self.common
     }
@@ -719,7 +550,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn core_halted(&mut self) -> Result<bool, Error> {
         let halted = self.interface.core_halted()?;
         if !halted {
-            self.common.pc_written = false;
+            self.common.end_halt();
         }
         Ok(halted)
     }
@@ -728,6 +559,46 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
         let status = self.read_status()?;
         self.common.set_status(status);
         Ok(status)
+    }
+
+    /// The RISC-V Semihosting Specification specifies the sequence of instructions that makes a
+    /// semihosting call:
+    /// <https://github.com/riscv-software-src/riscv-semihosting/blob/main/riscv-semihosting-spec.adoc>
+    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+        const TRAP_INSTRUCTIONS: [u32; 3] = [
+            0x01f01013, // slli x0, x0, 0x1f (Entry NOP)
+            0x00100073, // ebreak (Break to debugger)
+            0x40705013, // srai x0, x0, 7 (NOP encoding the semihosting call number 7)
+        ];
+
+        if self.common.status
+            != CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
+        {
+            return Ok(false);
+        }
+
+        let pc: u64 = self.interface.read_csr(X::program_counter().id.0)?;
+        if pc < 4 {
+            return Ok(false);
+        }
+
+        // Read the actual instructions, starting at the instruction before the ebreak (PC-4).
+        // The spec does not require the sequence to be word-aligned, and with compressed
+        // instructions it can start at any halfword.
+        let mut bytes = [0u8; 12];
+        self.read(pc - 4, &mut bytes)?;
+        let actual_instructions: [u32; 3] = std::array::from_fn(|i| {
+            u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
+        });
+
+        tracing::debug!(
+            "Semihosting check pc={pc:#x} instructions={0:#08x} {1:#08x} {2:#08x}",
+            actual_instructions[0],
+            actual_instructions[1],
+            actual_instructions[2]
+        );
+
+        Ok(actual_instructions == TRAP_INSTRUCTIONS)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
@@ -753,7 +624,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
             .reset_system_and_halt(&mut self.interface, timeout)?;
         // Chip reset clears hardware breakpoint state
         self.state.hw_breakpoints_enabled = false;
-        self.common.pc_written = false;
+        self.common.end_halt();
         self.on_halted()?;
         let pc = self.interface.read_csr(0x7b1)?;
         Ok(CoreInformation { pc })
@@ -801,9 +672,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
         if !matches!(
             self.common.status,
-            CoreStatus::Halted(HaltReason::Breakpoint(
-                BreakpointCause::Software | BreakpointCause::Semihosting(_)
-            ))
+            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
         ) {
             return Ok(None);
         }
@@ -939,12 +808,71 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
         Ok(())
     }
 
-    fn set_hw_breakpoint(&mut self, unit_index: usize, addr: u64) -> Result<(), Error> {
-        RiscvCore::set_hw_breakpoint(self, unit_index, addr)
+    fn set_hw_breakpoint(&mut self, bp_unit_index: usize, addr: u64) -> Result<(), Error> {
+        let addr = X::validate_bp_address(addr)?;
+
+        const TSELECT: u16 = 0x7a0;
+        const TDATA1: u16 = 0x7a1;
+        const TDATA2: u16 = 0x7a2;
+
+        tracing::info!("Setting breakpoint {} at {:#x}", bp_unit_index, addr);
+
+        // select requested trigger
+        self.interface.write_csr(TSELECT, bp_unit_index as u64)?;
+
+        // Verify the trigger is a supported type for execution breakpoints:
+        // type 2 = mcontrol (spec 0.13), type 6 = mcontrol6 (spec 1.0).
+        let (trigger_type, _) = X::unpack_tdata1(self.interface.read_csr(TDATA1)?);
+        if trigger_type != 2 && trigger_type != 6 {
+            return Err(RiscvError::UnexpectedTriggerType(trigger_type).into());
+        }
+
+        // Build the control word. Bits 0–15 are position-compatible between
+        // mcontrol and mcontrol6, so a single Mcontrol value covers both.
+        let mut instruction_breakpoint = Mcontrol(0);
+        // Enter debug mode on trigger fire
+        instruction_breakpoint.set_action(1);
+        // Exact address match
+        instruction_breakpoint.set_match(0);
+        instruction_breakpoint.set_m(true);
+        instruction_breakpoint.set_u(true);
+        // Trigger on instruction fetch
+        instruction_breakpoint.set_execute(true);
+        // Match on address, not data value
+        instruction_breakpoint.set_select(false);
+
+        let tdata1_val = X::build_new_exec_tdata1(trigger_type, instruction_breakpoint.0);
+
+        self.interface.write_csr(TDATA1, 0)?;
+        self.interface.write_csr(TDATA2, addr)?;
+        self.interface.write_csr(TDATA1, tdata1_val)?;
+
+        Ok(())
     }
 
     fn clear_hw_breakpoint(&mut self, unit_index: usize) -> Result<(), Error> {
-        RiscvCore::clear_hw_breakpoint(self, unit_index)
+        // This can be called w/o halting the core via Session::new -
+        // temporarily halt if not halted.
+        tracing::info!("Clearing breakpoint {}", unit_index);
+
+        let was_running = !self.core_halted()?;
+        if was_running {
+            self.halt(Duration::from_millis(100))?;
+        }
+
+        const TSELECT: u16 = 0x7a0;
+        const TDATA1: u16 = 0x7a1;
+        const TDATA2: u16 = 0x7a2;
+
+        self.interface.write_csr(TSELECT, unit_index as u64)?;
+        self.interface.write_csr(TDATA1, 0)?;
+        self.interface.write_csr(TDATA2, 0)?;
+
+        if was_running {
+            self.resume_core()?;
+        }
+
+        Ok(())
     }
 
     fn hw_breakpoints_enabled(&self) -> bool {
@@ -987,9 +915,6 @@ pub struct RiscvCoreState {
 
     hw_breakpoints: Option<u32>,
 
-    /// The semihosting command that was decoded at the current program counter
-    semihosting_command: Option<SemihostingCommand>,
-
     /// The instruction set from `misa`, or `None` if `misa` was not read yet.
     instruction_set: Option<InstructionSet>,
 }
@@ -999,7 +924,6 @@ impl RiscvCoreState {
         Self {
             hw_breakpoints_enabled: false,
             hw_breakpoints: None,
-            semihosting_command: None,
             instruction_set: None,
         }
     }

@@ -6,7 +6,6 @@ use crate::{
     CoreStatus, Error, HaltReason, InstructionSet,
     core::{BreakpointCause, CommonCoreState, CoreDriver, RegisterValue},
     memory_mapped_bitfield_register,
-    semihosting::SemihostingCommand,
 };
 
 use super::memory::ArmMemoryInterface;
@@ -142,9 +141,6 @@ pub struct CortexMState {
 
     fp_present: bool,
 
-    /// The semihosting command that was decoded at the current program counter
-    semihosting_command: Option<SemihostingCommand>,
-
     /// Set after issuing `C_STEP` until `CoreDriver::status()` reads the halt from DFSR.
     /// Cortex-M DFSR.HALTED is set for halt requests from both `C_HALT` and `C_STEP`, but it cannot
     /// be determined from registers alone which was the cause.
@@ -163,7 +159,6 @@ impl CortexMState {
             initialized: false,
             hw_breakpoints_enabled: false,
             fp_present: false,
-            semihosting_command: None,
             pending_step: false,
             vector_catches: 0,
         }
@@ -180,8 +175,7 @@ impl CortexMState {
         self.hw_breakpoints_enabled = false;
         common.set_status(CoreStatus::Unknown);
         // The core was reset, so its program counter no longer holds the written value.
-        common.pc_written = false;
-        self.semihosting_command = None;
+        common.end_halt();
         self.pending_step = false;
     }
 
@@ -232,8 +226,8 @@ pub struct CortexARState {
     // Number of floating point registers
     fp_reg_count: usize,
 
-    // Cached semihosting command (for A/R-profile semihosting)
-    pub(crate) semihosting_command: Option<SemihostingCommand>,
+    // Whether a semihosting call halted the core. Resuming then returns from the exception.
+    pub(crate) at_semihosting_call: bool,
 
     /// The address of the instruction that the last step executed in Thumb state, until the core
     /// resumes or resets.
@@ -251,8 +245,8 @@ impl CortexARState {
             is_64_bit: false,
             register_cache: vec![],
             fp_reg_count: 0,
-            semihosting_command: None,
             stepped_thumb_address: None,
+            at_semihosting_call: false,
             catch_hardfault: false,
             catch_hlt: false,
         }

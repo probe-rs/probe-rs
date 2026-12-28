@@ -1,7 +1,8 @@
 //! Debug sequences to operate special requirements RISC-V targets.
 
+use crate::Core;
+use crate::architecture::riscv::Dmcontrol;
 use crate::architecture::riscv::communication_interface::RiscvError;
-use crate::architecture::riscv::{Dmcontrol, Riscv32};
 use crate::config::MemoryRegion;
 use crate::semihosting::{SemihostingCommand, UnknownCommandDetails};
 
@@ -81,7 +82,7 @@ pub trait RiscvDebugSequence: Send + Sync + Debug {
     /// if the command was fully handled.
     fn on_unknown_semihosting_command(
         &self,
-        _interface: &mut Riscv32,
+        _core: &mut Core<'_>,
         details: UnknownCommandDetails,
     ) -> Result<Option<SemihostingCommand>, crate::Error> {
         Ok(Some(SemihostingCommand::Unknown(details)))
