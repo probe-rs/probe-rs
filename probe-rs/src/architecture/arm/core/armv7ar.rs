@@ -1,7 +1,7 @@
 //! Register types and the core interface for armv7-a and armv7-r
 
 use super::{
-    CortexARState,
+    BAS_LOWER_HALFWORD, BAS_WORD, CortexARState, breakpoint_offset, byte_address_select,
     instructions::aarch32::{
         build_ldc, build_mcr, build_mov, build_mrc, build_mrs, build_mrs_spsr, build_msr,
         build_stc, build_vmov, build_vmrs, build_vmsr,
@@ -13,6 +13,7 @@ use super::{
         },
         cortex_m::{FP, PC, RA, SP, XPSR},
     },
+    thumb_byte_address_select, thumb_pc,
 };
 use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
@@ -457,10 +458,9 @@ impl<'probe> Armv7ar<'probe> {
     /// Without this, a breakpoint on the lower halfword also halts the core on the upper one, and
     /// the core can not leave the upper one.
     fn narrow_breakpoints_at_pc(&mut self) -> Result<(), Error> {
-        if !matches!(self.instruction_set()?, InstructionSet::Thumb2) {
+        let Some(pc) = thumb_pc(self)? else {
             return Ok(());
-        }
-        let pc: u32 = self.read_core_reg(PC.id())?.try_into()?;
+        };
 
         for bp_unit_index in 0..self.available_breakpoint_units()? {
             let offset = u64::from(bp_unit_index) * size_of::<u32>() as u64;
@@ -838,45 +838,20 @@ pub(crate) fn core_halted(
     Ok(dbgdscr.halted())
 }
 
-/// Byte address select of a breakpoint on an ARM instruction.
-const BAS_WORD: u32 = 0b1111;
-/// Byte address select of a breakpoint on the Thumb instruction in the lower halfword.
-const BAS_LOWER_HALFWORD: u32 = 0b0011;
-/// Byte address select of a breakpoint on the Thumb instruction in the upper halfword.
-const BAS_UPPER_HALFWORD: u32 = 0b1100;
-
-/// Returns the byte address select of a breakpoint on the Thumb instruction at `address`.
-fn thumb_byte_address_select(address: u32) -> u32 {
-    if address & 0b10 != 0 {
-        BAS_UPPER_HALFWORD
-    } else {
-        BAS_LOWER_HALFWORD
-    }
-}
-
 /// Set and enable a specific breakpoint. If the breakpoint is in use, it
 /// will be cleared.
-///
-/// The instruction set of the code at `addr` is not known here. An address in the lower halfword of
-/// a word matches the whole word, as ARM instructions need. In Thumb code, this also matches the
-/// upper halfword, until [`Armv7ar::narrow_breakpoints_at_pc`] corrects it.
 pub(crate) fn set_hw_breakpoint(
     memory: &mut dyn ArmMemoryInterface,
     base_address: u64,
     bp_unit_index: usize,
     addr: u32,
 ) -> Result<(), ArmError> {
-    let byte_address_select = if addr & 0b10 != 0 {
-        BAS_UPPER_HALFWORD
-    } else {
-        BAS_WORD
-    };
     write_hw_breakpoint(
         memory,
         base_address,
         bp_unit_index,
         addr,
-        byte_address_select,
+        byte_address_select(addr),
     )
 }
 
@@ -942,11 +917,7 @@ pub(crate) fn get_hw_breakpoint(
     if !bp_control.e() {
         return Ok(None);
     }
-    Ok(Some(if bp_control.bas() == BAS_UPPER_HALFWORD {
-        bp_value + 2
-    } else {
-        bp_value
-    }))
+    Ok(Some(bp_value + breakpoint_offset(bp_control.bas())))
 }
 
 fn check_and_clear_data_abort(
@@ -3145,6 +3116,17 @@ mod test {
             dbgbcr.into(),
         );
 
+        // A word aligned address matches the whole word
+        dbgbcr.set_bas(0b1111);
+        probe.expected_write(
+            Dbgbvr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap() + 4,
+            0x2344,
+        );
+        probe.expected_write(
+            Dbgbcr::get_mmio_address_from_base(TEST_BASE_ADDRESS).unwrap() + 4,
+            dbgbcr.into(),
+        );
+
         let mock_mem = Box::new(probe) as _;
 
         let mut armv7ar = Armv7ar::new(
@@ -3158,6 +3140,7 @@ mod test {
         .unwrap();
 
         armv7ar.set_hw_breakpoint(0, BP_VALUE).unwrap();
+        armv7ar.set_hw_breakpoint(1, 0x2344).unwrap();
     }
 
     #[test]

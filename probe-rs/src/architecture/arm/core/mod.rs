@@ -286,6 +286,54 @@ pub(crate) fn update_core_status<
     common.set_status(new_status);
 }
 
+/// Byte address select of a breakpoint on an A32 or A64 instruction.
+const BAS_WORD: u32 = 0b1111;
+/// Byte address select of a breakpoint on the Thumb instruction in the lower halfword.
+const BAS_LOWER_HALFWORD: u32 = 0b0011;
+/// Byte address select of a breakpoint on the Thumb instruction in the upper halfword.
+const BAS_UPPER_HALFWORD: u32 = 0b1100;
+
+/// Returns the byte address select of a breakpoint on the Thumb instruction at `address`.
+fn thumb_byte_address_select(address: u32) -> u32 {
+    if address & 0b10 != 0 {
+        BAS_UPPER_HALFWORD
+    } else {
+        BAS_LOWER_HALFWORD
+    }
+}
+
+/// Returns the byte address select of a breakpoint at `address`, where the instruction set of the
+/// code is not known.
+///
+/// An address in the lower halfword of a word matches the whole word, as A32 and A64 instructions
+/// need. In Thumb code, this also matches the upper halfword, so the drivers narrow the breakpoint
+/// when the core resumes from that word in Thumb state.
+fn byte_address_select(address: u32) -> u32 {
+    if address & 0b10 != 0 {
+        BAS_UPPER_HALFWORD
+    } else {
+        BAS_WORD
+    }
+}
+
+/// Returns the offset in the word of the instruction that a breakpoint matches.
+fn breakpoint_offset(byte_address_select: u32) -> u32 {
+    if byte_address_select == BAS_UPPER_HALFWORD {
+        2
+    } else {
+        0
+    }
+}
+
+/// Returns the program counter of the halted core, if the core is in Thumb state.
+fn thumb_pc(core: &mut dyn CoreDriver) -> Result<Option<u32>, Error> {
+    if !matches!(core.instruction_set()?, InstructionSet::Thumb2) {
+        return Ok(None);
+    }
+    let pc: u32 = core.read_core_reg(core.program_counter().id)?.try_into()?;
+    Ok(Some(pc))
+}
+
 /// Returns the size in bytes of the instruction at the program counter of `core`, if
 /// `is_breakpoint` accepts it.
 fn instruction_size_at_pc(
