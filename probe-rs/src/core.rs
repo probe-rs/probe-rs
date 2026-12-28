@@ -7,7 +7,7 @@ use crate::{
 };
 pub use probe_rs_target::Architecture;
 use probe_rs_target::MemoryRegion;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) mod core_state;
 pub mod core_status;
@@ -142,6 +142,13 @@ pub(crate) trait CoreDriver: MemoryInterface {
         Ok(false)
     }
 
+    /// Checks whether a breakpoint halted the core on an instruction that it is not set on. If so,
+    /// changes the breakpoint, so that it does not halt the core there again, and returns `true`.
+    /// The core stays halted.
+    fn clear_false_halt(&mut self) -> Result<bool, Error> {
+        Ok(false)
+    }
+
     /// Try to halt the core. This function ensures the core is actually halted, and
     /// returns a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) otherwise.
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error>;
@@ -249,6 +256,10 @@ pub(crate) struct CommonCoreState {
     /// the core has no call for the host. `None` until [`Core::status`] checks the breakpoint.
     /// Decoded once per halt, because the answer to a call changes the registers.
     semihosting_command: Option<Option<SemihostingCommand>>,
+
+    /// Whether the core ran since [`Core`] last checked a halt with
+    /// [`CoreDriver::clear_false_halt`].
+    halt_unchecked: bool,
 }
 
 impl CommonCoreState {
@@ -259,6 +270,7 @@ impl CommonCoreState {
             status: CoreStatus::Unknown,
             pc_written: false,
             semihosting_command: None,
+            halt_unchecked: false,
         }
     }
 
@@ -267,6 +279,7 @@ impl CommonCoreState {
     pub(crate) fn set_status(&mut self, status: CoreStatus) {
         if !status.is_halted() {
             self.end_halt();
+            self.halt_unchecked = true;
         }
         self.status = status;
     }
@@ -298,6 +311,7 @@ impl CommonCoreState {
             status,
             pc_written: false,
             semihosting_command: None,
+            halt_unchecked: false,
         }
     }
 }
@@ -351,20 +365,52 @@ impl<'probe> Core<'probe> {
     /// a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) error will be returned.
     #[tracing::instrument(skip(self))]
     pub fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
-        self.inner.wait_for_core_halted(timeout)
+        let start = Instant::now();
+        loop {
+            self.inner
+                .wait_for_core_halted(timeout.saturating_sub(start.elapsed()))?;
+            if !self.resume_from_false_halt()? {
+                return Ok(());
+            }
+        }
     }
 
     /// Check if the core is halted. If the core does not halt on its own,
     /// a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) error will be returned.
     pub fn core_halted(&mut self) -> Result<bool, Error> {
-        self.inner.core_halted()
+        if !self.inner.core_halted()? {
+            self.inner.common_state_mut().halt_unchecked = true;
+            return Ok(false);
+        }
+        Ok(!self.resume_from_false_halt()?)
+    }
+
+    /// Resumes the core if it halted on an instruction that no breakpoint is set on. Returns
+    /// whether it resumed the core.
+    ///
+    /// Only checks the first halt after the core ran: a step or a halt request can also end next to
+    /// a breakpoint.
+    fn resume_from_false_halt(&mut self) -> Result<bool, Error> {
+        if !self.inner.common_state().halt_unchecked {
+            return Ok(false);
+        }
+        // The core did not halt at a program counter that was written.
+        if !self.pc_written() && self.inner.clear_false_halt()? {
+            tracing::debug!("No breakpoint is set where the core halted, resuming it");
+            self.inner.resume()?;
+            return Ok(true);
+        }
+        self.inner.common_state_mut().halt_unchecked = false;
+        Ok(false)
     }
 
     /// Try to halt the core. This function ensures the core is actually halted, and
     /// returns a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) otherwise.
     #[tracing::instrument(skip(self))]
     pub fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.inner.halt(timeout)
+        let info = self.inner.halt(timeout)?;
+        self.inner.common_state_mut().halt_unchecked = false;
+        Ok(info)
     }
 
     /// Continue to execute instructions. A halted core first executes the instruction of a
@@ -393,7 +439,9 @@ impl<'probe> Core<'probe> {
     #[tracing::instrument(skip(self))]
     pub fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.inner.common_state_mut().semihosting_command = None;
-        self.inner.reset_and_halt(timeout)
+        let info = self.inner.reset_and_halt(timeout)?;
+        self.inner.common_state_mut().halt_unchecked = false;
+        Ok(info)
     }
 
     /// Steps one instruction and then enters halted state again. A breakpoint instruction that
@@ -473,7 +521,12 @@ impl<'probe> Core<'probe> {
     /// Returns the current status of the core.
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn status(&mut self) -> Result<CoreStatus, Error> {
-        let status = self.inner.status()?;
+        let status = loop {
+            let status = self.inner.status()?;
+            if !status.is_halted() || !self.resume_from_false_halt()? {
+                break status;
+            }
+        };
         if let CoreStatus::Halted(HaltReason::Breakpoint(_)) = status
             && let Some(command) = self.semihosting_command()?
         {
@@ -794,6 +847,13 @@ impl<'probe> Core<'probe> {
 pub(crate) fn step_without_breakpoints(
     core: &mut dyn CoreDriver,
 ) -> Result<CoreInformation, Error> {
+    /// The halt after a step is not a false halt.
+    fn step_instruction(core: &mut dyn CoreDriver) -> Result<CoreInformation, Error> {
+        let info = core.step_instruction()?;
+        core.common_state_mut().halt_unchecked = false;
+        Ok(info)
+    }
+
     let pc: u64 = core.read_core_reg(core.program_counter().id)?.try_into()?;
     let breakpoints = match core.hw_breakpoints() {
         Ok(breakpoints) => breakpoints,
@@ -802,7 +862,7 @@ pub(crate) fn step_without_breakpoints(
             // patch.
             tracing::debug!("Turning all breakpoints off for a step: {error}");
             core.enable_breakpoints(false)?;
-            let stepped = core.step_instruction();
+            let stepped = step_instruction(core);
             core.enable_breakpoints(true)?;
             return stepped;
         }
@@ -817,7 +877,7 @@ pub(crate) fn step_without_breakpoints(
     for &unit in &units {
         core.clear_hw_breakpoint(unit)?;
     }
-    let stepped = core.step_instruction();
+    let stepped = step_instruction(core);
     for &unit in &units {
         core.set_hw_breakpoint(unit, pc)?;
     }
