@@ -510,30 +510,6 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         Ok(tselect_index as u32)
     }
 
-    /// Returns the size in bytes of the breakpoint instruction at `address`, or `None` if another
-    /// instruction is there.
-    fn breakpoint_instruction_size(&mut self, address: u64) -> Result<Option<usize>, Error> {
-        // Not every core supports 16-bit memory access, so read whole words. With compressed
-        // instructions, a 4-byte instruction can start in the upper half of a word.
-        let word_address = address & !3;
-        let mut instruction = self.read_word_32(word_address)?;
-        if address & 2 != 0 {
-            instruction >>= 16;
-            let is_compressed = instruction & 0x3 != 0x3;
-            if !is_compressed {
-                instruction |= self.read_word_32(word_address + 4)? << 16;
-            }
-        }
-
-        Ok(if instruction == assembly::EBREAK {
-            Some(4)
-        } else if instruction & 0xFFFF == assembly::C_EBREAK {
-            Some(2)
-        } else {
-            None
-        })
-    }
-
     fn on_halted(&mut self) -> Result<(), Error> {
         let status = self.status()?;
         tracing::debug!("Core halted: {:#?}", status);
@@ -663,6 +639,7 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
         self.with_fpu_for(address, |interface| interface.write_csr(address.0, v))?;
         if address == self.program_counter().id() {
             self.common.pc_written = true;
+            self.state.semihosting_command = None;
         }
         Ok(())
     }
@@ -725,6 +702,10 @@ impl<X: XlenMode> CoreInterface for RiscvCore<'_, X> {
 
 impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn common_state(&self) -> &CommonCoreState {
+        self.common
+    }
+
+    fn common_state_mut(&mut self) -> &mut CommonCoreState {
         self.common
     }
 
@@ -817,7 +798,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
         Ok(CoreInformation { pc: pc.try_into()? })
     }
 
-    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+    fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
         if !matches!(
             self.common.status,
             CoreStatus::Halted(HaltReason::Breakpoint(
@@ -826,22 +807,27 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
         ) {
             return Ok(None);
         }
+        let address: u64 = self.read_core_reg(self.program_counter().id)?.try_into()?;
 
-        // `dcsr.cause` stays after a skip, so check that the PC is still on a breakpoint
-        // instruction.
-        let mut debug_pc = self.read_core_reg(RegisterId(0x7b1))?;
-        let Some(size) = self.breakpoint_instruction_size(debug_pc.try_into()?)? else {
-            return Ok(None);
-        };
+        // Not every core supports 16-bit memory access, so read whole words. With compressed
+        // instructions, a 4-byte instruction can start in the upper half of a word.
+        let word_address = address & !3;
+        let mut instruction = self.read_word_32(word_address)?;
+        if address & 2 != 0 {
+            instruction >>= 16;
+            let is_compressed = instruction & 0x3 != 0x3;
+            if !is_compressed {
+                instruction |= self.read_word_32(word_address + 4)? << 16;
+            }
+        }
 
-        debug_pc.increment_address(size)?;
-        self.write_core_reg(RegisterId(0x7b1), debug_pc)?;
-        self.state.semihosting_command = None;
-        self.common.pc_written = false;
-
-        Ok(Some(CoreInformation {
-            pc: debug_pc.try_into()?,
-        }))
+        Ok(if instruction == assembly::EBREAK {
+            Some(4)
+        } else if instruction & 0xFFFF == assembly::C_EBREAK {
+            Some(2)
+        } else {
+            None
+        })
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {

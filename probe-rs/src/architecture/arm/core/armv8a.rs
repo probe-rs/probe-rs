@@ -8,9 +8,9 @@ use super::{
     },
     registers::{aarch32::AARCH32_WITH_FP_32_CORE_REGISTERS, aarch64::AARCH64_CORE_REGISTERS},
 };
-use crate::core::{CommonCoreState, CoreDriver};
+use crate::core::{BreakpointCause, CommonCoreState, CoreDriver};
 use crate::{
-    Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType,
+    Architecture, CoreInformation, CoreInterface, CoreRegister, CoreStatus, CoreType, HaltReason,
     InstructionSet, MemoryInterface,
     architecture::arm::{
         ArmError, DapAccess, FullyQualifiedApAddress,
@@ -1287,6 +1287,10 @@ impl CoreDriver for Armv8a<'_> {
         self.common
     }
 
+    fn common_state_mut(&mut self) -> &mut CommonCoreState {
+        self.common
+    }
+
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         // Wait until halted state is active again.
         let start = Instant::now();
@@ -1511,8 +1515,14 @@ impl CoreDriver for Armv8a<'_> {
         })
     }
 
-    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
-        Ok(None)
+    fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
+        if !matches!(
+            self.common.status,
+            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
+        ) {
+            return Ok(None);
+        }
+        super::instruction_size_at_pc(self, is_hlt_instruction)
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
@@ -1794,6 +1804,17 @@ impl MemoryInterface for Armv8a<'_> {
     fn flush(&mut self) -> Result<(), Error> {
         // Nothing to do - this runs through the CPU which automatically handles any caching
         Ok(())
+    }
+}
+
+/// Whether `instruction` is an `HLT`. `BRK` and `BKPT` raise an exception on ARMv8-A instead of
+/// halting the core.
+fn is_hlt_instruction(instruction_set: InstructionSet, instruction: u32) -> bool {
+    match instruction_set {
+        InstructionSet::A64 => instruction & 0xFFE0_001F == 0xD440_0000,
+        InstructionSet::A32 => instruction & 0xFFF0_00F0 == 0xE100_0070,
+        InstructionSet::Thumb2 => instruction & 0xFFC0 == 0xBA80,
+        _ => false,
     }
 }
 
@@ -3243,5 +3264,26 @@ mod test {
 
         assert!(matches!(error, ArmError::Probe(_)), "{error:?}");
         assert_eq!(dap.batches.last(), Some(&vec![(BD2::ADDRESS, Some(idle))]));
+    }
+
+    #[test]
+    fn recognises_hlt_in_each_instruction_set() {
+        for (instruction_set, instruction, expected) in [
+            (InstructionSet::A64, 0xD440_0000, true),  // hlt #0
+            (InstructionSet::A64, 0xD45E_0000, true),  // hlt #0xf000
+            (InstructionSet::A64, 0xD420_0000, false), // brk #0
+            (InstructionSet::A64, 0xD503_201F, false), // nop
+            (InstructionSet::A32, 0xE10F_0070, true),  // hlt #0xf000
+            (InstructionSet::A32, 0xE120_0070, false), // bkpt #0
+            (InstructionSet::Thumb2, 0xBABC, true),    // hlt #0x3c
+            (InstructionSet::Thumb2, 0xBE00, false),   // bkpt #0
+            (InstructionSet::Thumb2, 0xBAC0, false),   // revsh r0, r0
+        ] {
+            assert_eq!(
+                is_hlt_instruction(instruction_set, instruction),
+                expected,
+                "{instruction_set:?} {instruction:#x}"
+            );
+        }
     }
 }

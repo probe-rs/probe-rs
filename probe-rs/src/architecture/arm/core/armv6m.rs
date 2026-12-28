@@ -595,6 +595,7 @@ impl CoreInterface for Armv6m<'_> {
             super::cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
             if address == self.program_counter().id() {
                 self.common.pc_written = true;
+                self.state.semihosting_command = None;
             }
             Ok(())
         } else {
@@ -645,6 +646,10 @@ impl CoreInterface for Armv6m<'_> {
 
 impl CoreDriver for Armv6m<'_> {
     fn common_state(&self) -> &CommonCoreState {
+        self.common
+    }
+
+    fn common_state_mut(&mut self) -> &mut CommonCoreState {
         self.common
     }
 
@@ -801,14 +806,8 @@ impl CoreDriver for Armv6m<'_> {
         Ok(CoreInformation { pc: pc.try_into()? })
     }
 
-    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
-        let skipped = super::cortex_m::skip_breakpoint_instruction(self)?;
-        if skipped.is_some() {
-            self.state.semihosting_command = None;
-            // The next skip checks the instruction, so the old halt reason does no harm.
-            self.common.pc_written = false;
-        }
-        Ok(skipped)
+    fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
+        super::cortex_m::breakpoint_instruction_size(self)
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {

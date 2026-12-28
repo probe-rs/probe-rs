@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreStatus, HaltReason,
-    core::{BreakpointCause, CommonCoreState, RegisterValue},
+    CoreStatus, Error, HaltReason, InstructionSet,
+    core::{BreakpointCause, CommonCoreState, CoreDriver, RegisterValue},
     memory_mapped_bitfield_register,
     semihosting::SemihostingCommand,
 };
@@ -279,4 +279,30 @@ pub(crate) fn update_core_status<
         probe.deref_mut().update_core_status(new_status);
     }
     common.set_status(new_status);
+}
+
+/// Returns the size in bytes of the instruction at the program counter of `core`, if
+/// `is_breakpoint` accepts it.
+fn instruction_size_at_pc(
+    core: &mut dyn CoreDriver,
+    is_breakpoint: fn(InstructionSet, u32) -> bool,
+) -> Result<Option<usize>, Error> {
+    let pc: u64 = core.read_core_reg(core.program_counter().id)?.try_into()?;
+    let instruction_set = core.instruction_set()?;
+    let size = match instruction_set {
+        // The breakpoint instructions of T32 are 2 bytes long.
+        InstructionSet::Thumb2 => 2,
+        _ => 4,
+    };
+
+    let mut instruction = [0u8; 4];
+    if let Err(error) = core.read_8(pc, &mut instruction[..size]) {
+        // Do not skip an instruction that we could not read.
+        tracing::warn!(
+            "Could not read the instruction at {pc:#010x}, not advancing the PC: {error}"
+        );
+        return Ok(None);
+    }
+
+    Ok(is_breakpoint(instruction_set, u32::from_le_bytes(instruction)).then_some(size))
 }

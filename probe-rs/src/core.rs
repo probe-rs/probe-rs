@@ -95,6 +95,9 @@ pub(crate) trait CoreDriver: CoreInterface {
     /// Returns the state of the core that is the same for every architecture.
     fn common_state(&self) -> &CommonCoreState;
 
+    /// Returns the state of the core that is the same for every architecture.
+    fn common_state_mut(&mut self) -> &mut CommonCoreState;
+
     /// Wait until the core is halted. If the core does not halt on its own,
     /// a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) error will be returned.
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error>;
@@ -131,10 +134,11 @@ pub(crate) trait CoreDriver: CoreInterface {
     /// breakpoints off first.
     fn step_instruction(&mut self) -> Result<CoreInformation, Error>;
 
-    /// If the core halted on a breakpoint instruction at its program counter, moves the program
-    /// counter past that instruction without executing it, and returns the new program counter.
+    /// Returns the size in bytes of the breakpoint instruction that halted the core, or `None` if
+    /// something else halted it. The halt reason can be older than the last write of the program
+    /// counter, so this also checks that the program counter is on a breakpoint instruction.
     /// Read the status first: this uses the halt reason of the last status read.
-    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error>;
+    fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error>;
 
     /// Returns all the available breakpoint units of the core.
     fn available_breakpoint_units(&mut self) -> Result<u32, Error>;
@@ -345,11 +349,28 @@ impl<'probe> Core<'probe> {
     pub fn step(&mut self) -> Result<CoreInformation, Error> {
         if !self.pc_written() {
             self.read_halt_reason()?;
-            if let Some(info) = self.inner.skip_breakpoint_instruction()? {
+            if let Some(info) = self.skip_breakpoint_instruction()? {
                 return Ok(info);
             }
         }
         step_without_breakpoints(self.inner.as_mut())
+    }
+
+    /// Moves the program counter past the breakpoint instruction that halted the core, if there is
+    /// one, without executing it.
+    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+        let Some(size) = self.inner.breakpoint_instruction_size()? else {
+            return Ok(None);
+        };
+
+        let pc_register = self.program_counter().id;
+        let mut pc = self.inner.read_core_reg(pc_register)?;
+        pc.increment_address(size)?;
+        self.inner.write_core_reg(pc_register, pc)?;
+        // The core can be on another breakpoint now, which the next run or step must handle.
+        self.inner.common_state_mut().pc_written = false;
+
+        Ok(Some(CoreInformation { pc: pc.try_into()? }))
     }
 
     /// Reads the status if the last one that was read is not a halt. Returns whether the core is
@@ -371,7 +392,7 @@ impl<'probe> Core<'probe> {
     /// Executes the instruction of a breakpoint at the program counter, or skips a breakpoint
     /// instruction, so that resuming does not halt on the same breakpoint again.
     fn step_past_breakpoint(&mut self) -> Result<(), Error> {
-        if self.inner.skip_breakpoint_instruction()?.is_some() {
+        if self.skip_breakpoint_instruction()?.is_some() {
             return Ok(());
         }
         let pc = self.read_core_reg(self.program_counter())?;

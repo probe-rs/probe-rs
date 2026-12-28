@@ -53,7 +53,7 @@ enum CurrentInstruction {
     Semihosting(SemihostingCommand),
 
     /// A `break` or `break.n` of the given size in bytes, other than a semihosting `break`.
-    Break(u32),
+    Break(usize),
 
     /// `waiti`, which raises `PS.INTLEVEL` to the given level, then waits for an interrupt.
     /// The core does not single-step it.
@@ -421,6 +421,7 @@ impl CoreInterface for Xtensa<'_> {
             // A core that was running runs again after the write, which clears this.
             if address == this.program_counter().id() {
                 this.common.pc_written = true;
+                this.state.current_instruction = CurrentInstruction::Undecoded;
             }
 
             Ok(())
@@ -483,6 +484,10 @@ impl CoreInterface for Xtensa<'_> {
 
 impl CoreDriver for Xtensa<'_> {
     fn common_state(&self) -> &CommonCoreState {
+        self.common
+    }
+
+    fn common_state_mut(&mut self) -> &mut CommonCoreState {
         self.common
     }
 
@@ -566,7 +571,7 @@ impl CoreDriver for Xtensa<'_> {
 
     fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
         self.common.set_status(CoreStatus::Unknown);
-        // The PC may have been written since the instruction was decoded.
+        // The instruction may have been overwritten since it was decoded.
         self.state.current_instruction = CurrentInstruction::Undecoded;
         let ran = self.step_or_emulate()?;
         self.state.current_instruction = CurrentInstruction::Undecoded;
@@ -580,25 +585,17 @@ impl CoreDriver for Xtensa<'_> {
         self.core_info()
     }
 
-    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
+    fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
         let debug_cause = self.debug_cause()?;
         if !(debug_cause.break_instruction() || debug_cause.break_n_instruction()) {
             return Ok(None);
         }
-        // The debug cause stays after a skip, so check that the PC is still on a breakpoint
-        // instruction.
-        let size = match self.current_instruction()? {
-            CurrentInstruction::Break(size) => size,
-            CurrentInstruction::SemihostingBreak | CurrentInstruction::Semihosting(_) => 3,
-            _ => return Ok(None),
-        };
 
-        let pc = self.interface.read_register_untyped(Register::CurrentPc)? + size;
-        self.interface
-            .write_register_untyped(Register::CurrentPc, pc)?;
-        self.state.current_instruction = CurrentInstruction::Undecoded;
-
-        Ok(Some(CoreInformation { pc: pc.into() }))
+        Ok(match self.current_instruction()? {
+            CurrentInstruction::Break(size) => Some(size),
+            CurrentInstruction::SemihostingBreak | CurrentInstruction::Semihosting(_) => Some(3),
+            _ => None,
+        })
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {

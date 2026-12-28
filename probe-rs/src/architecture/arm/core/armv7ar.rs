@@ -1148,6 +1148,10 @@ impl CoreDriver for Armv7ar<'_> {
         self.common
     }
 
+    fn common_state_mut(&mut self) -> &mut CommonCoreState {
+        self.common
+    }
+
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         wait_for_core_halted(&mut *self.memory, self.base_address, timeout).map_err(|e| e.into())
     }
@@ -1366,8 +1370,14 @@ impl CoreDriver for Armv7ar<'_> {
         })
     }
 
-    fn skip_breakpoint_instruction(&mut self) -> Result<Option<CoreInformation>, Error> {
-        Ok(None)
+    fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
+        if !matches!(
+            self.common.status,
+            CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
+        ) {
+            return Ok(None);
+        }
+        super::instruction_size_at_pc(self, is_bkpt_instruction)
     }
 
     fn available_breakpoint_units(&mut self) -> Result<u32, Error> {
@@ -1960,6 +1970,15 @@ pub(crate) fn check_for_semihosting(
         command
     );
     Ok(Some(command))
+}
+
+/// Whether `instruction` is a `BKPT`, which halts an ARMv7-A/R core.
+fn is_bkpt_instruction(instruction_set: InstructionSet, instruction: u32) -> bool {
+    match instruction_set {
+        InstructionSet::A32 => instruction & 0xFFF0_00F0 == 0xE120_0070,
+        InstructionSet::Thumb2 => super::cortex_m::is_bkpt_instruction(instruction as u16),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -3058,5 +3077,24 @@ mod test {
                 Endian::Big
             )
         );
+    }
+
+    #[test]
+    fn recognises_bkpt_in_each_instruction_set() {
+        for (instruction_set, instruction, expected) in [
+            (InstructionSet::A32, 0xE120_0070, true),  // bkpt #0
+            (InstructionSet::A32, 0xE12F_FF7F, true),  // bkpt #0xffff
+            (InstructionSet::A32, 0xE12F_FF1E, false), // bx lr
+            (InstructionSet::A32, 0xE10F_0070, false), // hlt #0xf000
+            (InstructionSet::Thumb2, 0xBE00, true),    // bkpt #0
+            (InstructionSet::Thumb2, 0xBEFF, true),    // bkpt #0xff
+            (InstructionSet::Thumb2, 0xBF00, false),   // nop
+        ] {
+            assert_eq!(
+                is_bkpt_instruction(instruction_set, instruction),
+                expected,
+                "{instruction_set:?} {instruction:#x}"
+            );
+        }
     }
 }

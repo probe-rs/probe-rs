@@ -3,7 +3,7 @@
 use super::{CortexMState, Dfsr};
 use crate::memory::{Operation, OperationKind};
 use crate::{
-    CoreInformation, CoreInterface, CoreStatus, Error, HaltReason, MemoryMappedRegister,
+    CoreInterface, CoreStatus, Error, HaltReason, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface},
     core::{CommonCoreState, CoreDriver, RegisterId, VectorCatchCondition},
     memory_mapped_bitfield_register,
@@ -505,43 +505,21 @@ pub(crate) fn is_bkpt_instruction(instruction: u16) -> bool {
     instruction & BKPT_MASK == BKPT_ENCODING
 }
 
-/// Reads the halfword at `address` and checks if it is a `BKPT`.
-///
-/// If the read fails we treat it as not a `BKPT`, so we never skip an instruction we couldn't read.
-fn is_bkpt_at(core: &mut dyn CoreInterface, address: u64) -> bool {
-    let mut instruction = [0u8; 2];
-    match core.read_8(address, &mut instruction) {
-        Ok(()) => is_bkpt_instruction(u16::from_le_bytes(instruction)),
-        Err(error) => {
-            tracing::warn!(
-                "Could not read the instruction at {address:#010x}, not advancing the PC: {error}"
-            );
-            false
-        }
-    }
-}
-
-/// If `core` halted on the `BKPT` at its program counter, moves the program counter past it.
-pub(crate) fn skip_breakpoint_instruction(
+/// Returns the size of the `BKPT` that halted `core`, see
+/// [`CoreDriver::breakpoint_instruction_size`].
+pub(crate) fn breakpoint_instruction_size(
     core: &mut dyn CoreDriver,
-) -> Result<Option<CoreInformation>, Error> {
+) -> Result<Option<usize>, Error> {
+    // The debug fault status does not tell a `BKPT` from a hardware breakpoint.
     if !matches!(
         core.common_state().status,
         CoreStatus::Halted(HaltReason::Breakpoint(_))
     ) {
         return Ok(None);
     }
-    let pc_register = core.program_counter().id;
-    let mut pc = core.read_core_reg(pc_register)?;
-    if !is_bkpt_at(core, pc.try_into()?) {
-        return Ok(None);
-    }
-
-    // The core halts on a `BKPT` without executing it. `BKPT` is 2 bytes long.
-    pc.increment_address(2)?;
-    core.write_core_reg(pc_register, pc)?;
-
-    Ok(Some(CoreInformation { pc: pc.try_into()? }))
+    super::instruction_size_at_pc(core, |_, instruction| {
+        is_bkpt_instruction(instruction as u16)
+    })
 }
 
 fn wait_for_core_register_transfer(
