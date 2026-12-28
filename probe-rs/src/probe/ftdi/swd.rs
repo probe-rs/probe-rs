@@ -8,11 +8,17 @@ use std::{collections::BTreeMap, str::FromStr};
 use bitvec::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::probe::{BitSequence, IoSequenceItem};
+use crate::probe::{BitSequence, IoSequenceItem, ProbeError};
 
 use super::command_compacter::{Command, PinBank};
 
 const DO: u16 = 1 << 1;
+
+/// SWD needs the wiring of the adapter: set `swd` in the `ftdi` driver settings of the probe.
+#[derive(Debug, thiserror::Error, docsplay::Display)]
+pub struct SwdNotConfigured;
+
+impl ProbeError for SwdNotConfigured {}
 
 /// How an FTDI adapter connects the pins of the chip to SWDIO.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

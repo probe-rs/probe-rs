@@ -44,7 +44,7 @@ use command_compacter::Command;
 use ftdaye::{ChipType, error::FtdiError};
 use swd::{SwdPins, align_response};
 
-pub use swd::{FtdiPin, FtdiSwdConfig, PinLevel, SwdioWiring};
+pub use swd::{FtdiPin, FtdiSwdConfig, PinLevel, SwdNotConfigured, SwdioWiring};
 
 /// Markers Digilent stores in the EEPROM user data area of JTAG-HS2 adapters.
 const DIGILENT_HS2_EEPROM_MARKER: &[u8] = b"JtagHS2";
@@ -604,12 +604,12 @@ impl FtdiProbe {
     }
 
     /// Returns the pin states for SWD, or an error if the driver settings have no SWD wiring.
-    fn swd_pins(&self) -> Result<SwdPins, FtdiError> {
+    fn swd_pins(&self) -> Result<SwdPins, SwdNotConfigured> {
         self.config
             .swd
             .as_ref()
             .map(SwdPins::from)
-            .ok_or(FtdiError::SwdNotConfigured)
+            .ok_or(SwdNotConfigured)
     }
 
     /// Fails if the interface needs JTAG and the probe uses SWD.

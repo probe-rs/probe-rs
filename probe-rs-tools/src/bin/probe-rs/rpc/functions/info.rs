@@ -31,7 +31,7 @@ use probe_rs::{
             XtensaCommunicationInterface, XtensaDebugInterfaceState,
         },
     },
-    probe::{DebugProbeError, Probe, wlink::WchLink},
+    probe::{DebugProbeError, Probe, ftdi::SwdNotConfigured, wlink::WchLink},
 };
 use probe_rs_rpc::info::{
     ApInfo, ComponentTreeNode, DebugPortId, DebugPortInfo, DebugPortInfoNode, DebugPortVersion,
@@ -141,23 +141,13 @@ pub async fn target_info(
     let probe_options = ProbeOptions::from(&request).load(&mut registry)?;
 
     let attached = probe_options.attach_probe(&ctx.lister());
-    let probe = match attached {
-        // Not an error: the probe simply cannot speak this protocol.
-        Err(OperationError::FailedToSelectProtocol {
-            source: DebugProbeError::UnsupportedProtocol(protocol),
-            ..
-        }) => {
-            lift(
-                publish_event(
-                    ctx,
-                    &InfoEvent::Message(format!("The probe does not support {protocol}.")),
-                )
-                .await,
-            )?;
-            return Ok(());
-        }
-        result => result?,
-    };
+    if let Err(OperationError::FailedToSelectProtocol { source, .. }) = &attached
+        && let Some(message) = unavailable_protocol_message(source)
+    {
+        lift(publish_event(ctx, &InfoEvent::Message(message)).await)?;
+        return Ok(());
+    }
+    let probe = attached?;
 
     if let Err(e) = try_show_info(
         ctx,
@@ -182,6 +172,19 @@ pub async fn target_info(
     }
 
     Ok(())
+}
+
+/// Returns the message to show if `error` only means that the probe cannot use the protocol.
+fn unavailable_protocol_message(error: &DebugProbeError) -> Option<String> {
+    match error {
+        DebugProbeError::UnsupportedProtocol(protocol) => {
+            Some(format!("The probe does not support {protocol}."))
+        }
+        DebugProbeError::ProbeSpecific(error) if error.is::<SwdNotConfigured>() => {
+            Some(error.to_string())
+        }
+        _ => None,
+    }
 }
 
 /// Sends one event of the `info` output to the client.
@@ -1252,11 +1255,26 @@ pub(crate) mod convert {
 
 #[cfg(test)]
 mod tests {
-    use super::{JEP_ARM, JEP_ST, JEP_TENSILICA, JtagTapInfo, TapKind, wire_flash_sectors};
-    use probe_rs::config::Registry;
+    use super::{
+        JEP_ARM, JEP_ST, JEP_TENSILICA, JtagTapInfo, TapKind, unavailable_protocol_message,
+        wire_flash_sectors,
+    };
+    use probe_rs::{
+        config::Registry,
+        probe::{DebugProbeError, WireProtocol, ftdi::SwdNotConfigured},
+    };
 
     fn kind(ir_len: u8, idcode: Option<u32>) -> TapKind {
         TapKind::classify(&JtagTapInfo { idcode, ir_len })
+    }
+
+    #[test]
+    fn only_an_unavailable_protocol_becomes_a_message() {
+        let message = |error: DebugProbeError| unavailable_protocol_message(&error);
+
+        assert!(message(SwdNotConfigured.into()).is_some());
+        assert!(message(DebugProbeError::UnsupportedProtocol(WireProtocol::Swd)).is_some());
+        assert!(message(DebugProbeError::Timeout).is_none());
     }
 
     #[test]
