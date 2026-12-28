@@ -113,12 +113,21 @@ impl<'de> Deserialize<'de> for FtdiPin {
 }
 
 impl FtdiSwdConfig {
-    /// Checks the pins against `available`, the mask of the pins that the chip has.
-    pub(super) fn check(&self, available: u16) -> Result<(), String> {
-        let enable = match self.wiring {
+    /// The pin that enables the SWDIO buffer.
+    fn enable(&self) -> Option<FtdiPin> {
+        match self.wiring {
             SwdioWiring::Buffer { enable, .. } => Some(enable),
             SwdioWiring::Direct | SwdioWiring::Resistor => None,
-        };
+        }
+    }
+
+    pub(super) fn uses(&self, pin: FtdiPin) -> bool {
+        self.enable() == Some(pin) || self.pins.contains_key(&pin)
+    }
+
+    /// Checks the pins against `available`, the mask of the pins that the chip has.
+    pub(super) fn check(&self, available: u16) -> Result<(), String> {
+        let enable = self.enable();
         if let Some(enable) = enable
             && self.pins.contains_key(&enable)
         {
@@ -143,13 +152,17 @@ pub(super) struct PinState {
 }
 
 impl PinState {
-    fn drive(&mut self, pin: FtdiPin, high: bool) {
+    pub fn drive(&mut self, pin: FtdiPin, high: bool) {
         self.direction |= pin.mask();
         if high {
             self.level |= pin.mask();
         } else {
             self.level &= !pin.mask();
         }
+    }
+
+    pub fn release(&mut self, pin: FtdiPin) {
+        self.direction &= !pin.mask();
     }
 
     /// The commands that change the pins from `self` to `to`.
@@ -179,7 +192,7 @@ pub(super) struct SwdPins {
     /// The adapter drives SWDIO. SWCLK is low.
     pub drive: PinState,
     /// The target drives SWDIO. SWCLK is low.
-    release: PinState,
+    pub release: PinState,
 }
 
 impl From<&FtdiSwdConfig> for SwdPins {
