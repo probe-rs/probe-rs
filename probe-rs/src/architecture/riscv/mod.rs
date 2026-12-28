@@ -335,6 +335,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
 
             Ok(CoreStatus::Halted(reason))
         } else if status.allrunning() {
+            self.interface.set_running();
             Ok(CoreStatus::Running)
         } else if status.allunavail() {
             // A hart can be temporarily unavailable while its clock or reset

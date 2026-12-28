@@ -1069,6 +1069,13 @@ impl<'state> RiscvCommunicationInterface<'state> {
         Ok(())
     }
 
+    /// Records that the hart was seen running. It can have left debug mode on its own, and then the
+    /// saved registers are not its registers any more.
+    pub(crate) fn set_running(&mut self) {
+        self.state.is_halted = false;
+        self.state.saved_gprs.clear();
+    }
+
     fn write_back_gpr(&mut self, regno: RegisterId, saved: SavedGpr) -> Result<(), RiscvError> {
         let result = match self.write_gpr(regno, saved.value, saved.is_64_bit) {
             // The program buffer of a failed access can still run, and the debug module rejects an
