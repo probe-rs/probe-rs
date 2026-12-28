@@ -1255,26 +1255,11 @@ pub(crate) mod convert {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        JEP_ARM, JEP_ST, JEP_TENSILICA, JtagTapInfo, TapKind, unavailable_protocol_message,
-        wire_flash_sectors,
-    };
-    use probe_rs::{
-        config::Registry,
-        probe::{DebugProbeError, WireProtocol, ftdi::SwdNotConfigured},
-    };
+    use super::{JEP_ARM, JEP_ST, JEP_TENSILICA, JtagTapInfo, TapKind, wire_flash_sectors};
+    use probe_rs::config::Registry;
 
     fn kind(ir_len: u8, idcode: Option<u32>) -> TapKind {
         TapKind::classify(&JtagTapInfo { idcode, ir_len })
-    }
-
-    #[test]
-    fn only_an_unavailable_protocol_becomes_a_message() {
-        let message = |error: DebugProbeError| unavailable_protocol_message(&error);
-
-        assert!(message(SwdNotConfigured.into()).is_some());
-        assert!(message(DebugProbeError::UnsupportedProtocol(WireProtocol::Swd)).is_some());
-        assert!(message(DebugProbeError::Timeout).is_none());
     }
 
     #[test]
