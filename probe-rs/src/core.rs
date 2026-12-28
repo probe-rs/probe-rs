@@ -252,10 +252,10 @@ pub(crate) struct CommonCoreState {
     /// runs or resets.
     pub(crate) pc_written: bool,
 
-    /// The semihosting call that halted the core, or `Some(None)` if the breakpoint that halted
-    /// the core has no call for the host. `None` until [`Core::status`] checks the breakpoint.
-    /// Decoded once per halt, because the answer to a call changes the registers.
-    semihosting_command: Option<Option<SemihostingCommand>>,
+    /// The program counter of the breakpoint that halted the core, and its semihosting call, if it
+    /// has one for the host. `None` until [`Core::status`] checks the breakpoint. Decoded once per
+    /// halt, because the answer to a call changes the registers.
+    semihosting_command: Option<(u64, Option<SemihostingCommand>)>,
 
     /// Whether the core ran since [`Core`] last checked a halt with
     /// [`CoreDriver::clear_false_halt`].
@@ -539,17 +539,26 @@ impl<'probe> Core<'probe> {
 
     /// Returns the semihosting call for the host, if one halted the core on a breakpoint.
     fn semihosting_command(&mut self) -> Result<Option<SemihostingCommand>, Error> {
-        if let Some(command) = self.inner.common_state().semihosting_command {
-            return Ok(command);
-        }
-
         // The core has not executed the instruction at a program counter that was written.
         if self.pc_written() {
             return Ok(None);
         }
 
-        let at_call = match self.inner.at_semihosting_call() {
-            Ok(at_call) => at_call,
+        if let Some((call_pc, command)) = self.inner.common_state().semihosting_command {
+            if call_pc == self.read_pc()? {
+                return Ok(command);
+            }
+            // The core ran and halted again between two reads of the status, for example because
+            // of a reset. An ARMv7-A/R core halts for every call at the same exception vector, so
+            // this cannot find it there.
+            self.inner.common_state_mut().end_halt();
+        }
+
+        let breakpoint = self
+            .read_pc()
+            .and_then(|pc| Ok((pc, self.inner.at_semihosting_call()?)));
+        let (pc, at_call) = match breakpoint {
+            Ok(breakpoint) => breakpoint,
             Err(error) => {
                 // The core is halted, also when its memory is not readable. The next read tries again.
                 tracing::warn!("Could not check a breakpoint for a semihosting call: {error}");
@@ -558,7 +567,7 @@ impl<'probe> Core<'probe> {
         };
         // Decoding changes the registers, so a failed attempt must not run again. The hook of the
         // debug sequence can also read the status.
-        self.inner.common_state_mut().semihosting_command = Some(None);
+        self.inner.common_state_mut().semihosting_command = Some((pc, None));
         if !at_call {
             return Ok(None);
         }
@@ -567,9 +576,15 @@ impl<'probe> Core<'probe> {
         // The hook can also have resumed the core.
         let current = &mut self.inner.common_state_mut().semihosting_command;
         if current.is_some() {
-            *current = Some(command);
+            *current = Some((pc, command));
         }
         Ok(command)
+    }
+
+    /// Reads the program counter from the core.
+    fn read_pc(&mut self) -> Result<u64, Error> {
+        let pc_register = self.inner.program_counter().id;
+        self.inner.read_core_reg(pc_register)?.try_into()
     }
 
     /// Decodes the semihosting call that halted the core. Returns `None` if the debug sequence of

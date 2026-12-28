@@ -1340,6 +1340,7 @@ impl CoreDriver for Armv8a<'_> {
         let edscr = Edscr(self.memory.read_word_32(address)?);
         if !edscr.halted() {
             self.common.end_halt();
+            self.reset_register_cache();
         }
 
         Ok(edscr.halted())
@@ -1363,6 +1364,8 @@ impl CoreDriver for Armv8a<'_> {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
+        // The core can leave the halt without the debugger, for example through a reset.
+        self.reset_register_cache();
         self.set_core_status(CoreStatus::Running);
 
         Ok(CoreStatus::Running)
