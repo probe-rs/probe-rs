@@ -566,9 +566,6 @@ pub enum UartReset {
     Esp,
 }
 
-/// How long [`FtdiProbe::target_reset`] holds the target in reset.
-const UART_RESET_PULSE: Duration = Duration::from_millis(100);
-
 /// An FTDI-based debug probe.
 #[derive(Debug)]
 pub struct FtdiProbe {
@@ -667,12 +664,6 @@ impl DebugProbe for FtdiProbe {
 
     fn detach(&mut self) -> Result<(), crate::Error> {
         Ok(())
-    }
-
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        self.set_uart_reset(true)?;
-        std::thread::sleep(UART_RESET_PULSE);
-        self.set_uart_reset(false)
     }
 
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {

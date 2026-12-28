@@ -335,10 +335,6 @@ impl DebugProbe for SifliUart {
         Ok(())
     }
 
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        todo!()
-    }
-
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
         todo!()
     }

@@ -46,6 +46,7 @@ use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 use target_serial::TargetSerial;
 
 pub use bits::BitSequence;
@@ -864,7 +865,14 @@ pub trait DebugProbe: Any + Send + fmt::Debug {
     fn detach(&mut self) -> Result<(), crate::Error>;
 
     /// This should hard reset the target device.
-    fn target_reset(&mut self) -> Result<(), DebugProbeError>;
+    ///
+    /// By default, this asserts the reset pin for 100 ms. Override it if the probe has its own
+    /// reset command.
+    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
+        self.target_reset_assert()?;
+        std::thread::sleep(Duration::from_millis(100));
+        self.target_reset_deassert()
+    }
 
     /// This should assert the reset pin of the target via debug probe.
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError>;

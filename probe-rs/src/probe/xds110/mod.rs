@@ -567,12 +567,6 @@ impl DebugProbe for Xds110 {
         Ok(())
     }
 
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        self.target_reset_assert()?;
-        std::thread::sleep(Duration::from_millis(10));
-        self.target_reset_deassert()
-    }
-
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
         self.reset_line.check_assert()?;
         self.command(&[XDS_SET_SRST, 0])

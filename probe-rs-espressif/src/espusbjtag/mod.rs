@@ -122,12 +122,6 @@ impl DebugProbe for EspUsbJtag {
         Ok(())
     }
 
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        Err(DebugProbeError::NotImplemented {
-            function_name: "target_reset",
-        })
-    }
-
     fn target_serial(&mut self) -> Option<Box<dyn TargetSerial>> {
         let filter = self.protocol.serial_filter.clone()?;
         // DTR and RTS control reset and boot mode. Low on both lines is the idle state.

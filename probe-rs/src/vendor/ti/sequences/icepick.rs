@@ -428,10 +428,6 @@ mod tests {
             Ok(())
         }
 
-        fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-            Ok(())
-        }
-
         fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
             Ok(())
         }

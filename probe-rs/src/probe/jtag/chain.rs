@@ -650,12 +650,6 @@ mod tests {
             Ok(())
         }
 
-        fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-            Err(DebugProbeError::CommandNotSupportedByProbe {
-                command_name: "target_reset",
-            })
-        }
-
         fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
             Err(DebugProbeError::CommandNotSupportedByProbe {
                 command_name: "target_reset_assert",

@@ -17,7 +17,6 @@ use super::transport::{Ch347Error, HEADER_LEN, TIMEOUT, frame};
 const CMD_GPIO: u8 = 0xCC;
 const GPIO_COUNT: usize = 8;
 const PIN_NRESET: u8 = 1 << 7;
-const RESET_PULSE: Duration = Duration::from_millis(50);
 
 /// The LED during a session.
 #[derive(Debug, Clone, Copy)]
@@ -293,13 +292,6 @@ impl Ch347Device {
             self.drive_reset(pin, false)?;
         }
         Ok(())
-    }
-
-    pub(crate) fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        let pin = self.reset_pin()?;
-        self.drive_reset(pin, true)?;
-        sleep(RESET_PULSE);
-        self.drive_reset(pin, false).map(drop)
     }
 
     /// The CMSIS-DAP pin interface, for nRESET only.

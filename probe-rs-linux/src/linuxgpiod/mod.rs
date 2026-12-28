@@ -72,12 +72,6 @@ impl DebugProbe for LinuxGpiod {
         Ok(())
     }
 
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        self.target_reset_assert()?;
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        self.target_reset_deassert()
-    }
-
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
         self.reset_line.check_assert()?;
         if !self

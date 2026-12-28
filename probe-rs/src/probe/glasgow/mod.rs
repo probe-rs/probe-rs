@@ -284,13 +284,6 @@ impl DebugProbe for Glasgow {
         Ok(())
     }
 
-    fn target_reset(&mut self) -> Result<(), DebugProbeError> {
-        tracing::debug!("target_reset()");
-        Err(DebugProbeError::CommandNotSupportedByProbe {
-            command_name: "target_reset",
-        })
-    }
-
     fn target_reset_assert(&mut self) -> Result<(), DebugProbeError> {
         tracing::debug!("target_reset_assert()");
         self.reset_line.check_assert()?;
