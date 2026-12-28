@@ -84,10 +84,14 @@ fn interface_number(device: &hidapi::DeviceInfo) -> u8 {
 /// CMSIS-DAP interfaces of the device. `None` stands for any HID interface.
 ///
 /// The v1 and the v2 interface of a probe drive the same target. A probe with several v2
-/// interfaces has a target for each of them, so there only the chosen interface is right.
-pub(super) fn interface_for(chosen: &UsbProbeInfo, interfaces: &[UsbProbeInfo]) -> Option<u8> {
+/// interfaces has a target for each of them, so an interface in `selector` is binding there.
+pub(super) fn interface_for(
+    selector: &UsbSelector,
+    chosen: &UsbProbeInfo,
+    interfaces: &[UsbProbeInfo],
+) -> Option<u8> {
     let v2_interfaces = interfaces.iter().filter(|info| !info.is_hid_interface);
-    if chosen.is_hid_interface || v2_interfaces.count() > 1 {
+    if chosen.is_hid_interface || (selector.interface.is_some() && v2_interfaces.count() > 1) {
         return chosen.interface;
     }
     let hid = interfaces.iter().find(|info| info.is_hid_interface)?;
@@ -331,7 +335,7 @@ fn hid_report_size(device: &hidapi::DeviceInfo) -> usize {
 mod tests {
     use super::super::USB_CMSIS_DAP_CLASS;
     use super::{USB_CLASS_HID, hid_may_be_cmsis_dap, interface_for, output_report_size};
-    use crate::probe::UsbProbeInfo;
+    use crate::probe::{UsbProbeInfo, UsbSelector};
 
     const CDC: u8 = 0x02;
     const CDC_DATA: u8 = 0x0A;
@@ -403,13 +407,23 @@ mod tests {
         };
         let (v2_a, v2_b, v1) = (interface(0, false), interface(1, false), interface(4, true));
 
+        let selector = |interface| UsbSelector {
+            vendor_id: 0x0d28,
+            product_id: 0x0204,
+            interface,
+            serial_number: None,
+            usb_location: None,
+        };
+        let (any, first, second) = (selector(None), selector(Some(0)), selector(Some(1)));
+
         let one_target = [v2_a.clone(), v1.clone()];
-        assert_eq!(interface_for(&v2_a, &one_target), Some(4));
-        assert_eq!(interface_for(&v1, &one_target), Some(4));
+        assert_eq!(interface_for(&first, &v2_a, &one_target), Some(4));
+        assert_eq!(interface_for(&selector(Some(4)), &v1, &one_target), Some(4));
 
         let two_targets = [v2_a.clone(), v2_b.clone(), v1];
-        assert_eq!(interface_for(&v2_a, &two_targets), Some(0));
-        assert_eq!(interface_for(&v2_b, &two_targets), Some(1));
+        assert_eq!(interface_for(&first, &v2_a, &two_targets), Some(0));
+        assert_eq!(interface_for(&second, &v2_b, &two_targets), Some(1));
+        assert_eq!(interface_for(&any, &v2_a, &two_targets), Some(4));
     }
 
     /// A vendor-defined descriptor in the shape of TinyUSB's `TUD_HID_REPORT_DESC_GENERIC_INOUT`,

@@ -455,7 +455,7 @@ pub fn open_device_from_selector(
                 #[cfg(feature = "cmsisdap_v1")]
                 {
                     // Otherwise, save as a potential CMSIS-DAP v1 HID device and continue.
-                    hid_interface = v1::interface_for(chosen, &interfaces);
+                    hid_interface = v1::interface_for(selector, chosen, &interfaces);
                 }
             }
         }
