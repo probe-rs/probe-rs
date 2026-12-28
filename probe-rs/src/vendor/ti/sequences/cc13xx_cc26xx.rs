@@ -86,7 +86,7 @@ impl ArmDebugSequence for CC13xxCC26xx {
         self.debug_core_start(interface, &ap, core_type, None, None)?;
 
         if demcr.vc_corereset() {
-            // TODO! Find a way to call the armv7m::halt function instead
+            // TODO! Find a way to call the `CortexM::halt` function instead
             let mut value = Dhcsr(0);
             value.set_c_halt(true);
             value.set_c_debugen(true);

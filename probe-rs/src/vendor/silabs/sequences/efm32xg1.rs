@@ -70,7 +70,7 @@ impl ArmDebugSequence for EFM32xG1 {
             tracing::info!("Breakpoint on user application reset vector ({reset_vector:#010x})");
 
             // FPB comparator encoding differs between revisions. Pick the right one
-            // based on FP_CTRL.REV, matching `armv7m::set_hw_breakpoint`.
+            // based on FP_CTRL.REV, matching `Armv7m::breakpoint_comparator`.
             let ctrl = FpCtrl::from(core.read_word_32(FpCtrl::get_mmio_address())?);
             let comp: u32 = match ctrl.rev() {
                 0 => FpRev1CompX::breakpoint_configuration(addr)?.into(),

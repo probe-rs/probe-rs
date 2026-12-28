@@ -1,4 +1,4 @@
-//! Register types and the core interface for armv8-M
+//! Register types and breakpoint encoding for armv8-M
 
 use super::{
     armv7m,
@@ -11,6 +11,7 @@ use super::{
 };
 use crate::{
     CoreType,
+    architecture::arm::memory::ArmMemoryInterface,
     core::{CoreRegisters, MemoryMappedRegister},
     error::Error,
 };
@@ -46,7 +47,10 @@ impl CortexMVariant for Armv8m {
         Ok(FpCompN(comparator).bp_addr() << 1)
     }
 
-    fn breakpoint_comparator(_fp_ctrl: armv7m::FpCtrl, address: u32) -> Result<u32, Error> {
+    fn breakpoint_comparator(
+        _memory: &mut dyn ArmMemoryInterface,
+        address: u32,
+    ) -> Result<u32, Error> {
         let mut comparator = FpCompN(0);
         comparator.set_bp_addr(address >> 1);
         comparator.set_enable(true);

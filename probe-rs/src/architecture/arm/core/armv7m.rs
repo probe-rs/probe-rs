@@ -1,4 +1,4 @@
-//! Register types and the core interface for armv7-M
+//! Register types and breakpoint encoding for armv7-M
 
 use super::{
     cortex_m_driver::CortexMVariant,
@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     CoreType,
-    architecture::arm::ArmError,
+    architecture::arm::{ArmError, memory::ArmMemoryInterface},
     core::{CoreRegisters, MemoryMappedRegister},
     error::Error,
 };
@@ -646,12 +646,16 @@ impl CortexMVariant for Armv7m {
         }
     }
 
-    fn breakpoint_comparator(fp_ctrl: FpCtrl, address: u32) -> Result<u32, Error> {
+    fn breakpoint_comparator(
+        memory: &mut dyn ArmMemoryInterface,
+        address: u32,
+    ) -> Result<u32, Error> {
         if address & 1 == 1 {
             return Err(Error::Other(format!(
                 "The requested breakpoint address 0x{address:08x} is not on a half-word boundary"
             )));
         }
+        let fp_ctrl = FpCtrl(memory.read_word_32(FpCtrl::get_mmio_address())?);
         match fp_ctrl.rev() {
             0 => Ok(FpRev1CompX::breakpoint_configuration(address)?.into()),
             1 => Ok(FpRev2CompX::breakpoint_configuration(address).into()),

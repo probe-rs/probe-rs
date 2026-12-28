@@ -1,11 +1,11 @@
-//! Register types and the core interface for armv6-M
+//! Register types and breakpoint encoding for armv6-M
 
 use super::{
     armv7m::FpCtrl, cortex_m_driver::CortexMVariant, registers::cortex_m::CORTEX_M_CORE_REGISTERS,
 };
 use crate::{
     CoreType,
-    architecture::arm::ArmError,
+    architecture::arm::{ArmError, memory::ArmMemoryInterface},
     core::{CoreRegisters, MemoryMappedRegister},
     error::Error,
 };
@@ -419,7 +419,10 @@ impl CortexMVariant for Armv6m {
         BpCompx::get_breakpoint_comparator(comparator)
     }
 
-    fn breakpoint_comparator(_fp_ctrl: FpCtrl, address: u32) -> Result<u32, Error> {
+    fn breakpoint_comparator(
+        _memory: &mut dyn ArmMemoryInterface,
+        address: u32,
+    ) -> Result<u32, Error> {
         // The highest 3 bits of the address have to be zero, otherwise the breakpoint cannot
         // be set at the address.
         if address >= 0x2000_0000 {

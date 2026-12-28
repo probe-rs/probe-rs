@@ -46,7 +46,12 @@ pub(crate) trait CortexMVariant {
     fn breakpoint_address(fp_ctrl: FpCtrl, comparator: u32) -> Result<u32, Error>;
 
     /// Encodes an enabled comparator for `address`.
-    fn breakpoint_comparator(fp_ctrl: FpCtrl, address: u32) -> Result<u32, Error>;
+    ///
+    /// `memory` is for an architecture where the encoding depends on the FPB revision.
+    fn breakpoint_comparator(
+        memory: &mut dyn ArmMemoryInterface,
+        address: u32,
+    ) -> Result<u32, Error>;
 }
 
 fn comparator_address(unit: usize) -> u64 {
@@ -80,6 +85,8 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
         if !state.initialized() {
             // determine current state
             let dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address())?);
+
+            tracing::debug!("State when connecting: {:x?}", dhcsr);
 
             let core_state = if dhcsr.s_sleep() {
                 CoreStatus::Sleeping
@@ -493,6 +500,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn enable_breakpoints(&mut self, state: bool) -> Result<(), Error> {
+        tracing::debug!("Enabling breakpoints: {:?}", state);
         let mut val = FpCtrl::from(0);
         val.set_key(true);
         val.set_enable(state);
@@ -508,8 +516,8 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     fn set_hw_breakpoint(&mut self, unit: usize, address: u64) -> Result<(), Error> {
         let address = valid_32bit_address(address)?;
-        let fp_ctrl = self.memory.read_word_32(FpCtrl::get_mmio_address())?;
-        let comparator = V::breakpoint_comparator(FpCtrl(fp_ctrl), address)?;
+        tracing::debug!("Setting breakpoint on address 0x{:08x}", address);
+        let comparator = V::breakpoint_comparator(&mut *self.memory, address)?;
         self.memory
             .write_word_32(comparator_address(unit), comparator)?;
         Ok(())

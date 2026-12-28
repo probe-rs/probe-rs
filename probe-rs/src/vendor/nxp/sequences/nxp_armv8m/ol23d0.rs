@@ -97,7 +97,7 @@ impl ArmDebugSequence for OL23D0 {
     }
 }
 
-/// This copy-pastes & simplifies a part of `arm::core::Armv8m` as we need partial core access,
+/// This copy-pastes & simplifies a part of `CortexM` as we need partial core access,
 /// however we cannot construct one here.
 struct OL23D0Core<'a> {
     memory: &'a mut dyn ArmMemoryInterface,
