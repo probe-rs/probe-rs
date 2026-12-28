@@ -122,6 +122,41 @@ impl Command {
         }
     }
 
+    /// Splits the command into commands that output at most `max_len` bytes each.
+    pub fn split(self, max_len: usize) -> Vec<Self> {
+        if self.len() <= max_len {
+            return vec![self];
+        }
+        let Self::TdiSequence {
+            tdi_bytes,
+            bit_count,
+            tdi_bits,
+            capture,
+        } = self
+        else {
+            return vec![self];
+        };
+
+        // The opcode and the length take 3 bytes.
+        let mut commands: Vec<_> = tdi_bytes
+            .chunks(max_len - 3)
+            .map(|chunk| Self::TdiSequence {
+                tdi_bytes: chunk.to_vec(),
+                bit_count: 0,
+                tdi_bits: 0,
+                capture,
+            })
+            .collect();
+        if bit_count > 0 {
+            commands.push(Self::TdiBits {
+                bit_count,
+                tdi_bits,
+                capture,
+            });
+        }
+        commands
+    }
+
     /// Appends the command to the given buffer.
     pub fn encode(&self, out: &mut Vec<u8>) {
         match self {
@@ -310,6 +345,36 @@ mod tests {
                 command.encode(&mut bytes);
                 assert_eq!(command.len(), bytes.len(), "{bit_count} bits");
             }
+        }
+    }
+
+    #[test]
+    fn split_commands_fit_and_shift_the_same_bits() {
+        const MAX_LEN: usize = 126;
+        for bit_count in [984_usize, 991, 992, 2000, 2007] {
+            let data: Vec<u8> = (0..bit_count.div_ceil(8)).map(|i| i as u8).collect();
+            let data = BitSequence::from_bytes(&data, bit_count);
+            let commands = Command::encode_tdi_exchange(&data, false, true);
+
+            let mut bytes = Vec::new();
+            let mut captured_bits = Vec::new();
+            let mut unsplit_captured_bits = Vec::new();
+            for command in &commands {
+                command.add_captured_bits(&mut unsplit_captured_bits);
+            }
+            for command in commands.into_iter().flat_map(|c| c.split(MAX_LEN)) {
+                assert!(command.len() <= MAX_LEN, "{bit_count} bits");
+                command.add_captured_bits(&mut captured_bits);
+                command.encode(&mut bytes);
+            }
+
+            let tdi: Vec<bool> = decoder::decode_commands_full(&bytes)
+                .into_iter()
+                .map(|(_, tdi, _)| tdi)
+                .collect();
+            let expected: Vec<bool> = (0..bit_count).map(|i| data[i]).collect();
+            assert_eq!(tdi, expected);
+            assert_eq!(captured_bits, unsplit_captured_bits);
         }
     }
 }
