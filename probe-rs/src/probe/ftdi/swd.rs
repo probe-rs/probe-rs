@@ -128,7 +128,7 @@ impl FtdiSwdConfig {
         }
         for pin in self.pins.keys().copied().chain(enable) {
             if pin.mask() & available == 0 {
-                return Err(format!("The FTDI chip has no pin {pin}"));
+                return Err(format!("The pin {pin} is not available for `swd`"));
             }
         }
         Ok(())
@@ -143,13 +143,17 @@ pub(super) struct PinState {
 }
 
 impl PinState {
-    fn drive(&mut self, pin: FtdiPin, high: bool) {
+    pub fn drive(&mut self, pin: FtdiPin, high: bool) {
         self.direction |= pin.mask();
         if high {
             self.level |= pin.mask();
         } else {
             self.level &= !pin.mask();
         }
+    }
+
+    pub fn release(&mut self, pin: FtdiPin) {
+        self.direction &= !pin.mask();
     }
 
     /// The commands that change the pins from `self` to `to`.
@@ -179,7 +183,7 @@ pub(super) struct SwdPins {
     /// The adapter drives SWDIO. SWCLK is low.
     pub drive: PinState,
     /// The target drives SWDIO. SWCLK is low.
-    release: PinState,
+    pub release: PinState,
 }
 
 impl From<&FtdiSwdConfig> for SwdPins {

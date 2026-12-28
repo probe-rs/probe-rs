@@ -525,6 +525,10 @@ impl Device {
         self.context.set_bitmode(bitmask, mode)
     }
 
+    pub fn mpsse_enabled(&self) -> bool {
+        self.context.bitbang == Some(BitMode::Mpsse)
+    }
+
     pub fn chip_type(&self) -> Option<ChipType> {
         self.chip_type
     }

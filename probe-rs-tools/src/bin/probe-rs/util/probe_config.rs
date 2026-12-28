@@ -37,6 +37,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// [probes."0403:6014".driver]
 /// type = "ftdi"
 /// swd = { wiring = "direct" }
+/// reset = { pin = "c6", active = "low" }
 ///
 /// [probes."0403:6010-1".serial]
 /// usb = "1a86:7523"
