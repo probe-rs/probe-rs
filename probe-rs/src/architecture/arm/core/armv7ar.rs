@@ -4,7 +4,7 @@ use super::{
     CortexARState,
     instructions::aarch32::{
         build_ldc, build_mcr, build_mov, build_mrc, build_mrs, build_mrs_spsr, build_msr,
-        build_stc, build_vmov, build_vmrs,
+        build_stc, build_vmov, build_vmrs, build_vmsr,
     },
     registers::{
         aarch32::{
@@ -409,9 +409,78 @@ impl<'probe> Armv7ar<'probe> {
         self.state.register_cache = vec![None; 51];
     }
 
+    /// Saves the registers that a write-back overwrites, and returns the order to write the
+    /// registers in.
+    fn prepare_writeback(&mut self) -> Result<impl Iterator<Item = u16> + use<>, Error> {
+        // A CPSR write leaves the restart address undefined until the PC is written.
+        if matches!(self.state.register_cache[16], Some((_, true)))
+            && let Some(pc) = &mut self.state.register_cache[15]
+        {
+            pc.1 = true;
+        }
+
+        let is_dirty = |reg: &Option<(RegisterValue, bool)>| matches!(reg, Some((_, true)));
+        let through_r0 = self.state.register_cache[15..=50].iter().any(is_dirty);
+        let through_r1 = self.state.register_cache[17..=48].iter().any(is_dirty);
+        if through_r0 {
+            self.prepare_for_clobber(0)?;
+        }
+        if through_r1 {
+            self.prepare_for_clobber(1)?;
+        }
+
+        // The floating point registers are only accessible while FPEXC.EN is set.
+        let enables_fpu = match self.state.register_cache[50] {
+            Some((RegisterValue::U32(fpexc), _)) => fpexc & (1 << 30) != 0,
+            _ => false,
+        };
+        let (fpexc_first, fpexc_last) = if enables_fpu {
+            (Some(50), None)
+        } else {
+            (None, Some(50))
+        };
+
+        // The other registers are written through r0 and r1, so r0-r14 come last.
+        let order = fpexc_first
+            .into_iter()
+            .chain(17..=49)
+            .chain(fpexc_last)
+            .chain([16, 15])
+            .chain(0..=14);
+        Ok(order)
+    }
+
+    /// Moves r0 to CPSR.
+    fn write_cpsr_from_r0(&mut self) -> Result<(), Error> {
+        // msr cpsr_fsxc, r0
+        self.execute_instruction(build_msr(0))?;
+
+        // CP15ISB. The core must synchronize after a CPSR write before it uses the new
+        // instruction set state or leaves Debug state (DDI 0406C.d C5.3.1).
+        self.execute_instruction(build_mcr(15, 0, 0, 7, 5, 4))?;
+        Ok(())
+    }
+
+    /// Writes the address that the core restarts from. This overwrites r0.
+    fn write_pc(&mut self, mut pc: u32) -> Result<(), Error> {
+        if let InstructionSet::Thumb2 = self.instruction_set()? {
+            // In Debug state, a PC write in Thumb state needs bit 0 set (DDI 0406C.d Table C5-2).
+            pc |= 1;
+        }
+
+        // Move pc to r0
+        self.set_r0(pc)?;
+
+        // Use `mov pc, r0` rather than `bx r0` because the `bx` instruction is
+        // `UNPREDICTABLE` in the debug state (ARM Architecture Reference Manual,
+        // ARMv7-A and ARMv7-R edition, C5.3: "Executing instructions in Debug state").
+        self.execute_instruction(build_mov(15, 0))?;
+        Ok(())
+    }
+
     /// Sync any updated registers back to the core
     fn writeback_registers(&mut self) -> Result<(), Error> {
-        let writeback_iter = (17u16..=48).chain(15u16..=16).chain(0u16..=14);
+        let writeback_iter = self.prepare_writeback()?;
 
         for i in writeback_iter {
             if let Some((val, writeback)) = self.state.register_cache[i as usize]
@@ -423,22 +492,10 @@ impl<'probe> Armv7ar<'probe> {
 
                         self.execute_instruction_with_input(instruction, val.try_into()?)?;
                     }
-                    15 => {
-                        // Move val to r0
-                        let instruction = build_mrc(14, 0, 0, 0, 5, 0);
-
-                        self.execute_instruction_with_input(instruction, val.try_into()?)?;
-
-                        // Use `mov pc, r0` rather than `bx r0` because the `bx` instruction is
-                        // `UNPREDICTABLE` in the debug state (ARM Architecture Reference Manual,
-                        // ARMv7-A and ARMv7-R edition, C5.3: "Executing instructions in Debug state").
-                        let instruction = build_mov(15, 0);
-                        self.execute_instruction(instruction)?;
-                    }
+                    15 => self.write_pc(val.try_into()?)?,
                     16 => {
-                        // msr cpsr_fsxc, r0
-                        let instruction = build_msr(0);
-                        self.execute_instruction_with_input(instruction, val.try_into()?)?;
+                        self.set_r0(val.try_into()?)?;
+                        self.write_cpsr_from_r0()?;
                     }
                     17..=48 => {
                         // Move value to r0, r1
@@ -455,6 +512,13 @@ impl<'probe> Armv7ar<'probe> {
                         // VMOV
                         let instruction = build_vmov(0, 0, 1, i - 17);
                         self.execute_instruction(instruction)?;
+                    }
+                    49 | 50 => {
+                        self.set_r0(val.try_into()?)?;
+
+                        // VMSR FPSCR, r0 or VMSR FPEXC, r0
+                        let control = if i == 49 { 0b0001 } else { 0b1000 };
+                        self.execute_instruction(build_vmsr(0, control))?;
                     }
                     _ => {
                         panic!("Logic missing for writeback of register {i}");
@@ -1083,6 +1147,10 @@ impl CoreInterface for Armv7ar<'_> {
                 Armv7arError::InvalidRegisterNumber(reg_num).into(),
             ));
         }
+        if address == XPSR.id() && self.common.status.is_halted() {
+            // Cache the PC, it can not be read after CPSR is written.
+            self.read_core_reg(self.program_counter().id())?;
+        }
         self.state.register_cache[reg_num as usize] = Some((value, true));
         if address == self.program_counter().id() && self.common.status.is_halted() {
             self.common.pc_written = true;
@@ -1235,8 +1303,8 @@ impl CoreDriver for Armv7ar<'_> {
             self.execute_instruction(mrs_spsr)?;
 
             // Write r0 to CPSR: msr cpsr_fsxc, r0
-            let msr_cpsr = build_msr(0);
-            self.execute_instruction(msr_cpsr)?;
+            self.write_cpsr_from_r0()?;
+            self.state.register_cache[16] = None;
 
             // Set PC to LR (return address)
             self.write_core_reg(self.program_counter().into(), lr.into())?;
