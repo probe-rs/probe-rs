@@ -451,6 +451,16 @@ pub(crate) fn cortex_m_wait_for_reset(
     Err(ArmError::Timeout)
 }
 
+/// Whether a core still has the registers that it had before
+/// [`ArmDebugSequence::on_attach`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreContext {
+    /// The core was not reset.
+    Kept,
+    /// The core was or can have been reset.
+    Lost,
+}
+
 /// A interface to operate debug sequences for ARM targets.
 ///
 /// Should be implemented on a custom handle for chips that require special sequence code.
@@ -1226,14 +1236,17 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
     }
 
     /// Called before attaching to a core. May update the session-local memory map.
+    ///
+    /// Return [`CoreContext::Lost`] when the core was or can have been reset, so that probe-rs
+    /// forgets the registers that it read before.
     fn on_attach(
         &self,
         _interface: &mut dyn ArmDebugInterface,
         _ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _target: &mut crate::Target,
-    ) -> Result<(), ArmError> {
-        Ok(())
+    ) -> Result<CoreContext, ArmError> {
+        Ok(CoreContext::Kept)
     }
 
     /// Return the Debug Erase Sequence implementation if it exists

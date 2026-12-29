@@ -9,7 +9,7 @@ use crate::architecture::arm::{
     ap::{ApClass, ApRegister, IDR},
     component::{TraceFunnel, TraceSink},
     memory::{ArmMemoryInterface, CoresightComponent, PeripheralType, romtable::RomTableError},
-    sequences::{ArmDebugSequence, DefaultArmSequence},
+    sequences::{ArmDebugSequence, CoreContext, DefaultArmSequence},
 };
 
 /// Supported lines for custom sequences on STM32H7xx devices.
@@ -192,7 +192,7 @@ impl ArmDebugSequence for Stm32h7 {
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         target: &mut crate::Target,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         if !core_ap_present(interface, core_ap) {
             return Err(ArmError::CoreDisabled);
         }

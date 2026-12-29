@@ -11,7 +11,7 @@ use crate::{
     MemoryMappedRegister,
     architecture::arm::{
         ApV2Address, ArmDebugInterface, ArmError, FullyQualifiedApAddress, core::armv7m::Dhcsr,
-        dp::DpAddress,
+        dp::DpAddress, sequences::CoreContext,
     },
     config::MemoryApExt,
 };
@@ -71,13 +71,14 @@ impl PpcaController {
         self.aps.iter().position(|candidate| candidate == ap)
     }
 
+    /// Starts the PPCA core in the stub, unless it already runs there. This resets the core.
     pub(super) fn acquire(
         &self,
         interface: &mut dyn ArmDebugInterface,
         cm33_ap: &FullyQualifiedApAddress,
         core_index: usize,
         force_full_acquire: bool,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         tracing::debug!(
             "PSOC C3 x7/x8: PPCA Core{core_index} acquisition (force_full_acquire={force_full_acquire})"
         );
@@ -115,7 +116,7 @@ impl PpcaController {
 
         if skip {
             tracing::debug!("PSOC C3 x7/x8: PPCA Core{core_index} already acquired");
-            return Ok(());
+            return Ok(CoreContext::Kept);
         }
 
         cm33.write_word_32(PPCA_CNFG_CPU_CTRL, cpu_ctrl | cpu_bit)?;
@@ -144,11 +145,11 @@ impl PpcaController {
         let deadline = Instant::now() + Duration::from_millis(100);
         while Instant::now() < deadline {
             if Dhcsr(ppca.read_word_32(Dhcsr::get_mmio_address())?).s_halt() {
-                return Ok(());
+                return Ok(CoreContext::Lost);
             }
             thread::sleep(Duration::from_millis(1));
         }
         tracing::warn!("PSOC C3 x7/x8: PPCA Core{core_index} did not confirm halt within 100 ms");
-        Ok(())
+        Ok(CoreContext::Lost)
     }
 }

@@ -24,7 +24,7 @@ use crate::{
         },
         dp::{Abort, Ctrl, DpAccess, DpAddress, SelectV1},
         memory::ArmMemoryInterface,
-        sequences::{ArmDebugSequence, DefaultArmSequence},
+        sequences::{ArmDebugSequence, CoreContext, DefaultArmSequence},
     },
 };
 
@@ -263,8 +263,8 @@ impl MIMXRT7xx {
         Ok(csw.DeviceEn())
     }
 
-    /// Make `cm33_core1` debuggable, and report whether it actually took effect, i.e.
-    /// `DHCSR.C_DEBUGEN` reads back as set.
+    /// Make `cm33_core1` debuggable. Returns `None` if it did not take effect, i.e.
+    /// `DHCSR.C_DEBUGEN` does not read back as set.
     ///
     /// For a core whose power domain is off the write is swallowed and DHCSR reads back
     /// as zero, which is what distinguishes a real core from an AP with nothing behind
@@ -274,12 +274,12 @@ impl MIMXRT7xx {
         &self,
         interface: &mut dyn ArmDebugInterface,
         core_ap: &FullyQualifiedApAddress,
-    ) -> bool {
+    ) -> Option<CoreContext> {
         let mut memory = match interface.memory_interface(core_ap) {
             Ok(memory) => memory,
             Err(error) => {
                 tracing::debug!("could not reach {core_ap:?}: {error}");
-                return false;
+                return None;
             }
         };
 
@@ -294,7 +294,7 @@ impl MIMXRT7xx {
                      DHCSR: {:#010x}",
                     dhcsr.0
                 );
-                return true;
+                return Some(CoreContext::Kept);
             }
         }
 
@@ -303,18 +303,19 @@ impl MIMXRT7xx {
         request.enable_write();
         if let Err(error) = memory.write_word_32(Dhcsr::get_mmio_address(), request.into()) {
             tracing::debug!("could not enable debug on {core_ap:?}: {error}");
-            return false;
+            return None;
         }
 
         match memory.read_word_32(Dhcsr::get_mmio_address()) {
             Ok(dhcsr) => {
                 let dhcsr = Dhcsr(dhcsr);
                 tracing::debug!("{core_ap:?} DHCSR after enabling debug: {:#010x}", dhcsr.0);
-                dhcsr.c_debugen()
+                // A core with debug disabled was reset since the last attach.
+                dhcsr.c_debugen().then_some(CoreContext::Lost)
             }
             Err(error) => {
                 tracing::debug!("could not read DHCSR of {core_ap:?}: {error}");
-                false
+                None
             }
         }
     }
@@ -604,7 +605,7 @@ impl ArmDebugSequence for MIMXRT7xx {
         ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         target: &mut crate::Target,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         if ap.ap() != &ApAddress::V1(Self::CORE1_AP) {
             return DefaultArmSequence(()).on_attach(interface, ap, core_type, target);
         }
@@ -627,26 +628,28 @@ impl ArmDebugSequence for MIMXRT7xx {
         // core-0-only flash also parks core 1 on the landing zone, overwriting 12 bytes
         // at 0x580000 in the sense core's own SRAM. The alternative -- leaving the core
         // dead -- makes it undebuggable, so pay the side effect.
-        if !self.enable_core1_debug(interface, ap) {
-            // Containing this error matters: when `Session` walks every core it only
-            // tolerates `CoreDisabled`, so letting anything else out of here fails
-            // session creation and takes cm33_core0 down with a core we were only trying
-            // to bring up as a bonus.
-            if let Err(error) = self.boot_core1(interface, ap.dp()) {
-                tracing::debug!("could not release cm33_core1 from reset: {error}");
-            }
-
-            if !self.enable_core1_debug(interface, ap) {
-                tracing::warn!(
-                    "cm33_core1 did not respond after being released from reset; \
-                     reporting it as disabled. Only cm33_core0 will be available. {:?}",
-                    self.core1_status(interface, ap.dp())
-                );
-                return Err(ArmError::CoreDisabled);
-            }
+        if let Some(context) = self.enable_core1_debug(interface, ap) {
+            return Ok(context);
         }
 
-        DefaultArmSequence(()).on_attach(interface, ap, core_type, target)
+        // Containing this error matters: when `Session` walks every core it only
+        // tolerates `CoreDisabled`, so letting anything else out of here fails
+        // session creation and takes cm33_core0 down with a core we were only trying
+        // to bring up as a bonus.
+        if let Err(error) = self.boot_core1(interface, ap.dp()) {
+            tracing::debug!("could not release cm33_core1 from reset: {error}");
+        }
+
+        if self.enable_core1_debug(interface, ap).is_none() {
+            tracing::warn!(
+                "cm33_core1 did not respond after being released from reset; \
+                 reporting it as disabled. Only cm33_core0 will be available. {:?}",
+                self.core1_status(interface, ap.dp())
+            );
+            return Err(ArmError::CoreDisabled);
+        }
+
+        Ok(CoreContext::Lost)
     }
 
     fn reset_system(
@@ -714,7 +717,7 @@ impl ArmDebugSequence for MIMXRT7xx {
 
 #[cfg(test)]
 mod test {
-    use super::{DwtFunction, MIMXRT7xx};
+    use super::{CoreContext, DwtFunction, MIMXRT7xx};
     use crate::{
         MemoryMappedRegister,
         architecture::arm::{
@@ -786,7 +789,10 @@ mod test {
         let ap = FullyQualifiedApAddress::v1_with_dp(DpAddress::Default, MIMXRT7xx::CORE1_AP);
 
         // Cold attach: debug is off, so the sequence turns it on.
-        assert!(MIMXRT7xx.enable_core1_debug(&mut *interface, &ap));
+        assert_eq!(
+            MIMXRT7xx.enable_core1_debug(&mut *interface, &ap),
+            Some(CoreContext::Lost)
+        );
 
         // Halt the core the way `CortexM::halt` does.
         let mut request = Dhcsr(0);
@@ -802,7 +808,10 @@ mod test {
         drop(memory);
 
         // Re-attaching has to be a no-op, both in what it reports and in what it does.
-        assert!(MIMXRT7xx.enable_core1_debug(&mut *interface, &ap));
+        assert_eq!(
+            MIMXRT7xx.enable_core1_debug(&mut *interface, &ap),
+            Some(CoreContext::Kept)
+        );
 
         let mut memory = interface.memory_interface(&ap).unwrap();
         let dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address()).unwrap());

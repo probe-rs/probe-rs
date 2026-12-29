@@ -17,7 +17,7 @@ use crate::architecture::arm::core::cortex_m;
 use crate::architecture::arm::dp::DpAddress;
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{
-    ArmDebugSequence, ArmDebugSequenceError, DebugEraseSequence, cortex_m_core_start,
+    ArmDebugSequence, ArmDebugSequenceError, CoreContext, DebugEraseSequence, cortex_m_core_start,
 };
 use crate::architecture::arm::traits::DebugPortWire;
 use crate::architecture::arm::{ArmError, FullyQualifiedApAddress};
@@ -356,12 +356,12 @@ impl ArmDebugSequence for CC23xxCC27xx {
         _ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _target: &mut crate::Target,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         // Report the core as disabled until the device has left SACI.
         if !self.ahb_ap_available.load(Ordering::SeqCst) {
             return Err(ArmError::CoreDisabled);
         }
-        Ok(())
+        Ok(CoreContext::Kept)
     }
 
     fn debug_flash_sequence(&self) -> Option<Arc<dyn DebugFlashSequence>> {

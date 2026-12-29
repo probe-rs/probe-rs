@@ -16,7 +16,7 @@ use crate::{
             armv8m::Armv8m,
             core::{CortexARState, CortexMState, cortex_m_driver::CortexM},
             dp::DpAddress,
-            sequences::{ArmDebugSequence, DefaultArmSequence},
+            sequences::{ArmDebugSequence, CoreContext, DefaultArmSequence},
         },
         riscv::{
             Riscv32, Riscv64, RiscvCoreState,
@@ -296,7 +296,12 @@ impl CombinedCoreState {
             ArchCoreState::not_this_architecture("ARM")
         };
         let sequence = sequence.clone();
-        sequence.on_attach(&mut **arm_interface, &memory_ap, core_type, target)?;
+        let context = sequence.on_attach(&mut **arm_interface, &memory_ap, core_type, target);
+        // A hook that failed can have reset the core before.
+        if !matches!(context, Ok(CoreContext::Kept)) {
+            self.common.end_halt();
+        }
+        context?;
 
         let memory = arm_interface.memory_interface(&memory_ap)?;
 
@@ -439,5 +444,62 @@ impl CombinedCoreState {
                 FullyQualifiedApAddress::v2_with_dp(dp, ApV2Address::new(*ap))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        HaltReason, RegisterId, RegisterValue,
+        architecture::arm::ArmError,
+        config::Registry,
+        core::CoreStatus,
+        probe::{DebugProbe, fake_probe::FakeProbe},
+    };
+
+    const R0: RegisterId = RegisterId(0);
+
+    /// What the `on_attach` hook returns. `None` is an error.
+    #[derive(Debug)]
+    struct AttachSequence(Option<CoreContext>);
+
+    impl ArmDebugSequence for AttachSequence {
+        fn on_attach(
+            &self,
+            _interface: &mut dyn ArmDebugInterface,
+            _ap: &FullyQualifiedApAddress,
+            _core_type: CoreType,
+            _target: &mut Target,
+        ) -> Result<CoreContext, ArmError> {
+            self.0.ok_or(ArmError::CoreDisabled)
+        }
+    }
+
+    fn keeps_registers(context: Option<CoreContext>) -> bool {
+        let registry = Registry::from_builtin_families();
+        let mut target = registry.get_target_by_name("STM32G081KBUx").unwrap();
+        target.debug_sequence = DebugSequence::Arm(Arc::new(AttachSequence(context)));
+
+        let options = target.cores[0].core_access_options.clone();
+        let mut core = CombinedCoreState::new(0, options, &target, CoreType::Armv6m).unwrap();
+        core.common.status = CoreStatus::Halted(HaltReason::Request);
+        core.common.registers.store(R0, RegisterValue::U32(1));
+
+        let probe = Box::new(FakeProbe::with_mocked_core());
+        let mut interface = probe
+            .try_get_arm_debug_interface(DefaultArmSequence::create())
+            .unwrap();
+        let attached = core.attach_arm(&mut target, &mut interface).is_ok();
+        assert_eq!(attached, context.is_some());
+
+        core.common.registers.known(R0).is_some()
+    }
+
+    #[test]
+    fn registers_are_kept_only_when_the_attach_kept_the_core() {
+        assert!(keeps_registers(Some(CoreContext::Kept)));
+        assert!(!keeps_registers(Some(CoreContext::Lost)));
+        assert!(!keeps_registers(None));
     }
 }

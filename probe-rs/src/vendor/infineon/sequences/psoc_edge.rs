@@ -13,7 +13,7 @@ use crate::{
         armv8m::Dhcsr,
         dp::{Ctrl, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
-        sequences::{ArmDebugSequence, DefaultArmSequence},
+        sequences::{ArmDebugSequence, CoreContext, DefaultArmSequence},
         traits::DebugPortWire,
     },
     config::MemoryApExt,
@@ -192,12 +192,15 @@ impl ArmDebugSequence for PsocEdge {
         core_ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _target: &mut crate::Target,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
+        let mut context = CoreContext::Kept;
+
         if core_ap == &self.cm33_ap {
             tracing::debug!("PSOC Edge: attaching to CM33 core");
-            self.ensure_jtag_cm33_ap_ready(interface, core_ap.dp())?;
+            context = self.ensure_jtag_cm33_ap_ready(interface, core_ap.dp())?;
             if self.test_mode_latched.swap(false, Ordering::Relaxed) {
                 Self::clear_test_mode(interface, core_ap.dp());
+                context = CoreContext::Lost;
             }
             tracing::debug!("PSOC Edge: done CM33 attach");
         }
@@ -210,7 +213,7 @@ impl ArmDebugSequence for PsocEdge {
             // Runs on every `session.core(1)`, so once enabled only check debug is still live.
             if self.cm55_enabled.load(Ordering::Relaxed) {
                 match self.check_cm55_debug_enabled(interface) {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => return Ok(CoreContext::Kept),
                     Err(e) => {
                         // Interface no longer responding - fall back to a full re-enable.
                         tracing::debug!("CM55 re-attach debug check failed: {:?}", e);
@@ -226,10 +229,11 @@ impl ArmDebugSequence for PsocEdge {
                 tracing::debug!("CM55 enable failed during attach: {:?}", e);
                 return Err(ArmError::CoreDisabled);
             }
+            context = CoreContext::Lost;
             tracing::debug!("PSOC Edge: done CM55 attach");
         }
 
-        Ok(())
+        Ok(context)
     }
 
     fn debug_port_setup(
@@ -567,14 +571,14 @@ impl PsocEdge {
         &self,
         interface: &mut dyn ArmDebugInterface,
         dp: DpAddress,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         if !self.is_jtag.load(Ordering::Relaxed) {
-            return Ok(());
+            return Ok(CoreContext::Kept);
         }
 
         if self.cm33_ap_is_healthy(interface, dp) {
             self.xres_recovery_used.store(false, Ordering::Relaxed);
-            return Ok(());
+            return Ok(CoreContext::Kept);
         }
 
         tracing::warn!(
@@ -604,7 +608,7 @@ impl PsocEdge {
         if self.cm33_ap_is_healthy(interface, dp) {
             tracing::debug!("PSOC Edge: CM33 AP reachable again without reset");
             self.xres_recovery_used.store(false, Ordering::Relaxed);
-            return Ok(());
+            return Ok(CoreContext::Kept);
         }
 
         // A reset-acquire leaves the AP looking unreachable again, so repeating it would spin.
@@ -613,7 +617,7 @@ impl PsocEdge {
                 "PSOC Edge: CM33 AP still unreachable over JTAG after an XRES \
                  reset-acquire, continuing attach"
             );
-            return Ok(());
+            return Ok(CoreContext::Kept);
         }
 
         tracing::warn!(
@@ -624,7 +628,7 @@ impl PsocEdge {
         let sys_ap = common::sys_ap(dp);
         interface.write_raw_ap_register(&sys_ap, AP_CSW, SYS_AP_CSW_WORD)?;
         interface.write_raw_ap_register(&self.cm33_ap, AP_CSW, CM33_AP_CSW_WORD)?;
-        Ok(())
+        Ok(CoreContext::Lost)
     }
 
     /// JTAG only: clears latched sticky errors through CTRL/STAT, then checks the CM33 AP IDR.

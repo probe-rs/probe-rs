@@ -72,7 +72,7 @@ use crate::{
         armv7m::{Aircr, Demcr, Dhcsr},
         dp::{Abort, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
-        sequences::{ArmDebugSequence, DefaultArmSequence},
+        sequences::{ArmDebugSequence, CoreContext, DefaultArmSequence},
     },
     config::MemoryApExt,
 };
@@ -808,7 +808,7 @@ impl ArmDebugSequence for N32H7xx {
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         target: &mut crate::Target,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         if self.is_secondary(core_ap) {
             let released_now = match self.release_secondary_core(interface) {
                 Ok(released_now) => released_now,
@@ -832,6 +832,10 @@ impl ArmDebugSequence for N32H7xx {
             }
 
             self.normalize_secondary_fpb_if_due(interface, core_ap, released_now);
+
+            if released_now {
+                return Ok(CoreContext::Lost);
+            }
         }
 
         DefaultArmSequence(()).on_attach(interface, core_ap, core_type, target)

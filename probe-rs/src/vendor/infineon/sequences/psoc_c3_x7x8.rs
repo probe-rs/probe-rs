@@ -34,7 +34,7 @@ use crate::{
         ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         dp::{Ctrl, DpAccess, DpAddress},
         memory::ArmMemoryInterface,
-        sequences::{ArmDebugSequence, DebugEraseSequence, DefaultArmSequence},
+        sequences::{ArmDebugSequence, CoreContext, DebugEraseSequence, DefaultArmSequence},
         traits::DebugPortWire,
     },
     probe::WireProtocol,
@@ -139,7 +139,7 @@ impl ArmDebugSequence for PsocC3X7X8 {
         core_ap: &FullyQualifiedApAddress,
         core_type: probe_rs_target::CoreType,
         target: &mut crate::Target,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         if let Some(core_index) = self.ppca.core_index(core_ap) {
             self.ppca
                 .acquire(interface, &self.cm33_ap, core_index, false)

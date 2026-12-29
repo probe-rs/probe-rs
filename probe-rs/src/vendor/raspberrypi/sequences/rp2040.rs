@@ -9,7 +9,7 @@ use crate::{
         armv6m::{Aircr, Demcr},
         dp::{Ctrl, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
-        sequences::{ArmDebugSequence, DefaultArmSequence, cortex_m_wait_for_reset},
+        sequences::{ArmDebugSequence, CoreContext, DefaultArmSequence, cortex_m_wait_for_reset},
     },
 };
 
@@ -89,7 +89,7 @@ impl ArmDebugSequence for Rp2040 {
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         target: &mut Target,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         if core_ap.dp() == CORE_1_DP && core_1_in_reset(interface)? {
             return Err(ArmError::CoreDisabled);
         }

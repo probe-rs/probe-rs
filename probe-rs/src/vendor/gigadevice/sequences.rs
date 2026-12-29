@@ -14,7 +14,7 @@ use crate::{
         ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
         core::{armv7m::Demcr, cortex_m::Dhcsr},
         memory::ArmMemoryInterface,
-        sequences::{ArmDebugSequence, DebugFlashSequence},
+        sequences::{ArmDebugSequence, CoreContext, DebugFlashSequence},
     },
     config::MemoryApExt,
 };
@@ -198,7 +198,7 @@ impl ArmDebugSequence for Gd32H7Sequence {
         default_ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         target: &mut Target,
-    ) -> Result<(), ArmError> {
+    ) -> Result<CoreContext, ArmError> {
         let mut memory = interface.memory_interface(default_ap)?;
         let eft = memory.read_word_32(FMC_OBSTAT1_EFT)?;
         let layout = decode_flexram_layout(eft).map_err(ArmError::Other)?;
@@ -211,7 +211,8 @@ impl ArmDebugSequence for Gd32H7Sequence {
             "GD32H7 effective FlexRAM layout"
         );
 
-        Self::update_memory_map(&mut target.memory_map, layout)
+        Self::update_memory_map(&mut target.memory_map, layout)?;
+        Ok(CoreContext::Kept)
     }
 
     fn debug_flash_sequence(&self) -> Option<Arc<dyn DebugFlashSequence>> {
