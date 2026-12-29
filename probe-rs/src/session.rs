@@ -679,6 +679,7 @@ impl Session {
 
     /// Attaches to a memory access port with the given index number.
     pub fn memory_access_port(&mut self, index: usize) -> Result<MemoryAccessPort<'_>, Error> {
+        CombinedCoreState::forget_registers(&mut self.cores, None);
         let memory_port = self
             .target
             .memory_ports
@@ -1052,6 +1053,7 @@ impl Session {
     /// Commands that reset or reconfigure the debug interface can invalidate the session's
     /// cached state. Reattach before further target access after such a command.
     pub fn driver_mut(&mut self) -> Option<&mut dyn DebugProbe> {
+        CombinedCoreState::forget_registers(&mut self.cores, None);
         match &mut self.interfaces {
             ArchitectureInterface::Arm(interface)
             | ArchitectureInterface::ArmWithRiscv { arm: interface, .. } => interface.driver_mut(),

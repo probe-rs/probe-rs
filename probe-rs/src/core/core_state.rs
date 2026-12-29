@@ -296,12 +296,15 @@ impl CombinedCoreState {
             ArchCoreState::not_this_architecture("ARM")
         };
         let sequence = sequence.clone();
-        let context = sequence.on_attach(&mut **arm_interface, &memory_ap, core_type, target);
-        // A hook that failed can have reset the core before.
-        if !matches!(context, Ok(CoreContext::Kept)) {
-            self.common.end_halt();
+        match sequence.on_attach(&mut **arm_interface, &memory_ap, core_type, target) {
+            Ok(CoreContext::Kept) => {}
+            Ok(CoreContext::Lost) => self.common.end_halt(),
+            Err(error) => {
+                // The hook can have reset the core before it failed.
+                self.common.registers.forget_clean();
+                return Err(error.into());
+            }
         }
-        context?;
 
         let memory = arm_interface.memory_interface(&memory_ap)?;
 
@@ -451,14 +454,18 @@ impl CombinedCoreState {
 mod tests {
     use super::*;
     use crate::{
-        HaltReason, RegisterId, RegisterValue,
-        architecture::arm::ArmError,
+        HaltReason, MemoryInterface, MemoryMappedRegister, RegisterId, RegisterValue,
+        architecture::arm::{ArmError, armv6m::Dhcsr},
         config::Registry,
         core::CoreStatus,
+        memory::{Operation, OperationKind},
         probe::{DebugProbe, fake_probe::FakeProbe},
     };
 
     const R0: RegisterId = RegisterId(0);
+    const DHCSR: u64 = Dhcsr::ADDRESS_OFFSET;
+
+    type Access = fn(&mut Core<'_>);
 
     /// What the `on_attach` hook returns. `None` is an error.
     #[derive(Debug)]
@@ -494,6 +501,41 @@ mod tests {
         assert_eq!(attached, context.is_some());
 
         core.common.registers.known(R0).is_some()
+    }
+
+    #[test]
+    fn a_memory_write_forgets_registers_and_a_read_keeps_them() {
+        let registry = Registry::from_builtin_families();
+        let mut target = registry.get_target_by_name("STM32G081KBUx").unwrap();
+        let options = target.cores[0].core_access_options.clone();
+        let mut state = CombinedCoreState::new(0, options, &target, CoreType::Armv6m).unwrap();
+        let mut interface = Box::new(FakeProbe::with_mocked_core())
+            .try_get_arm_debug_interface(DefaultArmSequence::create())
+            .unwrap();
+        let mut core = state.attach_arm(&mut target, &mut interface).unwrap();
+
+        let accesses: [(bool, Access); 4] = [
+            (true, |core| {
+                core.read_word_32(DHCSR).unwrap();
+            }),
+            (true, |core| {
+                let mut data = [0];
+                let read = Operation::new(DHCSR, OperationKind::Read32(&mut data));
+                core.execute_memory_operations(&mut [read]);
+            }),
+            (false, |core| core.write_word_32(DHCSR, 0).unwrap()),
+            (false, |core| {
+                let write = Operation::new(DHCSR, OperationKind::WriteWord32(0));
+                core.execute_memory_operations(&mut [write]);
+            }),
+        ];
+        for (keeps, access) in accesses {
+            let registers = &mut core.inner.common_state_mut().registers;
+            registers.store(R0, RegisterValue::U32(1));
+            access(&mut core);
+            let known = core.inner.common_state().registers.known(R0);
+            assert_eq!(known.is_some(), keeps);
+        }
     }
 
     #[test]

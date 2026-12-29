@@ -253,6 +253,12 @@ impl CoreMemoryInterface for Core<'_> {
     fn memory_mut(&mut self) -> &mut dyn MemoryInterface<Self::ErrorType> {
         self.inner.as_mut()
     }
+
+    fn memory_for_write(&mut self) -> &mut dyn MemoryInterface<Self::ErrorType> {
+        // The write can reset the core, or change its registers through its debug registers.
+        self.inner.common_state_mut().registers.forget_clean();
+        self.inner.as_mut()
+    }
 }
 
 impl<'probe> Core<'probe> {
