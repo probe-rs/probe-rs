@@ -45,7 +45,7 @@ impl Vendor for RaspberryPi {
         if let Some(DpAddress::Multidrop(dp)) = interface.current_debug_port() {
             let ap = FullyQualifiedApAddress::v1_with_dp(DpAddress::Multidrop(dp), 0);
             // Read SYSINFO.CHIP_ID and compare against RP2040 chip_id
-            if let Ok(mut memory) = interface.memory_interface(&ap)
+            if let Ok(mut memory) = interface.probe_memory(&ap).map(|memory| memory.detached())
                 && let Ok(chip_id) = memory.read_word_32(0x4000_0000)
                 && (chip_id & 0x0fff_ffff) == CHIPID_RP2040
             {
@@ -61,7 +61,7 @@ impl Vendor for RaspberryPi {
 
         // Read SYSINFO.CHIP_ID and compare against RP235x chip_id
         let ap = FullyQualifiedApAddress::v2_with_dp(DpAddress::Default, ApV2Address(Some(0x2000)));
-        if let Ok(mut memory) = interface.memory_interface(&ap)
+        if let Ok(mut memory) = interface.probe_memory(&ap).map(|memory| memory.detached())
             && let Ok(chip_id) = memory.read_word_32(0x4000_0000)
             && (chip_id & 0x0fff_ffff) == CHIPID_RP235X
         {

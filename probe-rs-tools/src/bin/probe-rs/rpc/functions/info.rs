@@ -865,7 +865,7 @@ async fn show_arm_info(
     } else {
         let fqa = arm::FullyQualifiedApAddress::v2_with_dp(dp, ApV2Address::root());
         let root_rom_table = {
-            let mut root_memory = interface.memory_interface(&fqa)?;
+            let mut root_memory = interface.probe_memory(&fqa)?.detached();
             let base_address = root_memory.base_address()?;
             Component::try_parse(&mut *root_memory, base_address)?
         };
@@ -889,7 +889,7 @@ fn handle_memory_ap(
         let idr: IDR = raw_idr.try_into()?;
         let raw_base = interface.read_raw_ap_register(access_port, BASE::ADDRESS)?;
         let base: BASE = raw_base.try_into()?;
-        let mut memory = interface.memory_interface(access_port)?;
+        let mut memory = interface.probe_memory(access_port)?.detached();
 
         // Check if the AP is accessible
         let csw = memory.generic_status()?;
@@ -1072,7 +1072,8 @@ fn process_vendor_rom_tables(
         // Read and parse the DID register
         let did = DsuDid(
             interface
-                .memory_interface(access_port)?
+                .probe_memory(access_port)?
+                .detached()
                 .read_word_32(DsuDid::ADDRESS)?,
         );
 
@@ -1118,7 +1119,7 @@ fn process_component_entry(
         }
         PeripheralType::Rom => {
             let id = component.id();
-            let mut memory = interface.memory_interface(access_port)?;
+            let mut memory = interface.probe_memory(access_port)?.detached();
             let rom_table = RomTable::try_parse(
                 memory.as_mut() as &mut dyn ArmMemoryInterface,
                 id.component_address(),

@@ -113,7 +113,10 @@ pub fn get_arm_components(
     let mut components = Vec::new();
 
     for ap_index in interface.access_ports(dp)? {
-        let component = if let Ok(mut memory) = interface.memory_interface(&ap_index) {
+        let component = if let Ok(mut memory) = interface
+            .probe_memory(&ap_index)
+            .map(|memory| memory.detached())
+        {
             if let Ok(addr) = memory.base_address() {
                 match addr {
                     0 => Err(Error::Other("AP has a base address of 0".to_string())),

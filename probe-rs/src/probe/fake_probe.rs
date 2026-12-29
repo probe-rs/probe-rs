@@ -2,13 +2,13 @@
 use crate::{
     MemoryInterface, MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress,
-        RegisterAddress, SwoAccess,
+        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, RegisterAddress,
+        SwoAccess,
         ap::memory_ap::mock::MockMemoryAp,
         armv8m::Dhcsr,
         communication_interface::SwdSequence,
         dp::{DpAddress, DpRegisterAddress},
-        memory::{ADIMemoryInterface, ArmMemoryInterface, ProbeMemoryInterface},
+        memory::{ADIMemoryInterface, ProbeMemoryInterface},
         sequences::ArmDebugSequence,
     },
     probe::{
@@ -790,17 +790,17 @@ impl ArmDebugInterface for FakeArmInterface {
         Some(self.probe.as_mut())
     }
 
-    fn memory_interface(
+    fn probe_memory(
         &mut self,
         access_port_address: &FullyQualifiedApAddress,
-    ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
+    ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError> {
         match self.probe.memory_ap {
             MockedAp::MemoryAp(ref mut _memory_ap) => {
                 let memory = ADIMemoryInterface::new(self, access_port_address)?;
 
-                Ok(Box::new(CoreMemory::detached(memory)))
+                Ok(Box::new(memory))
             }
-            MockedAp::Core(ref mut core) => Ok(Box::new(CoreMemory::detached(core))),
+            MockedAp::Core(ref mut core) => Ok(Box::new(core)),
         }
     }
 

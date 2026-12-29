@@ -90,7 +90,7 @@ fn try_detect_xmc4xxx(
         return Ok(None);
     }
 
-    let mut memory_interface = interface.memory_interface(&chip_info.access_port)?;
+    let mut memory_interface = interface.probe_memory(&chip_info.access_port)?.detached();
 
     // First, read the SCU peripheral ID register to verify that this is an XMC4000.
     let Some(scu_idchip) = read_xmc4xxx_scu_idchip(memory_interface.as_mut())? else {

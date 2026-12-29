@@ -8,8 +8,8 @@ use probe_rs_target::CoreType;
 
 use crate::{
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, armv8m::Aircr, core::armv8m::Dhcsr,
-        memory::ArmMemoryInterface, sequences::ArmDebugSequence,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress, armv8m::Aircr,
+        core::armv8m::Dhcsr, memory::ArmMemoryInterface, sequences::ArmDebugSequence,
     },
     core::MemoryMappedRegister,
 };
@@ -28,7 +28,7 @@ impl OL23D0 {
 impl ArmDebugSequence for OL23D0 {
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _debug_base: Option<u64>,

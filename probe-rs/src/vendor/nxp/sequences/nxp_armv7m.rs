@@ -773,7 +773,7 @@ impl S32K3xx {
     ) -> Result<(), ArmError> {
         self.enable_m7_debug(interface, memory_ap.dp())?;
 
-        let mut memory = interface.memory_interface(memory_ap)?;
+        let mut memory = interface.probe_memory(memory_ap)?.detached();
         self.enable_peripheral_clocks(&mut *memory)?;
         self.ram_initialize(&mut *memory)
     }

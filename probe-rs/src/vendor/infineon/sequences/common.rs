@@ -88,7 +88,7 @@ pub(super) fn swd_dp_clear_sticky(interface: &mut dyn DapAccess, dp: DpAddress) 
     let _ = interface.write_raw_dp_register(dp, Abort::ADDRESS, abort.into());
 }
 
-/// Raw TAR/DRW access: `memory_interface()` resets CSW and clears the SYS AP's `DbgSwEnable`.
+/// Raw TAR/DRW access: `probe_memory()` resets CSW and clears the SYS AP's `DbgSwEnable`.
 pub(super) fn write_mem32(
     iface: &mut dyn ArmDebugInterface,
     ap: &FullyQualifiedApAddress,

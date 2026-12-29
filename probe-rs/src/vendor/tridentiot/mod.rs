@@ -79,7 +79,8 @@ fn detect_rt584(
 
     // TARGETID is shared across the family; CHIP_ID tells the variants apart.
     let chip_info = interface
-        .memory_interface(access_port)?
+        .probe_memory(access_port)?
+        .detached()
         .read_word_32(SOC_CHIP_INFO)?;
 
     Ok(match chip_info >> 16 {

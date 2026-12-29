@@ -8,7 +8,7 @@ use crate::{
             communication_interface::{ArmDebugInterface, SwdSequence},
             component::{TraceSink, get_arm_components},
             dp::{DpAddress, DpRegisterAddress},
-            memory::{ArmMemoryInterface, CoresightComponent},
+            memory::{CoresightComponent, ProbeMemoryInterface},
             sequences::{ArmDebugSequence, DefaultArmSequence},
         },
         riscv::{
@@ -149,7 +149,7 @@ impl ArchitectureInterface {
             } => {
                 let core_id = combined_state.id();
                 if let Some(Some((ap, state))) = riscv_mem_ap_cores.get_mut(core_id) {
-                    let memory = arm.memory_interface(ap).map_err(Error::Arm)?;
+                    let memory = arm.probe_memory(ap).map_err(Error::Arm)?.detached();
                     let dtm = MemApDtm::new(memory);
                     let iface =
                         RiscvCommunicationInterface::new(Box::new(dtm), &mut state.interface_state);
@@ -426,7 +426,7 @@ impl Session {
         if has_riscv_mem_ap {
             let mut arm = interface;
             for (ap, state) in riscv_mem_ap_cores.iter_mut().flatten() {
-                let memory = arm.memory_interface(ap).map_err(Error::Arm)?;
+                let memory = arm.probe_memory(ap).map_err(Error::Arm)?.detached();
                 let dtm = MemApDtm::new(memory);
                 let mut iface =
                     RiscvCommunicationInterface::new(Box::new(dtm), &mut state.interface_state);
@@ -689,7 +689,7 @@ impl Session {
                 let memory_ap = memory_port
                     .memory_ap()
                     .ok_or(Error::MemoryAccessPortNotFound(index))?;
-                let memory_interface = arm_debug_interface.memory_interface(&memory_ap)?;
+                let memory_interface = arm_debug_interface.probe_memory(&memory_ap)?.detached();
                 Ok(MemoryAccessPort::new_for_arm_memory_interface(
                     index,
                     &memory_port.name,
@@ -817,7 +817,7 @@ impl Session {
                 riscv_mem_ap_cores,
             } => {
                 if let Some(Some((ap, state))) = riscv_mem_ap_cores.get_mut(core_id) {
-                    let memory = arm.memory_interface(ap).map_err(Error::Arm)?;
+                    let memory = arm.probe_memory(ap).map_err(Error::Arm)?.detached();
                     let dtm = MemApDtm::new(memory);
                     Ok(RiscvCommunicationInterface::new(
                         Box::new(dtm),
@@ -1347,10 +1347,10 @@ impl ArmDebugInterface for PlaceholderArmInterface {
         None
     }
 
-    fn memory_interface(
+    fn probe_memory(
         &mut self,
         _access_port_address: &FullyQualifiedApAddress,
-    ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
+    ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError> {
         Err(NOT_ATTACHED)
     }
 }

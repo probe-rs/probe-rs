@@ -293,7 +293,7 @@ impl PsocC3ChipErase {
         erase_row_fn: u32,
         total_rows: u64,
     ) -> Result<(), ArmError> {
-        let mut memory = interface.memory_interface(&self.cm33_ap)?;
+        let mut memory = interface.probe_memory(&self.cm33_ap)?.detached();
 
         // Clear any stack limit left by the application, which would otherwise fault the call.
         cortex_m::write_core_reg(&mut *memory, RegisterId(REGSEL_MSPLIM_S), 0)?;
@@ -335,7 +335,7 @@ impl DebugEraseSequence for PsocC3ChipErase {
 
         // The SROM call runs on the CM33, so the core has to be halted before its registers
         // can be repurposed.
-        let mut memory = interface.memory_interface(&self.cm33_ap)?;
+        let mut memory = interface.probe_memory(&self.cm33_ap)?.detached();
         self.recover_from_lockup(&mut *memory)?;
         halt(&mut *memory)?;
         drop(memory);
@@ -348,7 +348,8 @@ impl DebugEraseSequence for PsocC3ChipErase {
             // synthetic `lr`. Left like that it takes the rest of the session down with it,
             // so put it back under debugger control before reporting the failure.
             if let Err(e) = interface
-                .memory_interface(&self.cm33_ap)
+                .probe_memory(&self.cm33_ap)
+                .map(|memory| memory.detached())
                 .and_then(|mut memory| halt(&mut *memory))
             {
                 tracing::warn!("PSOC C3: could not halt the core after the failed erase: {e}");

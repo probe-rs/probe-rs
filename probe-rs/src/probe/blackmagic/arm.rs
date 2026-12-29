@@ -1,7 +1,6 @@
 use crate::MemoryInterface;
 use crate::architecture::arm::{
-    ApAddress, ApV2Address, ArmDebugInterface, CoreMemory, DapAccess, FullyQualifiedApAddress,
-    SwoAccess,
+    ApAddress, ApV2Address, ArmDebugInterface, DapAccess, FullyQualifiedApAddress, SwoAccess,
     ap::{
         self, AccessPortType, AddressIncrement, CSW, DataSize,
         memory_ap::{MemoryAp, MemoryApType},
@@ -235,14 +234,14 @@ impl ArmDebugInterface for BlackMagicProbeArmDebug {
         self.current_dp
     }
 
-    fn memory_interface(
+    fn probe_memory(
         &mut self,
         access_port: &FullyQualifiedApAddress,
-    ) -> Result<Box<dyn crate::architecture::arm::memory::ArmMemoryInterface + '_>, ArmError> {
+    ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError> {
         // The root port in APv2 is special.
         if let ApAddress::V2(ApV2Address(None)) = access_port.ap() {
             let memory = ap::v2::RootMemoryInterface::new(self, access_port.dp())?;
-            return Ok(Box::new(CoreMemory::detached(memory)));
+            return Ok(Box::new(memory));
         }
 
         let mut current_ap = MemoryAp::new(self, access_port)?;
@@ -362,7 +361,7 @@ impl ArmDebugInterface for BlackMagicProbeArmDebug {
             index: 0,
             csw: csw.into(),
         };
-        Ok(Box::new(CoreMemory::detached(interface)))
+        Ok(Box::new(interface))
     }
 
     fn reinitialize(&mut self) -> Result<(), ArmError> {

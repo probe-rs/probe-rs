@@ -118,7 +118,7 @@ impl ArmDebugSequence for Stm32Armv6 {
         default_ap: &FullyQualifiedApAddress,
         _permissions: &crate::Permissions,
     ) -> Result<(), ArmError> {
-        let mut memory = interface.memory_interface(default_ap)?;
+        let mut memory = interface.probe_memory(default_ap)?.detached();
 
         match self.family {
             Stm32Armv6Family::F0 => {

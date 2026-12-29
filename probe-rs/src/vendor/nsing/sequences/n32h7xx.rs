@@ -67,7 +67,7 @@ use probe_rs_target::{Chip, CoreType};
 use crate::{
     MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         ap::{ApRegister, CSW, DRW, IDR, TAR},
         armv7m::{Aircr, Demcr, Dhcsr},
         dp::{Abort, DpAddress, DpRegister},
@@ -804,7 +804,7 @@ impl ArmDebugSequence for N32H7xx {
     /// documentation.
     fn on_attach(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         target: &mut crate::Target,
@@ -841,7 +841,7 @@ impl ArmDebugSequence for N32H7xx {
     /// `on_attach` releases it.
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         debug_base: Option<u64>,

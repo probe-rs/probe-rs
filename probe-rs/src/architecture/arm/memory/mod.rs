@@ -7,7 +7,7 @@ pub(crate) use adi_memory_interface::ADIMemoryInterface;
 
 use crate::{CoreStatus, core::CommonCoreState, memory::MemoryInterface, probe::DebugProbeError};
 
-use super::{ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress};
+use super::{ArmCoreInterface, ArmDebugInterface, ArmError, CoreMemory, FullyQualifiedApAddress};
 use crate::memory::{Operation, OperationKind};
 pub use romtable::{Component, ComponentId, CoresightComponent, PeripheralType, RomTable};
 
@@ -71,6 +71,13 @@ pub trait ProbeMemoryInterface: MemoryInterface<ArmError> {
     // NOTE: this function should be infallible as it is usually only
     // a visual indication.
     fn update_core_status(&mut self, _state: CoreStatus) {}
+}
+
+impl<'a> dyn ProbeMemoryInterface + 'a {
+    /// Uses this memory without a core of the session. The result has a core state of its own.
+    pub fn detached(self: Box<Self>) -> Box<dyn ArmMemoryInterface + 'a> {
+        Box::new(CoreMemory::detached(self))
+    }
 }
 
 /// The memory of a core, with the state of that core.

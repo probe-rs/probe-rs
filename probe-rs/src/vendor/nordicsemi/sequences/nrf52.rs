@@ -151,7 +151,9 @@ impl ArmDebugSequence for Nrf52 {
             }
         };
 
-        let mut memory = interface.memory_interface(&components[0].ap_address)?;
+        let mut memory = interface
+            .probe_memory(&components[0].ap_address)?
+            .detached();
         let mut config = clock::TraceConfig::read(&mut *memory)?;
         config.set_traceportspeed(portspeed);
         if matches!(sink, TraceSink::Tpiu(_)) {

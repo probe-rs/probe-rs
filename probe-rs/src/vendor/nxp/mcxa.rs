@@ -24,7 +24,7 @@ pub(super) fn detect(
     }
 
     let ap = &chip_info.access_port;
-    let mut memory = match interface.memory_interface(ap) {
+    let mut memory = match interface.probe_memory(ap).map(|memory| memory.detached()) {
         Ok(memory) => memory,
         Err(error) => {
             tracing::debug!(?ap, %error, "MCXA detection cannot access memory AP");

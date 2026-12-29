@@ -1,14 +1,14 @@
 use crate::{
     CoreStatus,
     architecture::arm::{
-        ApAddress, ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress, RegisterAddress,
-        SwoAccess, SwoConfig,
+        ApAddress, ArmError, DapAccess, FullyQualifiedApAddress, RegisterAddress, SwoAccess,
+        SwoConfig,
         ap::{self, AccessPortType},
         dp::{
             Ctrl, DPIDR, DebugPortId, DebugPortVersion, DpAccess, DpAddress, DpRegister,
             DpRegisterAddress, Select1, SelectV1, SelectV3,
         },
-        memory::{ADIMemoryInterface, ArmMemoryInterface, romtable::ComponentInformationReader},
+        memory::{ADIMemoryInterface, ProbeMemoryInterface, romtable::ComponentInformationReader},
         sequences::ArmDebugSequence,
         traits::DebugPortWire,
     },
@@ -94,11 +94,13 @@ pub trait ArmDebugInterface: DapAccess + SwdSequence + SwoAccess + Send {
     /// None if the interface is not connected to a DP.
     fn current_debug_port(&self) -> Option<DpAddress>;
 
-    /// Returns a memory interface to access the target's memory.
-    fn memory_interface(
+    /// Opens the memory behind an access port. This memory does not know about cores:
+    /// [`ArmCoreInterface::memory_interface`](super::ArmCoreInterface::memory_interface) adds the
+    /// state of a core to it, and `detached` uses it without one.
+    fn probe_memory(
         &mut self,
         access_port: &FullyQualifiedApAddress,
-    ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError>;
+    ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError>;
 
     /// Inform the probe driver of the attached core status.
     fn core_status_notification(&mut self, _state: CoreStatus) {}
@@ -133,7 +135,7 @@ pub fn read_chip_info_from_rom_table(
     dp: DpAddress,
 ) -> Result<Option<ArmChipInfo>, ArmError> {
     for ap in probe.access_ports(dp)? {
-        if let Ok(mut memory) = probe.memory_interface(&ap) {
+        if let Ok(mut memory) = probe.probe_memory(&ap).map(|memory| memory.detached()) {
             let base_address = memory.base_address()?;
 
             // Some devices reset in a loop while their boot ROM finds no application to start,
@@ -957,14 +959,14 @@ impl ArmDebugInterface for ArmCommunicationInterface {
         Ok(())
     }
 
-    fn memory_interface(
+    fn probe_memory(
         &mut self,
         access_port_address: &FullyQualifiedApAddress,
-    ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
+    ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError> {
         match access_port_address.ap() {
             ApAddress::V1(_) => {
                 let memory = ADIMemoryInterface::new(self, access_port_address)?;
-                Ok(Box::new(CoreMemory::detached(memory)))
+                Ok(Box::new(memory))
             }
             ApAddress::V2(_) => ap::v2::new_memory_interface(self, access_port_address),
         }

@@ -165,7 +165,7 @@ impl ArmDebugSequence for EFM32xG1 {
         // catches a reset-looping core — and poll until `S_HALT`, per Silicon Labs
         // application note AN0062 section 3.1 "Halting the CPU". `reset_catch_set`
         // also armed `VC_CORERESET`, so a self-resetting core halts on its next reset.
-        let mut memory = probe.memory_interface(default_ap)?;
+        let mut memory = probe.probe_memory(default_ap)?.detached();
 
         let mut request_halt = Dhcsr(0);
         request_halt.set_c_halt(true);

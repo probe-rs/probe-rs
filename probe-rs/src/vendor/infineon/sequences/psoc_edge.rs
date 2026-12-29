@@ -9,7 +9,8 @@ use probe_rs_target::{Chip, CoreType};
 
 use crate::{
     architecture::arm::{
-        ApV2Address, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ApV2Address, ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess,
+        FullyQualifiedApAddress,
         armv8m::Dhcsr,
         dp::{Ctrl, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
@@ -188,7 +189,7 @@ impl PsocEdge {
 impl ArmDebugSequence for PsocEdge {
     fn on_attach(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _target: &mut crate::Target,
@@ -452,7 +453,7 @@ impl ArmDebugSequence for PsocEdge {
 
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         debug_base: Option<u64>,
@@ -829,7 +830,10 @@ impl PsocEdge {
         }
 
         // Never cached: reset and firmware boot both reprogram the PPCs.
-        let mut mem = interface.memory_interface(cm33_ap).ok();
+        let mut mem = interface
+            .probe_memory(cm33_ap)
+            .map(|memory| memory.detached())
+            .ok();
         let mut tables: Vec<(u64, PpcRegions)> = Vec::new();
 
         for (&target, out) in targets.iter().zip(resolved.iter_mut()) {
@@ -923,7 +927,7 @@ impl PsocEdge {
 
         for attempt in 1..=MAX_ATTEMPTS {
             let read_result = {
-                let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
+                let mut cm33_ap = interface.probe_memory(&self.cm33_ap)?.detached();
                 cm33_ap.read_word_32(address)
             };
 
@@ -955,7 +959,8 @@ impl PsocEdge {
 
         if let Some(value) = value {
             interface
-                .memory_interface(&self.cm33_ap)?
+                .probe_memory(&self.cm33_ap)?
+                .detached()
                 .write_word_32(address, value)?;
             std::thread::sleep(std::time::Duration::from_millis(POST_CM55_ENABLE_SETTLE_MS));
         }
@@ -968,7 +973,7 @@ impl PsocEdge {
         address: u64,
     ) -> Result<(), ArmError> {
         let control = {
-            let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
+            let mut cm33_ap = interface.probe_memory(&self.cm33_ap)?.detached();
             AppCpussApCtl(cm33_ap.read_word_32(address)?)
         };
 
@@ -985,7 +990,8 @@ impl PsocEdge {
         };
         if let Some(value) = value {
             interface
-                .memory_interface(&self.cm33_ap)?
+                .probe_memory(&self.cm33_ap)?
+                .detached()
                 .write_word_32(address, value)?;
         }
         Ok(())
@@ -998,7 +1004,7 @@ impl PsocEdge {
     ) -> Result<(), ArmError> {
         let mut halted = false;
         {
-            let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
+            let mut cm55_ap = interface.probe_memory(&self.cm55_ap)?.detached();
             let mut dhcsr = Dhcsr(0);
             dhcsr.enable_write();
             dhcsr.set_c_debugen(true);
@@ -1023,7 +1029,7 @@ impl PsocEdge {
 
         let mut wait_read_faulted = false;
         let cpu_wait = {
-            let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
+            let mut cm33_ap = interface.probe_memory(&self.cm33_ap)?.detached();
             match cm33_ap.read_word_32(cm55_ctl_addr) {
                 Ok(value) => MxCm55Ctl(value).cm55_wait(),
                 Err(error) => {
@@ -1053,7 +1059,7 @@ impl PsocEdge {
         &self,
         interface: &mut dyn ArmDebugInterface,
     ) -> Result<(), ArmError> {
-        let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
+        let mut cm55_ap = interface.probe_memory(&self.cm55_ap)?.detached();
         let dhcsr = Dhcsr(cm55_ap.read_word_32(Dhcsr::get_mmio_address())?);
         if dhcsr.c_debugen() {
             Ok(())
@@ -1067,7 +1073,7 @@ impl PsocEdge {
     /// Returns `Err(ArmError::CoreDisabled)` if the CM55 debug interface is no longer
     /// accessible.
     fn ensure_cm55_halted(&self, interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
-        let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
+        let mut cm55_ap = interface.probe_memory(&self.cm55_ap)?.detached();
 
         let dhcsr = Dhcsr(cm55_ap.read_word_32(Dhcsr::get_mmio_address())?);
         tracing::debug!("PSOC Edge: DHCSR = 0x{:08X}", dhcsr.0);
@@ -1082,7 +1088,7 @@ impl PsocEdge {
 
         // Core is running (e.g. firmware released it after the previous attach), halt
         // it so the debugger can read its state.
-        let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
+        let mut cm55_ap = interface.probe_memory(&self.cm55_ap)?.detached();
         let mut halt = Dhcsr(0);
         halt.enable_write();
         halt.set_c_debugen(true);
@@ -1124,7 +1130,7 @@ impl PsocEdge {
         tracing::debug!("PSOC Edge: Releasing CM55 from wait state");
         // Enable vector-catch-on-reset so the CM55 halts immediately once released.
         let saved_demcr = {
-            let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
+            let mut cm55_ap = interface.probe_memory(&self.cm55_ap)?.detached();
             let saved = cm55_ap.read_word_32(Demcr::get_mmio_address())?;
             let mut demcr = Demcr(saved);
             demcr.set_vc_corereset(true);
@@ -1134,7 +1140,7 @@ impl PsocEdge {
 
         // Clear CPU_WAIT via the CM33 AP so the CM55 leaves its wait state.
         {
-            let mut cm33_ap = interface.memory_interface(&self.cm33_ap)?;
+            let mut cm33_ap = interface.probe_memory(&self.cm33_ap)?.detached();
             let mut ctl = MxCm55Ctl(cm33_ap.read_word_32(cm55_ctl_addr)?);
             ctl.set_cm55_wait(false);
             cm33_ap.write_word_32(cm55_ctl_addr, ctl.0)?;
@@ -1142,7 +1148,7 @@ impl PsocEdge {
 
         // Halt the CM55 and wait until it reports being in debug state.
         let halted = {
-            let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
+            let mut cm55_ap = interface.probe_memory(&self.cm55_ap)?.detached();
             let mut dhcsr = Dhcsr(0);
             dhcsr.enable_write();
             dhcsr.set_c_debugen(true);
@@ -1162,7 +1168,7 @@ impl PsocEdge {
 
         // Restore the original DEMCR (removes the temporary vector-catch).
         {
-            let mut cm55_ap = interface.memory_interface(&self.cm55_ap)?;
+            let mut cm55_ap = interface.probe_memory(&self.cm55_ap)?.detached();
             cm55_ap.write_word_32(Demcr::get_mmio_address(), saved_demcr)?;
         }
 

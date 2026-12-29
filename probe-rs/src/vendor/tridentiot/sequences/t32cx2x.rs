@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::architecture::arm::{
-    ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+    ArmCoreInterface, ArmError, FullyQualifiedApAddress,
     memory::ArmMemoryInterface,
     sequences::{ArmDebugSequence, cortex_m_core_start},
 };
@@ -32,7 +32,7 @@ impl T32Cx2x {
 impl ArmDebugSequence for T32Cx2x {
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _debug_base: Option<u64>,

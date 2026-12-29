@@ -15,7 +15,8 @@ use probe_rs_target::CoreType;
 use crate::{
     MemoryMappedRegister, RegisterId,
     architecture::arm::{
-        ApAddress, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ApAddress, ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess,
+        FullyQualifiedApAddress,
         ap::{ApRegister, CSW, IDR},
         core::{
             armv8m::{Aircr, Demcr, Dhcsr},
@@ -275,7 +276,10 @@ impl MIMXRT7xx {
         interface: &mut dyn ArmDebugInterface,
         core_ap: &FullyQualifiedApAddress,
     ) -> bool {
-        let mut memory = match interface.memory_interface(core_ap) {
+        let mut memory = match interface
+            .probe_memory(core_ap)
+            .map(|memory| memory.detached())
+        {
             Ok(memory) => memory,
             Err(error) => {
                 tracing::debug!("could not reach {core_ap:?}: {error}");
@@ -336,7 +340,7 @@ impl MIMXRT7xx {
         tracing::info!("booting RT7xx cm33_core1");
 
         let core0_ap = FullyQualifiedApAddress::v1_with_dp(dp, Self::CORE0_AP);
-        let mut core0 = interface.memory_interface(&core0_ap)?;
+        let mut core0 = interface.probe_memory(&core0_ap)?.detached();
 
         for (address, value) in [
             // GLIKEY1: unlock index 9
@@ -391,7 +395,8 @@ impl MIMXRT7xx {
         let core0_ap = FullyQualifiedApAddress::v1_with_dp(dp, Self::CORE0_AP);
 
         interface
-            .memory_interface(&core0_ap)
+            .probe_memory(&core0_ap)
+            .map(|memory| memory.detached())
             .and_then(|mut core0| core0.read_word_32(Self::SYSCON3_CPU_STATUS))
             .map(CpuStatus)
             .ok()
@@ -580,7 +585,7 @@ impl ArmDebugSequence for MIMXRT7xx {
 
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         debug_base: Option<u64>,
@@ -600,7 +605,7 @@ impl ArmDebugSequence for MIMXRT7xx {
 
     fn on_attach(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         target: &mut crate::Target,
@@ -793,7 +798,7 @@ mod test {
         request.set_c_halt(true);
         request.set_c_debugen(true);
         request.enable_write();
-        let mut memory = interface.memory_interface(&ap).unwrap();
+        let mut memory = interface.probe_memory(&ap).unwrap().detached();
         memory
             .write_word_32(Dhcsr::get_mmio_address(), request.into())
             .unwrap();
@@ -804,7 +809,7 @@ mod test {
         // Re-attaching has to be a no-op, both in what it reports and in what it does.
         assert!(MIMXRT7xx.enable_core1_debug(&mut *interface, &ap));
 
-        let mut memory = interface.memory_interface(&ap).unwrap();
+        let mut memory = interface.probe_memory(&ap).unwrap().detached();
         let dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address()).unwrap());
         assert!(
             dhcsr.s_halt(),

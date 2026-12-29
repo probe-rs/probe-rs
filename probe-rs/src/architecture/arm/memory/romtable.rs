@@ -536,7 +536,7 @@ impl CoresightComponent {
         interface: &mut dyn ArmDebugInterface,
         offset: u32,
     ) -> Result<u32, ArmError> {
-        let mut memory = interface.memory_interface(&self.ap_address)?;
+        let mut memory = interface.probe_memory(&self.ap_address)?.detached();
         let value = memory.read_word_32(self.component.id().component_address + offset as u64)?;
         Ok(value)
     }
@@ -548,7 +548,7 @@ impl CoresightComponent {
         offset: u32,
         value: u32,
     ) -> Result<(), ArmError> {
-        let mut memory = interface.memory_interface(&self.ap_address)?;
+        let mut memory = interface.probe_memory(&self.ap_address)?.detached();
         memory.write_word_32(self.component.id().component_address + offset as u64, value)?;
         Ok(())
     }

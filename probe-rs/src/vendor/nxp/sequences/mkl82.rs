@@ -6,7 +6,9 @@ use crate::architecture::arm::sequences::{
     ArmDebugSequence, ArmDebugSequenceError, DebugEraseSequence, DefaultArmSequence,
     cortex_m_core_start, cortex_m_wait_for_reset,
 };
-use crate::architecture::arm::{ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress};
+use crate::architecture::arm::{
+    ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+};
 use crate::core::MemoryMappedRegister;
 use crate::session::MissingPermissions;
 use std::sync::Arc;
@@ -206,7 +208,9 @@ impl MKL82 {
 
             let start = Instant::now();
             loop {
-                if let Ok(mut core) = interface.memory_interface(core_ap)
+                if let Ok(mut core) = interface
+                    .probe_memory(core_ap)
+                    .map(|memory| memory.detached())
                     && let Ok(dhcsr) = core.read_word_32(Dhcsr::get_mmio_address())
                     && Dhcsr(dhcsr).s_halt()
                 {
@@ -254,7 +258,7 @@ impl MKL82 {
             // core. C_HALT itself does not persist when CORE_HOLD_RESET is
             // released on this device.
             {
-                let mut core = interface.memory_interface(core_ap)?;
+                let mut core = interface.probe_memory(core_ap)?.detached();
                 let mut dhcsr = Dhcsr(0);
                 dhcsr.set_c_debugen(true);
                 dhcsr.enable_write();
@@ -272,7 +276,9 @@ impl MKL82 {
 
             let start = Instant::now();
             loop {
-                if let Ok(mut core) = interface.memory_interface(core_ap)
+                if let Ok(mut core) = interface
+                    .probe_memory(core_ap)
+                    .map(|memory| memory.detached())
                     && let Ok(dhcsr) = core.read_word_32(Dhcsr::get_mmio_address())
                     && Dhcsr(dhcsr).s_halt()
                 {
@@ -291,7 +297,7 @@ impl MKL82 {
             let start = Instant::now();
             loop {
                 let clear_result = (|| {
-                    let mut core = interface.memory_interface(core_ap)?;
+                    let mut core = interface.probe_memory(core_ap)?.detached();
                     let mut demcr = Demcr(core.read_word_32(Demcr::get_mmio_address())?);
                     demcr.set_vc_corereset(previous_reset_catch);
                     core.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
@@ -355,7 +361,7 @@ impl MKL82 {
 impl ArmDebugSequence for MKL82 {
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,

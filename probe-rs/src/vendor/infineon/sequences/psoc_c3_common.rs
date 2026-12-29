@@ -265,7 +265,7 @@ pub(super) fn detect_flash_bank_mode(
     ap: &FullyQualifiedApAddress,
 ) -> Result<FlashBankMode, ArmError> {
     let ctl = {
-        let mut mem = iface.memory_interface(ap)?;
+        let mut mem = iface.probe_memory(ap)?.detached();
         mem.read_word_32(FLASHC_FLASH_CTL)?
     };
 

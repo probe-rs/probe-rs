@@ -3,7 +3,7 @@
 use crate::{
     MemoryMappedRegister, Permissions,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
         armv7m::Dhcsr,
         communication_interface::{SwdSequence, raw_pin_levels},
         memory::ArmMemoryInterface,
@@ -474,7 +474,7 @@ impl AtSAM {
 impl ArmDebugSequence for AtSAM {
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _debug_base: Option<u64>,
@@ -516,7 +516,7 @@ impl ArmDebugSequence for AtSAM {
             .into());
         }
 
-        let mut memory = probe.memory_interface(default_ap)?;
+        let mut memory = probe.probe_memory(default_ap)?.detached();
 
         self.release_reset_extension(memory.as_mut())
     }
@@ -538,7 +538,7 @@ impl ArmDebugSequence for AtSAM {
         permissions: &Permissions,
     ) -> Result<(), ArmError> {
         // First check if the device is locked
-        let mut memory = interface.memory_interface(default_ap)?;
+        let mut memory = interface.probe_memory(default_ap)?.detached();
         let dsu_status_b = DsuStatusB::from(memory.read_word_8(DsuStatusB::ADDRESS)?);
 
         if dsu_status_b.prot() {
@@ -558,7 +558,7 @@ impl DebugEraseSequence for AtSAM {
     fn erase_all(&self, interface: &mut dyn ArmDebugInterface) -> Result<(), ArmError> {
         let mem_ap = &FullyQualifiedApAddress::v1_with_default_dp(0);
 
-        let mut memory = interface.memory_interface(mem_ap)?;
+        let mut memory = interface.probe_memory(mem_ap)?.detached();
 
         AtSAM::erase_all(self, &mut *memory, &Permissions::new().allow_erase_all())
     }

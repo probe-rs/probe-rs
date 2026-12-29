@@ -155,8 +155,9 @@ impl DebugEraseSequence for MscEraseSequence {
         &self,
         interface: &mut dyn crate::architecture::arm::ArmDebugInterface,
     ) -> Result<(), ArmError> {
-        let mut mem =
-            interface.memory_interface(&FullyQualifiedApAddress::v1_with_default_dp(0))?;
+        let mut mem = interface
+            .probe_memory(&FullyQualifiedApAddress::v1_with_default_dp(0))?
+            .detached();
 
         const CMU_BASE: u64 = 0x4000_8000;
         const CMU_CLKEN1_SET: u64 = CMU_BASE + 0x1068;

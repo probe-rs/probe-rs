@@ -5,7 +5,7 @@ use std::sync::Arc;
 use probe_rs_target::CoreType;
 
 use crate::architecture::arm::{
-    ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+    ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
     ap::{ApClass, ApRegister, IDR},
     component::{TraceFunnel, TraceSink},
     memory::{ArmMemoryInterface, CoresightComponent, PeripheralType, romtable::RomTableError},
@@ -188,7 +188,7 @@ fn core_ap_present(
 impl ArmDebugSequence for Stm32h7 {
     fn on_attach(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         target: &mut crate::Target,
@@ -202,7 +202,7 @@ impl ArmDebugSequence for Stm32h7 {
 
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         debug_base: Option<u64>,
@@ -225,7 +225,7 @@ impl ArmDebugSequence for Stm32h7 {
         // Power up the debug components through selected AP.
         let ap = &FullyQualifiedApAddress::v1_with_default_dp(self.ap);
 
-        let mut memory = interface.memory_interface(ap)?;
+        let mut memory = interface.probe_memory(ap)?.detached();
         self.enable_debug_components(&mut *memory, true)?;
 
         Ok(())

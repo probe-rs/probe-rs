@@ -82,7 +82,7 @@ impl PpcaController {
             "PSOC C3 x7/x8: PPCA Core{core_index} acquisition (force_full_acquire={force_full_acquire})"
         );
 
-        let mut cm33 = interface.memory_interface(cm33_ap)?;
+        let mut cm33 = interface.probe_memory(cm33_ap)?.detached();
         let gr4_val = cm33.read_word_32(PERI0_GR4_SL_CTL)?;
         cm33.write_word_32(PERI0_GR4_SL_CTL, gr4_val | 1)?;
 
@@ -134,7 +134,7 @@ impl PpcaController {
         cm33.write_word_32(CPUSS_AP_CTL, CPUSS_AP_CTL_ENABLE)?;
         drop(cm33);
 
-        let mut ppca = interface.memory_interface(&self.aps[core_index])?;
+        let mut ppca = interface.probe_memory(&self.aps[core_index])?.detached();
         let mut dhcsr = Dhcsr(0);
         dhcsr.set_c_debugen(true);
         dhcsr.set_c_halt(true);

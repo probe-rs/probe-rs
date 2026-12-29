@@ -5,7 +5,8 @@ use std::sync::Arc;
 use crate::{
     CoreType, MemoryMappedRegister, Target,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, DebugPortWire, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, DebugPortWire,
+        FullyQualifiedApAddress,
         armv6m::{Aircr, Demcr},
         dp::{Ctrl, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
@@ -31,7 +32,7 @@ const PSM_DONE_PROC1: u32 = 1 << 16;
 /// Whether core 1 is held in reset. Its debug port does not answer then.
 fn core_1_in_reset(interface: &mut dyn ArmDebugInterface) -> Result<bool, ArmError> {
     let core_0 = FullyQualifiedApAddress::v1_with_dp(CORE_0_DP, 0);
-    let mut memory = interface.memory_interface(&core_0)?;
+    let mut memory = interface.probe_memory(&core_0)?.detached();
     let done = memory.read_word_32(PSM_DONE)?;
     Ok(done & PSM_DONE_PROC1 == 0)
 }
@@ -69,7 +70,7 @@ impl ArmDebugSequence for Rp2040 {
 
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         debug_base: Option<u64>,
@@ -85,7 +86,7 @@ impl ArmDebugSequence for Rp2040 {
 
     fn on_attach(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         target: &mut Target,

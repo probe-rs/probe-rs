@@ -11,7 +11,7 @@ use probe_rs_target::{CoreType, MemoryRegion};
 use crate::{
     Error, MemoryMappedRegister, Session, Target,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
         core::{armv7m::Demcr, cortex_m::Dhcsr},
         memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, DebugFlashSequence},
@@ -151,7 +151,7 @@ impl ArmDebugSequence for Gd32H7Sequence {
         let n_reset = n_reset.0 as u32;
 
         let reset_active = {
-            let mut core = probe.memory_interface(default_ap)?;
+            let mut core = probe.probe_memory(default_ap)?.detached();
             Dhcsr(core.read_word_32(Dhcsr::get_mmio_address())?).s_reset_st()
         };
         // GD32H7 may ignore the initial NRST while core debugging is disabled.
@@ -194,7 +194,7 @@ impl ArmDebugSequence for Gd32H7Sequence {
 
     fn on_attach(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         default_ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         target: &mut Target,
@@ -265,7 +265,7 @@ impl Gd32H7FlashSequence {
             .ok_or_else(|| Error::Other("GD32H7 target has no memory AP".into()))?
             .clone();
         let interface = session.get_arm_interface()?;
-        Ok(interface.memory_interface(&ap)?)
+        Ok(interface.probe_memory(&ap)?.detached())
     }
 
     fn clear_status(memory: &mut dyn ArmMemoryInterface) -> Result<(), Error> {

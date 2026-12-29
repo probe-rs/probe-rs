@@ -10,7 +10,6 @@ use super::saci::{DeviceStatusRegister, SaciResult};
 use crate::MemoryInterface;
 use crate::MemoryMappedRegister;
 use crate::Session;
-use crate::architecture::arm::ArmDebugInterface;
 use crate::architecture::arm::DapAccess;
 use crate::architecture::arm::armv6m::{BpCtrl, Demcr, Dhcsr};
 use crate::architecture::arm::core::cortex_m;
@@ -20,6 +19,7 @@ use crate::architecture::arm::sequences::{
     ArmDebugSequence, ArmDebugSequenceError, DebugEraseSequence, cortex_m_core_start,
 };
 use crate::architecture::arm::traits::DebugPortWire;
+use crate::architecture::arm::{ArmCoreInterface, ArmDebugInterface};
 use crate::architecture::arm::{ArmError, FullyQualifiedApAddress};
 use crate::config::{MemoryRegion, NvmRegion, Target};
 use crate::flashing::{
@@ -310,7 +310,7 @@ impl ArmDebugSequence for CC23xxCC27xx {
 
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _debug_base: Option<u64>,
@@ -352,7 +352,7 @@ impl ArmDebugSequence for CC23xxCC27xx {
 
     fn on_attach(
         &self,
-        _interface: &mut dyn ArmDebugInterface,
+        _interface: &mut ArmCoreInterface<'_>,
         _ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _target: &mut crate::Target,

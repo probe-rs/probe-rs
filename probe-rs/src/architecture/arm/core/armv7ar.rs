@@ -2493,7 +2493,7 @@ mod test {
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_fp_count_expectations(&mut probe);
 
-        let mock_mem = CoreMemory::detached(probe);
+        let mock_mem = CoreMemory::detached(Box::new(probe));
 
         let _ = Armv7ar::new(
             mock_mem,

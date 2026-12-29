@@ -56,7 +56,7 @@ impl Vendor for NordicSemi {
             return Ok(None);
         }
 
-        let mut memory_interface = probe.memory_interface(&chip_info.access_port)?;
+        let mut memory_interface = probe.probe_memory(&chip_info.access_port)?.detached();
 
         // Cache to avoid reading the same register multiple times
         let mut register_values: HashMap<u32, u32> = HashMap::new();

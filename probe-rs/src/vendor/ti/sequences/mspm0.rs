@@ -1086,10 +1086,10 @@ mod tests {
             None
         }
 
-        fn memory_interface(
+        fn probe_memory(
             &mut self,
             _access_port_address: &FullyQualifiedApAddress,
-        ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
+        ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError> {
             unimplemented!()
         }
     }
@@ -1187,7 +1187,11 @@ mod tests {
             };
 
             sequence
-                .reset_system(&mut CoreMemory::detached(&mut part), CoreType::Armv6m, None)
+                .reset_system(
+                    &mut CoreMemory::detached(Box::new(&mut part)),
+                    CoreType::Armv6m,
+                    None,
+                )
                 .expect("reset_system should succeed");
 
             let case = format!(

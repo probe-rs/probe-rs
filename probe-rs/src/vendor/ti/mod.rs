@@ -166,7 +166,7 @@ impl Vendor for TexasInstruments {
         interface: &mut dyn ArmDebugInterface,
     ) -> Result<Option<String>, Error> {
         let access_port = &FullyQualifiedApAddress::v1_with_default_dp(0);
-        let mut memory = interface.memory_interface(access_port)?;
+        let mut memory = interface.probe_memory(access_port)?.detached();
         let icepick_id = memory.read_word_32(FCFG1_ICEPICK_DEVICE_ID)?;
         let user_id = memory.read_word_32(FCFG1_USER_ID)?;
         tracing::debug!("FCFG1 ICEPICK_DEVICE_ID {icepick_id:#010x}, USER_ID {user_id:#010x}");

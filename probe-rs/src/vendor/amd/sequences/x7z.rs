@@ -3,7 +3,7 @@
 use crate::{
     MemoryMappedRegister as _,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, core::armv7ar_debug_regs::Dbgdrcr,
+        ArmError, FullyQualifiedApAddress, core::armv7ar_debug_regs::Dbgdrcr,
         memory::ArmMemoryInterface, sequences::ArmDebugSequence,
     },
 };

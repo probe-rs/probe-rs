@@ -423,7 +423,7 @@ impl ArmDebugSequence for XMC4000 {
     ) -> Result<(), ArmError> {
         tracing::trace!("performing XMC4000 ResetHardwareDeassert");
 
-        let mut memory_interface = probe.memory_interface(default_ap)?;
+        let mut memory_interface = probe.probe_memory(default_ap)?.detached();
 
         // We already deasserted nRST in ResetHardwareAssert, because that's how Cold Reset Halts
         // work on this platform.

@@ -16,7 +16,7 @@ use crate::flashing::{FlashCompare, FlashError};
 use crate::{
     MemoryInterface, MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, DapError, RegisterAddress,
+        ArmCoreInterface, ArmDebugInterface, DapError, RegisterAddress,
         core::registers::cortex_m::{PC, SP},
         dp::{Ctrl, DLPIDR, DebugPortError, DpRegister, TARGETID},
     },
@@ -759,7 +759,7 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
     #[doc(alias = "DebugCoreStart")]
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         debug_base: Option<u64>,
@@ -1228,7 +1228,7 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
     /// Called before attaching to a core. May update the session-local memory map.
     fn on_attach(
         &self,
-        _interface: &mut dyn ArmDebugInterface,
+        _interface: &mut ArmCoreInterface<'_>,
         _ap: &FullyQualifiedApAddress,
         _core_type: CoreType,
         _target: &mut crate::Target,

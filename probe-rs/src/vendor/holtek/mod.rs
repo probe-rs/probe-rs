@@ -34,7 +34,7 @@ impl Vendor for Holtek {
             return Ok(None);
         }
 
-        let mut memory_interface = interface.memory_interface(&chip_info.access_port)?;
+        let mut memory_interface = interface.probe_memory(&chip_info.access_port)?.detached();
 
         // Holtek HT32F series stores a device ID at 0x40048000 (observed in OpenOCD scripts).
         // Read this register and map to known variants.

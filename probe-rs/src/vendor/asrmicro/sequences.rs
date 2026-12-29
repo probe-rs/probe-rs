@@ -25,7 +25,7 @@ use probe_rs_target::CoreType;
 use crate::{
     MemoryMappedRegister, RegisterId,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
         armv7m::Dhcsr,
         core::cortex_m::write_core_reg,
         dp::{Abort, DpAccess, DpAddress},
@@ -50,7 +50,7 @@ impl Asr6601 {
         interface: &mut dyn ArmDebugInterface,
         ap: &FullyQualifiedApAddress,
     ) -> Result<u32, ArmError> {
-        let mut memory = interface.memory_interface(ap)?;
+        let mut memory = interface.probe_memory(ap)?.detached();
         enable_debug_during_sleep(&mut *memory)?;
         memory.read_word_32(SYSCFG_CR3)
     }
@@ -72,7 +72,7 @@ impl Asr6601 {
             (5, "independent-watchdog"),
             (6, "brown-out"),
         ];
-        if let Ok(mut memory) = interface.memory_interface(ap)
+        if let Ok(mut memory) = interface.probe_memory(ap).map(|memory| memory.detached())
             && let Ok(sr) = memory.read_word_32(RCC_RST_SR)
         {
             let mut listed = String::new();
@@ -496,7 +496,7 @@ impl ArmDebugSequence for Asr6601 {
         // Freeze the core while the AP is proven alive (see `halt_core`).
         // A failed halt aborts the attach: without a halted core the window
         // would close mid-flash anyway.
-        let mut memory = interface.memory_interface(default_ap)?;
+        let mut memory = interface.probe_memory(default_ap)?.detached();
         Self::halt_core(&mut *memory)?;
 
         Ok(())
@@ -617,7 +617,7 @@ impl ArmDebugSequence for Asr6601 {
     /// touched; everything else is left alone.
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: CoreType,
         _debug_base: Option<u64>,

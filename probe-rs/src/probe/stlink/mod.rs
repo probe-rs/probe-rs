@@ -7,8 +7,7 @@ mod usb_interface;
 use crate::{
     MemoryInterface,
     architecture::arm::{
-        ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress, Pins, SwoAccess, SwoConfig,
-        SwoMode,
+        ArmError, DapAccess, FullyQualifiedApAddress, Pins, SwoAccess, SwoConfig, SwoMode,
         ap::{
             AccessPortType,
             memory_ap::{MemoryAp, MemoryApType},
@@ -16,7 +15,7 @@ use crate::{
         },
         communication_interface::{ArmDebugInterface, SwdSequence},
         dp::{Abort, DpAddress, DpRegister, DpRegisterAddress},
-        memory::{ArmMemoryInterface, ProbeMemoryInterface},
+        memory::ProbeMemoryInterface,
         sequences::ArmDebugSequence,
         valid_32bit_arm_address,
     },
@@ -1473,17 +1472,17 @@ impl ArmDebugInterface for StlinkArmDebug {
         Some(self.probe.as_mut())
     }
 
-    fn memory_interface(
+    fn probe_memory(
         &mut self,
         access_port: &FullyQualifiedApAddress,
-    ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
+    ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError> {
         let mem_ap = MemoryAp::new(self, access_port)?;
         let interface = StLinkMemoryInterface {
             probe: self,
             current_ap: mem_ap,
         };
 
-        Ok(Box::new(CoreMemory::detached(interface)))
+        Ok(Box::new(interface))
     }
 
     fn access_ports(

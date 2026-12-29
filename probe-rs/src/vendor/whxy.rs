@@ -70,7 +70,7 @@ fn read_type_string(probe: &mut dyn ArmDebugInterface, address: u32) -> Result<S
     let aps = probe.access_ports(DpAddress::Default)?;
     for ap in &aps {
         let mut buf = [0u8; 24];
-        let read = match probe.memory_interface(ap) {
+        let read = match probe.probe_memory(ap).map(|memory| memory.detached()) {
             Ok(mut mem) => mem.read_8(u64::from(address), &mut buf),
             Err(e) => Err(e),
         };

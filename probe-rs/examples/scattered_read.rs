@@ -73,7 +73,7 @@ fn main() -> Result<()> {
     // `execute_operations` is on `ArmMemoryInterface`, below the architecture-agnostic `Core`, so
     // reach it through the ARM interface directly.
     let ap = FullyQualifiedApAddress::v1_with_default_dp(0);
-    let mut memory = session.get_arm_interface()?.memory_interface(&ap)?;
+    let mut memory = session.get_arm_interface()?.probe_memory(&ap)?.detached();
 
     let mut batched = vec![0u32; addresses.len()];
     let mut operations: Vec<Operation<'_>> = addresses

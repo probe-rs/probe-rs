@@ -29,7 +29,8 @@ use crate::{
 pub use communication_interface::{
     ArmChipInfo, ArmCommunicationInterface, ArmDebugInterface, DapError, SwdSequence,
 };
-pub use core_interface::{ArmCoreInterface, CoreMemory};
+pub use core_interface::ArmCoreInterface;
+pub(crate) use core_interface::CoreMemory;
 pub use swo::{SwoAccess, SwoConfig, SwoMode, SwoReader};
 pub use traits::*;
 

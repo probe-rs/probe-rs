@@ -31,7 +31,7 @@ use probe_rs_target::Chip;
 use crate::{
     Permissions,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         dp::{Ctrl, DpAccess, DpAddress},
         memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, DebugEraseSequence, DefaultArmSequence},
@@ -135,7 +135,7 @@ impl ArmDebugSequence for PsocC3X7X8 {
     /// failures are propagated as-is rather than mapped to `ArmError::CoreDisabled`.
     fn on_attach(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: probe_rs_target::CoreType,
         target: &mut crate::Target,
@@ -187,7 +187,7 @@ impl ArmDebugSequence for PsocC3X7X8 {
     /// its debug AP opened inside `on_attach`/`PpcaController::acquire`.
     fn debug_core_start(
         &self,
-        interface: &mut dyn ArmDebugInterface,
+        interface: &mut ArmCoreInterface<'_>,
         core_ap: &FullyQualifiedApAddress,
         core_type: probe_rs_target::CoreType,
         debug_base: Option<u64>,

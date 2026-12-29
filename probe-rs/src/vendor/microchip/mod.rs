@@ -79,7 +79,7 @@ fn detect_by_dsu_did(
     interface: &mut dyn ArmDebugInterface,
     ap: &FullyQualifiedApAddress,
 ) -> Result<Option<String>, Error> {
-    let mut memory = interface.memory_interface(ap)?;
+    let mut memory = interface.probe_memory(ap)?.detached();
 
     // These are tried before the fixed ATSAM DID address, which may hold a different register
     // on these devices.
@@ -130,7 +130,7 @@ fn restore_pic32cm_pl10_access(
     ap: &FullyQualifiedApAddress,
     variant: String,
 ) -> Result<String, Error> {
-    if Pic32cmPl10::is_core_accessible(&mut *interface.memory_interface(ap)?)? {
+    if Pic32cmPl10::is_core_accessible(&mut *interface.probe_memory(ap)?.detached())? {
         return Ok(variant);
     }
 
@@ -198,7 +198,7 @@ impl Vendor for Microchip {
             return Ok(Some(variant));
         }
 
-        let mut memory = interface.memory_interface(ap)?;
+        let mut memory = interface.probe_memory(ap)?.detached();
 
         // This device has an Atmel DSU - Read and parse the DSU DID register
         let did = DsuDid(memory.read_word_32(DsuDid::ADDRESS)?);

@@ -21,7 +21,7 @@ pub fn enumerate_access_ports<ADI: ArmDebugInterface>(
     dp: DpAddress,
 ) -> Result<BTreeSet<FullyQualifiedApAddress>, ArmError> {
     let root_interface = RootMemoryInterface::new(probe, dp)?;
-    let mut root_interface = CoreMemory::detached(root_interface);
+    let mut root_interface = CoreMemory::detached(Box::new(root_interface));
     let base_addr = root_interface.base_address()?;
 
     let root_component = Component::try_parse(&mut root_interface, base_addr)?;
@@ -86,16 +86,16 @@ fn process_root_component(
 pub fn new_memory_interface<'i>(
     iface: &'i mut ArmCommunicationInterface,
     address: &FullyQualifiedApAddress,
-) -> Result<Box<dyn ArmMemoryInterface + 'i>, ArmError> {
+) -> Result<Box<dyn ProbeMemoryInterface + 'i>, ArmError> {
     let ApAddress::V2(ap_address) = address.ap() else {
         unimplemented!("this is only for APv2 addresses")
     };
 
     if ap_address.0.is_none() {
         let memory = RootMemoryInterface::new(iface, address.dp())?;
-        Ok(Box::new(CoreMemory::detached(memory)))
+        Ok(Box::new(memory))
     } else {
         let memory = ADIMemoryInterface::new(iface, address)?;
-        Ok(Box::new(CoreMemory::detached(memory)))
+        Ok(Box::new(memory))
     }
 }

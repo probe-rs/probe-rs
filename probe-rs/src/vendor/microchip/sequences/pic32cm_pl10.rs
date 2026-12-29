@@ -170,7 +170,7 @@ impl Pic32cmPl10 {
     ) -> Result<Box<dyn ArmMemoryInterface + 'i>, ArmError> {
         Self::reset_into_extension(interface)?;
         interface.reinitialize()?;
-        interface.memory_interface(ap)
+        interface.probe_memory(ap).map(|memory| memory.detached())
     }
 
     /// Read the next status the Boot ROM posts on BCC1, or `None` if it posts none in time.
@@ -654,7 +654,7 @@ impl ArmDebugSequence for Pic32cmPl10 {
     ) -> Result<(), ArmError> {
         let mut inaccessible = false;
         {
-            let mut memory = interface.memory_interface(default_ap)?;
+            let mut memory = interface.probe_memory(default_ap)?.detached();
             if Self::is_core_accessible(&mut *memory)? {
                 if Self::application_reset_handler(&mut *memory)?.is_some() {
                     return Ok(());
@@ -726,7 +726,7 @@ impl ArmDebugSequence for Pic32cmPl10 {
     ) -> Result<(), ArmError> {
         // nRESET was already released by `reset_hardware_assert`, the CPU is held in
         // CPU Reset Extension.
-        let mut memory = probe.memory_interface(default_ap)?;
+        let mut memory = probe.probe_memory(default_ap)?.detached();
         self.boot_from_reset_extension(&mut *memory)
     }
 

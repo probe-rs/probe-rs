@@ -78,7 +78,7 @@ impl ArmDebugSequence for Stm32Armv7 {
         default_ap: &FullyQualifiedApAddress,
         _permissions: &crate::Permissions,
     ) -> Result<(), ArmError> {
-        let mut memory = interface.memory_interface(default_ap)?;
+        let mut memory = interface.probe_memory(default_ap)?.detached();
         let mut cr = dbgmcu::Control::read(&mut *memory)?;
         self.saved_cr_value.lock().unwrap().replace(cr.0);
 
@@ -112,7 +112,9 @@ impl ArmDebugSequence for Stm32Armv7 {
         components: &[CoresightComponent],
         sink: &TraceSink,
     ) -> Result<(), ArmError> {
-        let mut memory = interface.memory_interface(&components[0].ap_address)?;
+        let mut memory = interface
+            .probe_memory(&components[0].ap_address)?
+            .detached();
         let mut cr = dbgmcu::Control::read(&mut *memory)?;
 
         if matches!(sink, TraceSink::Tpiu(_) | TraceSink::Swo(_)) {

@@ -362,7 +362,7 @@ impl CoreUnlockOperations for ArmCoreUnlockOperations<'_> {
         &mut self,
         default_ap: &FullyQualifiedApAddress,
     ) -> Result<NetworkCoreRelease, ArmError> {
-        let mut memory_interface = self.interface.memory_interface(default_ap)?;
+        let mut memory_interface = self.interface.probe_memory(default_ap)?.detached();
         set_network_core_running(&mut *memory_interface)
     }
 
@@ -397,7 +397,7 @@ impl CoreUnlockOperations for ArmCoreUnlockOperations<'_> {
     }
 
     fn halt_core(&mut self, ahb_ap_address: &FullyQualifiedApAddress) -> Result<(), ArmError> {
-        let mut network_interface = self.interface.memory_interface(ahb_ap_address)?;
+        let mut network_interface = self.interface.probe_memory(ahb_ap_address)?.detached();
         halt_network_core(&mut *network_interface)
     }
 }

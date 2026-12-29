@@ -20,10 +20,7 @@ use super::{
 };
 
 /// The memory of a core, with the state of that core.
-///
-/// [`ArmDebugInterface::memory_interface`] of a probe driver returns the memory of the probe in one
-/// of these, see [`CoreMemory::detached`].
-pub struct CoreMemory<'a> {
+pub(crate) struct CoreMemory<'a> {
     /// The memory that the probe driver opened.
     pub(crate) memory: Box<dyn ProbeMemoryInterface + 'a>,
     pub(crate) core: CoreStateRef<'a>,
@@ -31,9 +28,9 @@ pub struct CoreMemory<'a> {
 
 impl<'a> CoreMemory<'a> {
     /// Memory that belongs to no core of a session. It has a state of its own.
-    pub fn detached(memory: impl ProbeMemoryInterface + 'a) -> Self {
+    pub(crate) fn detached(memory: Box<dyn ProbeMemoryInterface + 'a>) -> Self {
         Self {
-            memory: Box::new(memory),
+            memory,
             core: CoreStateRef::detached(),
         }
     }
@@ -215,9 +212,24 @@ impl<'a> ArmCoreInterface<'a> {
         }
     }
 
+    /// Opens the memory behind an access port. The memory on the access port of the core works with
+    /// the state of the core. Any other memory is detached.
+    pub fn memory_interface(
+        &mut self,
+        access_port: &FullyQualifiedApAddress,
+    ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
+        if *access_port != self.ap {
+            let memory = self.interface.probe_memory(access_port)?;
+            return Ok(memory.detached());
+        }
+        let core = ArmCoreInterface::new(self.interface, self.ap.clone(), self.core);
+        let memory = core.into_core_memory()?;
+        Ok(Box::new(memory))
+    }
+
     /// Opens the memory of the core.
     pub(crate) fn into_core_memory(self) -> Result<CoreMemory<'a>, ArmError> {
-        let memory = self.interface.memory_interface(&self.ap)?;
+        let memory = self.interface.probe_memory(&self.ap)?;
         Ok(CoreMemory {
             memory,
             core: CoreStateRef::Core(self.core),
@@ -226,16 +238,11 @@ impl<'a> ArmCoreInterface<'a> {
 }
 
 impl ArmDebugInterface for ArmCoreInterface<'_> {
-    fn memory_interface(
+    fn probe_memory(
         &mut self,
         access_port: &FullyQualifiedApAddress,
-    ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
-        if *access_port != self.ap {
-            return self.interface.memory_interface(access_port);
-        }
-        let bound = ArmCoreInterface::new(self.interface, self.ap.clone(), self.core);
-        let memory = bound.into_core_memory()?;
-        Ok(Box::new(memory))
+    ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError> {
+        self.interface.probe_memory(access_port)
     }
 
     fn close(self: Box<Self>) -> Probe {
@@ -417,7 +424,7 @@ impl SwoAccess for ArmCoreInterface<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ArmCoreInterface, ArmDebugInterface};
+    use super::ArmCoreInterface;
     use crate::{
         architecture::arm::{FullyQualifiedApAddress, sequences::DefaultArmSequence},
         core::CommonCoreState,

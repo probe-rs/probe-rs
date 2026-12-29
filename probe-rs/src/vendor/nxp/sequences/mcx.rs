@@ -436,7 +436,7 @@ impl ArmDebugSequence for MCX {
                 )
             })?;
             let ap = FullyQualifiedApAddress::v1_with_dp(dp, 0);
-            let mut memory = interface.memory_interface(&ap)?;
+            let mut memory = interface.probe_memory(&ap)?.detached();
             self.configure_trace_clock(memory.as_mut())?;
             // Both sink types use serial wire output. TraceStart in all MCXN
             // DFPs selects PIO0_2 PORT0_PCR2 mux to SWO.
@@ -768,7 +768,7 @@ impl ArmDebugSequence for MCX {
         }
 
         let ap = FullyQualifiedApAddress::v1_with_dp(probe.current_debug_port().unwrap(), 0);
-        let mut interface = probe.memory_interface(&ap)?;
+        let mut interface = probe.probe_memory(&ap)?.detached();
         self.wait_for_stop_after_reset(interface.as_mut())?;
 
         Ok(())

@@ -5,11 +5,10 @@ use crate::architecture::arm::ap::{
 };
 use crate::architecture::arm::communication_interface::SwdSequence;
 use crate::architecture::arm::dp::{DpAddress, DpRegisterAddress};
-use crate::architecture::arm::memory::{ArmMemoryInterface, ProbeMemoryInterface};
+use crate::architecture::arm::memory::ProbeMemoryInterface;
 use crate::architecture::arm::sequences::ArmDebugSequence;
 use crate::architecture::arm::{
-    ArmDebugInterface, ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress, SwoAccess,
-    SwoConfig,
+    ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, SwoAccess, SwoConfig,
 };
 use crate::probe::sifliuart::{SifliUart, SifliUartCommand, SifliUartResponse};
 use crate::probe::{BitSequence, DebugProbe, DebugProbeError, Probe};
@@ -188,17 +187,17 @@ impl ArmDebugInterface for SifliUartArmDebug {
         Ok(())
     }
 
-    fn memory_interface(
+    fn probe_memory(
         &mut self,
         access_port: &FullyQualifiedApAddress,
-    ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
+    ) -> Result<Box<dyn ProbeMemoryInterface + '_>, ArmError> {
         let memory_ap = MemoryAp::new(self, access_port)?;
         let interface = SifliUartMemoryInterface {
             probe: self,
             current_ap: memory_ap,
         };
 
-        Ok(Box::new(CoreMemory::detached(interface)))
+        Ok(Box::new(interface))
     }
 }
 
