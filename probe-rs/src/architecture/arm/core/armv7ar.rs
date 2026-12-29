@@ -717,7 +717,9 @@ impl<'probe> Armv7ar<'probe> {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
+        // The core can leave the halt without the debugger, for example through a reset.
         self.state.at_semihosting_call = false;
+        self.reset_register_cache();
         self.set_core_status(CoreStatus::Running);
 
         Ok(CoreStatus::Running)
@@ -1295,6 +1297,7 @@ impl CoreDriver for Armv7ar<'_> {
         if !halted {
             self.common.end_halt();
             self.state.at_semihosting_call = false;
+            self.reset_register_cache();
         }
         Ok(halted)
     }
@@ -2625,8 +2628,11 @@ mod test {
         )
         .unwrap();
 
-        // Should halt on second read
+        armv7ar.state.register_cache[14] = Some((0x1234_u32.into(), true));
+
         assert_eq!(CoreStatus::Running, armv7ar.status().unwrap());
+        // The core left the halt without the debugger, so its registers changed.
+        assert!(armv7ar.state.register_cache[14].is_none());
     }
 
     #[test]
