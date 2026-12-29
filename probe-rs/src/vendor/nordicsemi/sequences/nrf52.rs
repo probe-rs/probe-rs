@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 
+use super::deassert_with_system_reset;
 use crate::architecture::arm::{
     ArmDebugInterface, ArmError, FullyQualifiedApAddress,
     component::TraceSink,
     memory::CoresightComponent,
     sequences::{ArmDebugSequence, ArmDebugSequenceError},
+    traits::DebugPortWire,
 };
 use crate::session::MissingPermissions;
 
@@ -83,6 +85,19 @@ mod clock {
 }
 
 impl ArmDebugSequence for Nrf52 {
+    fn reset_hardware_assert(&self, _interface: &mut dyn DebugPortWire) -> Result<(), ArmError> {
+        // The debug port does not power up while nRESET is low.
+        Ok(())
+    }
+
+    fn reset_hardware_deassert(
+        &self,
+        interface: &mut dyn ArmDebugInterface,
+        default_ap: &FullyQualifiedApAddress,
+    ) -> Result<(), ArmError> {
+        deassert_with_system_reset(interface, default_ap)
+    }
+
     fn debug_device_unlock(
         &self,
         iface: &mut dyn ArmDebugInterface,
