@@ -5,7 +5,7 @@ use crate::{
     architecture::arm::{
         ApV2Address, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
         dp::{BASEPTR0, BASEPTR1, DpAccess, DpAddress},
-        memory::ArmMemoryInterface,
+        memory::ProbeMemoryInterface,
     },
     probe::DebugProbeError,
 };
@@ -82,7 +82,7 @@ impl<ADI: ArmDebugInterface> MemoryInterface<ArmError> for RootMemoryInterface<'
         Ok(())
     }
 }
-impl<ADI: ArmDebugInterface> ArmMemoryInterface for RootMemoryInterface<'_, ADI> {
+impl<ADI: ArmDebugInterface> ProbeMemoryInterface for RootMemoryInterface<'_, ADI> {
     fn fully_qualified_address(&self) -> FullyQualifiedApAddress {
         FullyQualifiedApAddress::v2_with_dp(self.dp, ApV2Address::root())
     }
@@ -98,7 +98,7 @@ impl<ADI: ArmDebugInterface> ArmMemoryInterface for RootMemoryInterface<'_, ADI>
         Ok(base)
     }
 
-    fn get_arm_debug_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
+    fn probe_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
         Ok(self.iface)
     }
 

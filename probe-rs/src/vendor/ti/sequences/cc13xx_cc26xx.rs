@@ -7,7 +7,7 @@ use crate::architecture::arm::armv7m::{Demcr, Dhcsr};
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{ArmDebugSequence, ArmDebugSequenceError};
 use crate::architecture::arm::traits::DebugPortWire;
-use crate::architecture::arm::{ArmError, dp::DpAddress};
+use crate::architecture::arm::{ArmDebugInterface, ArmError, dp::DpAddress};
 use crate::probe::{BitSequence, WireProtocol};
 
 use super::icepick::{DefaultProtocol, Icepick};
@@ -79,7 +79,7 @@ impl ArmDebugSequence for CC13xxCC26xx {
 
         // Re-initializing the core(s) is on us.
         let ap = probe.fully_qualified_address();
-        let interface = probe.get_arm_debug_interface()?;
+        let interface = &mut probe.get_arm_debug_interface()?;
         interface.reinitialize()?;
 
         assert!(debug_base.is_none());

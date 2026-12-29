@@ -420,7 +420,7 @@ pub(super) fn cortex_m_wait_for_reset_with_recovery(
             Ok(val) => Dhcsr(val),
             Err(err) => {
                 if is_no_acknowledge(&err) {
-                    if let Ok(probe) = interface.get_arm_debug_interface() {
+                    if let Ok(mut probe) = interface.get_arm_debug_interface() {
                         // Let the reset propagate before reopening the debug connection.
                         thread::sleep(Duration::from_millis(100));
                         probe.reinitialize()?;

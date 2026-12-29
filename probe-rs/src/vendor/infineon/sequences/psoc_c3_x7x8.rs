@@ -362,7 +362,7 @@ impl ArmDebugSequence for PsocC3X7X8 {
         }
 
         psoc_c3_common::halt_and_soft_reset(interface, Duration::from_millis(RESET_DELAY_MS))?;
-        let arm = interface.get_arm_debug_interface()?;
+        let arm = &mut interface.get_arm_debug_interface()?;
         psoc_c3_common::apply_standard_cm33_csw(arm, &self.cm33_ap)?;
 
         // Re-acquire every PPCA core: re-power the domain, re-write the stub,
@@ -370,7 +370,7 @@ impl ArmDebugSequence for PsocC3X7X8 {
         // soft reset), and halt via DHCSR.  CPU_CTRL / RST_CTRL are left at their
         // reset defaults (0x3) so the CM33 BSP skips PPCA IPC initialisation.
         {
-            let arm = interface.get_arm_debug_interface()?;
+            let arm = &mut interface.get_arm_debug_interface()?;
             for (core_index, _) in self.ppca.iter().enumerate() {
                 tracing::debug!("PSOC C3 x7/x8: reset_system — re-acquiring PPCA Core{core_index}");
                 if let Err(e) = self.ppca.acquire(arm, &self.cm33_ap, core_index, true) {

@@ -2,7 +2,7 @@
 
 use crate::{
     architecture::arm::{
-        ApAddress, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        ApAddress, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         core::armv7m::Dhcsr,
         dp::DpAddress,
         memory::ArmMemoryInterface,
@@ -59,7 +59,7 @@ pub trait Nrf: Sync + Send + Debug {
             return cortex_m_reset_system(interface);
         };
 
-        let arm_interface = interface.get_arm_debug_interface()?;
+        let arm_interface = &mut interface.get_arm_debug_interface()?;
         tracing::debug!(?core_ap, ?ctrl_ap, "Asserting core reset through CTRL-AP");
         arm_interface.write_raw_ap_register(&ctrl_ap, RESET, 1)?;
         arm_interface.write_raw_ap_register(&ctrl_ap, RESET, 0)?;

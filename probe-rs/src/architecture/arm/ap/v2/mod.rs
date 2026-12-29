@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 
 use crate::architecture::arm::{
-    ApAddress, ApV2Address, ArmCommunicationInterface, ArmDebugInterface, ArmError,
+    ApAddress, ApV2Address, ArmCommunicationInterface, ArmDebugInterface, ArmError, CoreMemory,
     FullyQualifiedApAddress,
     dp::DpAddress,
     memory::{
-        ADIMemoryInterface, ArmMemoryInterface, Component, PeripheralType,
+        ADIMemoryInterface, ArmMemoryInterface, Component, PeripheralType, ProbeMemoryInterface,
         romtable::{CORESIGHT_ROM_TABLE_ARCHID, RomTable},
     },
 };
@@ -20,13 +20,11 @@ pub fn enumerate_access_ports<ADI: ArmDebugInterface>(
     probe: &mut ADI,
     dp: DpAddress,
 ) -> Result<BTreeSet<FullyQualifiedApAddress>, ArmError> {
-    let mut root_interface = RootMemoryInterface::new(probe, dp)?;
+    let root_interface = RootMemoryInterface::new(probe, dp)?;
+    let mut root_interface = CoreMemory::detached(root_interface);
     let base_addr = root_interface.base_address()?;
 
-    let root_component = Component::try_parse(
-        &mut root_interface as &mut dyn ArmMemoryInterface,
-        base_addr,
-    )?;
+    let root_component = Component::try_parse(&mut root_interface, base_addr)?;
 
     let result = process_root_component(&mut root_interface, &root_component)?;
 
@@ -36,8 +34,8 @@ pub fn enumerate_access_ports<ADI: ArmDebugInterface>(
         .collect())
 }
 
-fn process_root_component<ADI: ArmDebugInterface>(
-    iface: &mut RootMemoryInterface<ADI>,
+fn process_root_component(
+    iface: &mut dyn ArmMemoryInterface,
     component: &Component,
 ) -> Result<BTreeSet<ApV2Address>, ArmError> {
     let mut result = BTreeSet::new();
@@ -94,8 +92,10 @@ pub fn new_memory_interface<'i>(
     };
 
     if ap_address.0.is_none() {
-        Ok(Box::new(RootMemoryInterface::new(iface, address.dp())?))
+        let memory = RootMemoryInterface::new(iface, address.dp())?;
+        Ok(Box::new(CoreMemory::detached(memory)))
     } else {
-        Ok(Box::new(ADIMemoryInterface::new(iface, address)?))
+        let memory = ADIMemoryInterface::new(iface, address)?;
+        Ok(Box::new(CoreMemory::detached(memory)))
     }
 }

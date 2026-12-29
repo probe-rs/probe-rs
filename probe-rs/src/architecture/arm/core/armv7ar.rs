@@ -21,10 +21,10 @@ use crate::{
     Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, Endian, HaltReason,
     InstructionSet, MemoryInterface,
     architecture::arm::{
-        ArmError, DapAccess, FullyQualifiedApAddress,
+        ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress,
         ap::{ApRegister, BD0, BD1, BD2, BD3, TAR, TAR2},
         core::armv7ar_debug_regs::*,
-        memory::ArmMemoryInterface,
+        memory::{ArmMemoryInterface, ProbeMemoryInterface},
         sequences::ArmDebugSequence,
     },
     core::{
@@ -226,12 +226,9 @@ pub enum Armv7arError {
 
 /// Interface for interacting with an ARMv7-A/R core
 pub struct Armv7ar<'probe> {
-    memory: Box<dyn ArmMemoryInterface + 'probe>,
+    memory: CoreMemory<'probe>,
 
     state: &'probe mut CortexARState,
-
-    /// The state of the core that is the same for every architecture.
-    common: &'probe mut CommonCoreState,
 
     base_address: u64,
 
@@ -248,9 +245,8 @@ pub struct Armv7ar<'probe> {
 
 impl<'probe> Armv7ar<'probe> {
     pub(crate) fn new(
-        mut memory: Box<dyn ArmMemoryInterface + 'probe>,
+        mut memory: CoreMemory<'probe>,
         state: &'probe mut CortexARState,
-        common: &'probe mut CommonCoreState,
         base_address: u64,
         sequence: Arc<dyn ArmDebugSequence>,
         core_type: CoreType,
@@ -272,7 +268,7 @@ impl<'probe> Armv7ar<'probe> {
                 CoreStatus::Running
             };
 
-            common.set_status(core_state);
+            memory.core.set_status(core_state);
 
             // DBGVCR persists across sessions. U is shared by HardFault and HLT, count it as HLT.
             let address = Dbgvcr::get_mmio_address_from_base(base_address)?;
@@ -284,7 +280,6 @@ impl<'probe> Armv7ar<'probe> {
         let mut core = Self {
             memory,
             state,
-            common,
             base_address,
             sequence,
             num_breakpoints: None,
@@ -303,7 +298,8 @@ impl<'probe> Armv7ar<'probe> {
     }
 
     fn read_fp_reg_count(&mut self) -> Result<(), Error> {
-        if self.state.fp_reg_count == 0 && matches!(self.common.status, CoreStatus::Halted(_)) {
+        if self.state.fp_reg_count == 0 && matches!(self.memory.core.status, CoreStatus::Halted(_))
+        {
             self.prepare_r0_for_clobber()?;
 
             // Check CP10/CP11 in CPACR which indicate whether the FPU is enabled;
@@ -336,7 +332,7 @@ impl<'probe> Armv7ar<'probe> {
 
     /// Execute an instruction
     fn execute_instruction(&mut self, instruction: u32) -> Result<Dbgdscr, ArmError> {
-        if !self.common.status.is_halted() {
+        if !self.memory.core.status.is_halted() {
             return Err(ArmError::CoreNotHalted);
         }
 
@@ -351,7 +347,7 @@ impl<'probe> Armv7ar<'probe> {
             self.itr_enabled = true;
         }
 
-        execute_instruction(&mut *self.memory, self.base_address, instruction)
+        execute_instruction(&mut self.memory, self.base_address, instruction)
     }
 
     /// Execute an instruction on the CPU and return the result
@@ -365,7 +361,7 @@ impl<'probe> Armv7ar<'probe> {
             let address = Dbgdscr::get_mmio_address_from_base(self.base_address)?;
             dbgdscr = Dbgdscr(self.memory.read_word_32(address)?);
             // Check if we had any aborts, if so clear them and fail
-            check_and_clear_data_abort(&mut *self.memory, self.base_address, dbgdscr)?;
+            check_and_clear_data_abort(&mut self.memory, self.base_address, dbgdscr)?;
             if start.elapsed() >= OPERATION_TIMEOUT {
                 return Err(Error::Timeout);
             }
@@ -386,7 +382,7 @@ impl<'probe> Armv7ar<'probe> {
         // Move `value`, and see whether the core has it
         let address = Dbgdtrrx::get_mmio_address_from_base(self.base_address)?;
         let mut dbgdscr =
-            write_then_read_dbgdscr(&mut *self.memory, self.base_address, address, value)?;
+            write_then_read_dbgdscr(&mut self.memory, self.base_address, address, value)?;
 
         // Wait for RXfull
         let address = Dbgdscr::get_mmio_address_from_base(self.base_address)?;
@@ -394,7 +390,7 @@ impl<'probe> Armv7ar<'probe> {
         while !dbgdscr.rxfull_l() {
             dbgdscr = Dbgdscr(self.memory.read_word_32(address)?);
             // Check if we had any aborts, if so clear them and fail
-            check_and_clear_data_abort(&mut *self.memory, self.base_address, dbgdscr)?;
+            check_and_clear_data_abort(&mut self.memory, self.base_address, dbgdscr)?;
             if start.elapsed() >= OPERATION_TIMEOUT {
                 return Err(Error::Timeout);
             }
@@ -618,7 +614,7 @@ impl<'probe> Armv7ar<'probe> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, self.common, new_status);
+        super::update_core_status(&mut self.memory, new_status);
     }
 
     fn set_vector_catch(
@@ -713,7 +709,7 @@ impl<'probe> Armv7ar<'probe> {
             return Ok(CoreStatus::Halted(reason));
         }
         // Core is neither halted nor sleeping, so we assume it is running.
-        if self.common.status.is_halted() {
+        if self.memory.core.status.is_halted() {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
@@ -729,7 +725,8 @@ impl<'probe> Armv7ar<'probe> {
         &mut self,
         op: impl FnOnce(&mut Self) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let was_running = !(self.common.status.is_halted() || self.update_status()?.is_halted());
+        let was_running =
+            !(self.memory.core.status.is_halted() || self.update_status()?.is_halted());
 
         if was_running {
             self.halt(Duration::from_millis(100))?;
@@ -751,7 +748,7 @@ impl<'probe> Armv7ar<'probe> {
         let address = Dbgdtrrx::get_mmio_address_from_base(self.base_address)?;
         let ap = self.memory.fully_qualified_address();
         let is_64_bit = self.is_64_bit();
-        let interface = self.memory.get_arm_debug_interface()?;
+        let interface = self.memory.probe_interface()?;
 
         if is_64_bit {
             interface.write_raw_ap_register(&ap, TAR2::ADDRESS, (address >> 32) as u32)?;
@@ -1200,13 +1197,13 @@ impl CoreDriver for Armv7ar<'_> {
                 Armv7arError::InvalidRegisterNumber(reg_num).into(),
             ));
         }
-        if address == XPSR.id() && self.common.status.is_halted() {
+        if address == XPSR.id() && self.memory.core.status.is_halted() {
             // Cache the PC, it can not be read after CPSR is written.
             self.read_core_reg(self.program_counter().id())?;
         }
         self.state.register_cache[reg_num as usize] = Some((value, true));
-        if address == self.program_counter().id() && self.common.status.is_halted() {
-            self.common.pc_written = true;
+        if address == self.program_counter().id() && self.memory.core.status.is_halted() {
+            self.memory.core.pc_written = true;
         }
 
         Ok(())
@@ -1281,21 +1278,21 @@ impl CoreDriver for Armv7ar<'_> {
     }
 
     fn common_state(&self) -> &CommonCoreState {
-        self.common
+        &self.memory.core
     }
 
     fn common_state_mut(&mut self) -> &mut CommonCoreState {
-        self.common
+        &mut self.memory.core
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
-        wait_for_core_halted(&mut *self.memory, self.base_address, timeout).map_err(|e| e.into())
+        wait_for_core_halted(&mut self.memory, self.base_address, timeout).map_err(|e| e.into())
     }
 
     fn core_halted(&mut self) -> Result<bool, Error> {
-        let halted = core_halted(&mut *self.memory, self.base_address)?;
+        let halted = core_halted(&mut self.memory, self.base_address)?;
         if !halted {
-            self.common.end_halt();
+            self.memory.core.end_halt();
             self.state.at_semihosting_call = false;
             self.reset_register_cache();
         }
@@ -1329,8 +1326,8 @@ impl CoreDriver for Armv7ar<'_> {
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        if !matches!(self.common.status, CoreStatus::Halted(_)) {
-            request_halt(&mut *self.memory, self.base_address)?;
+        if !matches!(self.memory.core.status, CoreStatus::Halted(_)) {
+            request_halt(&mut self.memory, self.base_address)?;
             self.wait_for_core_halted(timeout)?;
 
             // Reset our cached values
@@ -1349,7 +1346,7 @@ impl CoreDriver for Armv7ar<'_> {
     }
 
     fn resume(&mut self) -> Result<(), Error> {
-        if matches!(self.common.status, CoreStatus::Running) {
+        if matches!(self.memory.core.status, CoreStatus::Running) {
             return Ok(());
         }
 
@@ -1399,7 +1396,7 @@ impl CoreDriver for Armv7ar<'_> {
             self.itr_enabled = false;
         }
 
-        run(&mut *self.memory, self.base_address)?;
+        run(&mut self.memory, self.base_address)?;
 
         // Recompute / verify current state
         self.set_core_status(CoreStatus::Running);
@@ -1410,7 +1407,7 @@ impl CoreDriver for Armv7ar<'_> {
 
     fn reset(&mut self) -> Result<(), Error> {
         self.sequence.reset_system(
-            &mut *self.memory,
+            &mut self.memory,
             crate::CoreType::Armv7a,
             Some(self.base_address),
         )?;
@@ -1428,12 +1425,12 @@ impl CoreDriver for Armv7ar<'_> {
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.sequence.reset_catch_set(
-            &mut *self.memory,
+            &mut self.memory,
             crate::CoreType::Armv7a,
             Some(self.base_address),
         )?;
         self.sequence.reset_system(
-            &mut *self.memory,
+            &mut self.memory,
             crate::CoreType::Armv7a,
             Some(self.base_address),
         )?;
@@ -1448,14 +1445,14 @@ impl CoreDriver for Armv7ar<'_> {
         }
 
         self.sequence.reset_catch_clear(
-            &mut *self.memory,
+            &mut self.memory,
             crate::CoreType::Armv7a,
             Some(self.base_address),
         )?;
         self.wait_for_core_halted(timeout)?;
 
         self.reset_register_cache();
-        self.common.end_halt();
+        self.memory.core.end_halt();
 
         self.state.at_semihosting_call = false;
 
@@ -1534,7 +1531,7 @@ impl CoreDriver for Armv7ar<'_> {
     fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
         // A semihosting call halts the core on the exception vector, not on the instruction.
         if self.state.at_semihosting_call
-            || self.common.status
+            || self.memory.core.status
                 != CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
         {
             return Ok(None);
@@ -1558,7 +1555,7 @@ impl CoreDriver for Armv7ar<'_> {
         let num_hw_breakpoints = self.available_breakpoint_units()? as usize;
 
         for bp_unit_index in 0..num_hw_breakpoints {
-            let address = get_hw_breakpoint(&mut *self.memory, self.base_address, bp_unit_index)?;
+            let address = get_hw_breakpoint(&mut self.memory, self.base_address, bp_unit_index)?;
             breakpoints.push(address.map(u64::from));
         }
         Ok(breakpoints)
@@ -1574,20 +1571,20 @@ impl CoreDriver for Armv7ar<'_> {
         if self.state.stepped_thumb_address == Some(addr) {
             // Do not widen a breakpoint that was removed for the step.
             write_hw_breakpoint(
-                &mut *self.memory,
+                &mut self.memory,
                 self.base_address,
                 bp_unit_index,
                 addr,
                 thumb_byte_address_select(addr),
             )?;
         } else {
-            set_hw_breakpoint(&mut *self.memory, self.base_address, bp_unit_index, addr)?;
+            set_hw_breakpoint(&mut self.memory, self.base_address, bp_unit_index, addr)?;
         }
         Ok(())
     }
 
     fn clear_hw_breakpoint(&mut self, bp_unit_index: usize) -> Result<(), Error> {
-        clear_hw_breakpoint(&mut *self.memory, self.base_address, bp_unit_index)?;
+        clear_hw_breakpoint(&mut self.memory, self.base_address, bp_unit_index)?;
         Ok(())
     }
 
@@ -1599,7 +1596,7 @@ impl CoreDriver for Armv7ar<'_> {
     fn reset_catch_set(&mut self) -> Result<(), Error> {
         self.halted_access(|core| {
             core.sequence.reset_catch_set(
-                &mut *core.memory,
+                &mut core.memory,
                 CoreType::Armv7a,
                 Some(core.base_address),
             )?;
@@ -1613,7 +1610,7 @@ impl CoreDriver for Armv7ar<'_> {
         // Clear the reset_catch bit which was set earlier.
         self.halted_access(|core| {
             core.sequence.reset_catch_clear(
-                &mut *core.memory,
+                &mut core.memory,
                 CoreType::Armv7a,
                 Some(core.base_address),
             )?;
@@ -1624,14 +1621,14 @@ impl CoreDriver for Armv7ar<'_> {
 
     #[tracing::instrument(skip(self))]
     fn debug_core_stop(&mut self) -> Result<(), Error> {
-        if matches!(self.common.status, CoreStatus::Halted(_)) {
+        if matches!(self.memory.core.status, CoreStatus::Halted(_)) {
             // We may have clobbered registers we wrote during debugging
             // Best effort attempt to put them back before we exit debug mode
             self.writeback_registers()?;
         }
 
         self.sequence
-            .debug_core_stop(&mut *self.memory, CoreType::Armv7a)?;
+            .debug_core_stop(&mut self.memory, CoreType::Armv7a)?;
 
         Ok(())
     }
@@ -1757,7 +1754,7 @@ impl MemoryInterface for Armv7ar<'_> {
                     Err(error) => {
                         if let Ok(dscr) = banked.dscr() {
                             let _ = check_and_clear_data_abort(
-                                &mut *core.memory,
+                                &mut core.memory,
                                 core.base_address,
                                 dscr,
                             );
@@ -1767,7 +1764,7 @@ impl MemoryInterface for Armv7ar<'_> {
                 };
 
                 // Check if we had any aborts, if so clear them and fail
-                check_and_clear_data_abort(&mut *core.memory, core.base_address, dscr)?;
+                check_and_clear_data_abort(&mut core.memory, core.base_address, dscr)?;
             } else {
                 for (i, word) in data.iter_mut().enumerate() {
                     *word = core.read_word_32(address + ((i as u64) * 4))?;
@@ -1939,7 +1936,7 @@ impl MemoryInterface for Armv7ar<'_> {
                     Err(error) => {
                         if let Ok(dscr) = banked.dscr() {
                             let _ = check_and_clear_data_abort(
-                                &mut *core.memory,
+                                &mut core.memory,
                                 core.base_address,
                                 dscr,
                             );
@@ -1947,7 +1944,7 @@ impl MemoryInterface for Armv7ar<'_> {
                         return Err(error.into());
                     }
                 };
-                check_and_clear_data_abort(&mut *core.memory, core.base_address, dscr)?;
+                check_and_clear_data_abort(&mut core.memory, core.base_address, dscr)?;
             } else {
                 // Slow path -- perform multiple writes
                 for (i, word) in data.iter().enumerate() {
@@ -2496,12 +2493,11 @@ mod test {
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_fp_count_expectations(&mut probe);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::detached(probe);
 
         let _ = Armv7ar::new(
             mock_mem,
             &mut CortexARState::new(),
-            &mut CommonCoreState::for_test(CoreStatus::Unknown),
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2535,12 +2531,11 @@ mod test {
             dbgdscr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2578,12 +2573,11 @@ mod test {
             dbgdscr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2616,12 +2610,11 @@ mod test {
             dbgdscr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2655,12 +2648,11 @@ mod test {
             dbgdscr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2692,12 +2684,11 @@ mod test {
         // Read register
         add_read_reg_expectations(&mut probe, 2, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2735,12 +2726,11 @@ mod test {
         // Read PC
         add_read_pc_expectations(&mut probe, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2776,12 +2766,11 @@ mod test {
 
         add_read_pc_expectations_with_cpsr(&mut probe, REG_VALUE, 1 << 5);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2812,12 +2801,11 @@ mod test {
         // Read CPSR
         add_read_cpsr_expectations(&mut probe, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2869,12 +2857,11 @@ mod test {
         // Read PC
         add_read_pc_expectations(&mut probe, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2904,12 +2891,11 @@ mod test {
         add_read_cpsr_expectations(&mut probe, 0);
         add_resume_expectations(&mut probe);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2957,9 +2943,8 @@ mod test {
         add_read_pc_expectations(&mut probe, 0x2004);
 
         let mut armv7ar = Armv7ar::new(
-            Box::new(probe),
+            CoreMemory::for_test(probe, &mut common),
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -2967,7 +2952,7 @@ mod test {
         .unwrap();
 
         assert_eq!(armv7ar.step_instruction().unwrap().pc, 0x2004);
-        assert!(armv7ar.common.status.is_halted());
+        assert!(armv7ar.memory.core.status.is_halted());
     }
 
     #[test]
@@ -2987,12 +2972,11 @@ mod test {
         // Read breakpoint count
         add_idr_expectations(&mut probe, BP_COUNT);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -3062,12 +3046,11 @@ mod test {
             0,
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -3125,12 +3108,11 @@ mod test {
             dbgbcr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -3164,12 +3146,11 @@ mod test {
             0,
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -3198,12 +3179,11 @@ mod test {
         // Read memory
         add_read_memory_expectations(&mut probe, MEMORY_ADDRESS, MEMORY_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,
@@ -3232,12 +3212,11 @@ mod test {
         let cpsr = if endian == Endian::Big { 1 << 9 } else { 0 };
         add_read_cpsr_expectations(&mut probe, cpsr);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv7ar = Armv7ar::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             DefaultArmSequence::create(),
             CoreType::Armv7a,

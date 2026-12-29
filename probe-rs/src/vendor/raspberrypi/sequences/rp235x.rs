@@ -5,7 +5,9 @@ use crate::architecture::arm::armv6m::Demcr;
 use crate::architecture::arm::dp::{Ctrl, DpAddress, DpRegister};
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{ArmDebugSequence, cortex_m_reset_system};
-use crate::architecture::arm::{ApV2Address, ArmError, FullyQualifiedApAddress};
+use crate::architecture::arm::{
+    ApV2Address, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -89,7 +91,7 @@ impl ArmDebugSequence for Rp235x {
             Demcr(core.read_word_32(Demcr::get_mmio_address())?).vc_corereset();
 
         let ap = core.fully_qualified_address();
-        let arm_interface = core.get_arm_debug_interface()?;
+        let arm_interface = &mut core.get_arm_debug_interface()?;
 
         // Take note of the existing values for CTRL. We will need to restore these after entering
         // rescue mode.
@@ -166,7 +168,7 @@ impl ArmDebugSequence for Rp235x {
         cortex_m_reset_system(core)?;
 
         // Restore speed before handing back to core-level operations.
-        let arm_interface = core.get_arm_debug_interface()?;
+        let arm_interface = &mut core.get_arm_debug_interface()?;
         if let Some(speed) = probe_speed {
             tracing::debug!("Restoring SWD speed to {speed} kHz");
             let _ = arm_interface.set_wire_speed(speed);

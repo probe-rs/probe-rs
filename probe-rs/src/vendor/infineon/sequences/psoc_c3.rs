@@ -142,7 +142,7 @@ impl ArmDebugSequence for PsocC3 {
         psoc_c3_common::halt_and_soft_reset(interface, Duration::from_millis(RESET_DELAY_MS))?;
 
         let cm33_ap = interface.fully_qualified_address();
-        let arm = interface.get_arm_debug_interface()?;
+        let arm = &mut interface.get_arm_debug_interface()?;
 
         if self.clear_sticky_errors_after_reset {
             let _ = common::clear_dp_sticky_errors(arm, cm33_ap.dp());
@@ -160,8 +160,8 @@ impl ArmDebugSequence for PsocC3 {
         core_type: probe_rs_target::CoreType,
     ) -> Result<(), ArmError> {
         let dp = interface.fully_qualified_address().dp();
-        if let Ok(arm) = interface.get_arm_debug_interface()
-            && let Err(e) = common::clear_dp_sticky_errors(arm, dp)
+        if let Ok(mut arm) = interface.get_arm_debug_interface()
+            && let Err(e) = common::clear_dp_sticky_errors(&mut arm, dp)
         {
             tracing::warn!("PSOC C3: failed to clear DP sticky errors before core stop: {e:?}");
         }

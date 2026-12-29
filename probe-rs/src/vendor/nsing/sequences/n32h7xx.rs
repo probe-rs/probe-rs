@@ -884,7 +884,7 @@ impl ArmDebugSequence for N32H7xx {
 
         tracing::info!("N32H7xx: reset (halt_after={halt_after})");
 
-        let arm = interface.get_arm_debug_interface()?;
+        let arm = &mut interface.get_arm_debug_interface()?;
         let resetting_secondary = self.is_secondary(&ap);
 
         // The reset clears the M4 FPB. Read it before the reset, to restore

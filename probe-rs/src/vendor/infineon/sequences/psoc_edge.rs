@@ -342,7 +342,7 @@ impl ArmDebugSequence for PsocEdge {
 
             let local_reset_result = (|| -> Result<(), ArmError> {
                 {
-                    let arm = interface
+                    let arm = &mut interface
                         .get_arm_debug_interface()
                         .map_err(ArmError::Probe)?;
                     let cmd_addr = Self::ppc_resolve_addr(arm, &self.cm33_ap, CM55_CMD_ADDRESS)
@@ -366,7 +366,7 @@ impl ArmDebugSequence for PsocEdge {
                 );
                 let dp = self.cm33_ap.dp();
                 match interface.get_arm_debug_interface() {
-                    Ok(arm) => common::recover_dp(arm, dp),
+                    Ok(mut arm) => common::recover_dp(&mut arm, dp),
                     Err(err) => tracing::warn!(
                         "PSOC Edge: could not obtain ARM debug interface to recover DP: {:?}",
                         err
@@ -380,7 +380,7 @@ impl ArmDebugSequence for PsocEdge {
             // Re-enable CM55 debug AP access (local reset and system reset both clear AppCpussApCtl).
             self.cm55_enabled.store(false, Ordering::Relaxed);
             let enable_result = {
-                let arm = interface
+                let arm = &mut interface
                     .get_arm_debug_interface()
                     .map_err(ArmError::Probe)?;
                 self.try_enable_cm55(arm)
@@ -393,7 +393,7 @@ impl ArmDebugSequence for PsocEdge {
                 Err(e) => {
                     let dp = self.cm33_ap.dp();
                     match interface.get_arm_debug_interface() {
-                        Ok(arm) => common::recover_dp(arm, dp),
+                        Ok(mut arm) => common::recover_dp(&mut arm, dp),
                         Err(err) => tracing::warn!(
                             "PSOC Edge: could not obtain ARM debug interface to recover DP: {:?}",
                             err
@@ -416,7 +416,7 @@ impl ArmDebugSequence for PsocEdge {
                 "PSOC Edge: AIRCR reset interrupted the AP transaction, reconnecting: {:?}",
                 reset_error
             );
-            let arm = interface
+            let arm = &mut interface
                 .get_arm_debug_interface()
                 .map_err(ArmError::Probe)?;
             arm.reinitialize()?;
@@ -430,7 +430,7 @@ impl ArmDebugSequence for PsocEdge {
         // A system reset clears the CM55 AP enable, even if CM55 was never attached.
         self.cm55_enabled.store(false, Ordering::Relaxed);
         tracing::debug!("PSOC Edge: re-enabling CM55 debug access after system reset");
-        let arm = interface
+        let arm = &mut interface
             .get_arm_debug_interface()
             .map_err(ArmError::Probe)?;
         match self.try_enable_cm55(arm) {
@@ -536,7 +536,7 @@ impl PsocEdge {
     ) -> Result<(), ArmError> {
         let dp = self.cm33_ap.dp();
         let is_jtag = self.is_jtag.load(Ordering::Relaxed);
-        let arm = interface
+        let arm = &mut interface
             .get_arm_debug_interface()
             .map_err(ArmError::Probe)?;
 

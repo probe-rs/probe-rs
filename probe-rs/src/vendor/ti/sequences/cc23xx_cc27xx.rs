@@ -234,7 +234,7 @@ impl ArmDebugSequence for CC23xxCC27xx {
         let mut bpt_ctrl = BpCtrl(probe.read_word_32(BpCtrl::get_mmio_address())?);
 
         let ap = probe.fully_qualified_address();
-        let interface = probe.get_arm_debug_interface()?;
+        let interface = &mut probe.get_arm_debug_interface()?;
 
         // Reset from the SEC-AP as CCS does. The ROM then waits in SACI.
         // Unlike an AIRCR write, nothing else is sent while the device resets.

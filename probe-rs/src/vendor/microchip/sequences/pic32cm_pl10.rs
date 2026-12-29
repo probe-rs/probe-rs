@@ -764,7 +764,7 @@ impl ArmDebugSequence for Pic32cmPl10 {
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
         let ap = memory.fully_qualified_address();
-        let interface = memory.get_arm_debug_interface()?;
+        let interface = &mut memory.get_arm_debug_interface()?;
         let mut memory = Self::reset_and_reconnect(interface, &ap)?;
         self.boot_from_reset_extension(&mut *memory)
     }

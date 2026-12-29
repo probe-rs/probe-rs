@@ -2,13 +2,13 @@
 use crate::{
     MemoryInterface, MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, RegisterAddress,
-        SwoAccess,
+        ArmDebugInterface, ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress,
+        RegisterAddress, SwoAccess,
         ap::memory_ap::mock::MockMemoryAp,
         armv8m::Dhcsr,
         communication_interface::SwdSequence,
         dp::{DpAddress, DpRegisterAddress},
-        memory::{ADIMemoryInterface, ArmMemoryInterface},
+        memory::{ADIMemoryInterface, ArmMemoryInterface, ProbeMemoryInterface},
         sequences::ArmDebugSequence,
     },
     probe::{
@@ -291,7 +291,7 @@ impl MemoryInterface<ArmError> for &mut MockCore {
     }
 }
 
-impl ArmMemoryInterface for &mut MockCore {
+impl ProbeMemoryInterface for &mut MockCore {
     fn base_address(&mut self) -> Result<u64, ArmError> {
         todo!()
     }
@@ -300,7 +300,7 @@ impl ArmMemoryInterface for &mut MockCore {
         todo!()
     }
 
-    fn get_arm_debug_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
+    fn probe_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
         todo!()
     }
 
@@ -798,9 +798,9 @@ impl ArmDebugInterface for FakeArmInterface {
             MockedAp::MemoryAp(ref mut _memory_ap) => {
                 let memory = ADIMemoryInterface::new(self, access_port_address)?;
 
-                Ok(Box::new(memory) as _)
+                Ok(Box::new(CoreMemory::detached(memory)))
             }
-            MockedAp::Core(ref mut core) => Ok(Box::new(core) as _),
+            MockedAp::Core(ref mut core) => Ok(Box::new(CoreMemory::detached(core))),
         }
     }
 

@@ -7,7 +7,8 @@ mod usb_interface;
 use crate::{
     MemoryInterface,
     architecture::arm::{
-        ArmError, DapAccess, FullyQualifiedApAddress, Pins, SwoAccess, SwoConfig, SwoMode,
+        ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress, Pins, SwoAccess, SwoConfig,
+        SwoMode,
         ap::{
             AccessPortType,
             memory_ap::{MemoryAp, MemoryApType},
@@ -15,7 +16,7 @@ use crate::{
         },
         communication_interface::{ArmDebugInterface, SwdSequence},
         dp::{Abort, DpAddress, DpRegister, DpRegisterAddress},
-        memory::ArmMemoryInterface,
+        memory::{ArmMemoryInterface, ProbeMemoryInterface},
         sequences::ArmDebugSequence,
         valid_32bit_arm_address,
     },
@@ -1482,7 +1483,7 @@ impl ArmDebugInterface for StlinkArmDebug {
             current_ap: mem_ap,
         };
 
-        Ok(Box::new(interface) as _)
+        Ok(Box::new(CoreMemory::detached(interface)))
     }
 
     fn access_ports(
@@ -1890,7 +1891,7 @@ impl MemoryInterface<ArmError> for StLinkMemoryInterface<'_> {
     }
 }
 
-impl ArmMemoryInterface for StLinkMemoryInterface<'_> {
+impl ProbeMemoryInterface for StLinkMemoryInterface<'_> {
     fn base_address(&mut self) -> Result<u64, ArmError> {
         self.current_ap.base_address(self.probe)
     }
@@ -1899,7 +1900,7 @@ impl ArmMemoryInterface for StLinkMemoryInterface<'_> {
         self.current_ap.ap_address().clone()
     }
 
-    fn get_arm_debug_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
+    fn probe_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
         Ok(self.probe)
     }
 

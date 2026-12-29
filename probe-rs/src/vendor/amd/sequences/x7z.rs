@@ -3,7 +3,7 @@
 use crate::{
     MemoryMappedRegister as _,
     architecture::arm::{
-        ArmError, FullyQualifiedApAddress, core::armv7ar_debug_regs::Dbgdrcr,
+        ArmDebugInterface, ArmError, FullyQualifiedApAddress, core::armv7ar_debug_regs::Dbgdrcr,
         memory::ArmMemoryInterface, sequences::ArmDebugSequence,
     },
 };
@@ -63,7 +63,8 @@ impl ArmDebugSequence for X7Z {
 
         // Use AP 0 which directly connects to system memory.
         let ap = FullyQualifiedApAddress::v1_with_default_dp(AccessPort::SystemMemory as u8);
-        let mut mem_ap = interface.get_arm_debug_interface()?.memory_interface(&ap)?;
+        let mut interface = interface.get_arm_debug_interface()?;
+        let mut mem_ap = interface.memory_interface(&ap)?;
 
         mem_ap.write_word_32(SLCR_UNLOCK, 0xDF0D)?;
         let mut reg = mem_ap.read_word_32(REBOOT_STATUS)?;
@@ -104,7 +105,8 @@ impl X7Z {
         debug_base: u64,
     ) -> Result<(), ArmError> {
         let ap = FullyQualifiedApAddress::v1_with_default_dp(AccessPort::Debug as u8);
-        let mut debug_ap = interface.get_arm_debug_interface()?.memory_interface(&ap)?;
+        let mut interface = interface.get_arm_debug_interface()?;
+        let mut debug_ap = interface.memory_interface(&ap)?;
         if !crate::architecture::arm::armv7ar::core_halted(debug_ap.as_mut(), debug_base)? {
             let address = Dbgdrcr::get_mmio_address_from_base(debug_base)?;
             let mut value = Dbgdrcr(0);

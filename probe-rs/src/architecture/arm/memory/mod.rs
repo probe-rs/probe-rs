@@ -5,15 +5,17 @@ pub mod romtable;
 
 pub(crate) use adi_memory_interface::ADIMemoryInterface;
 
-use crate::{CoreStatus, memory::MemoryInterface, probe::DebugProbeError};
+use crate::{CoreStatus, core::CommonCoreState, memory::MemoryInterface, probe::DebugProbeError};
 
-use super::{ArmDebugInterface, ArmError, FullyQualifiedApAddress};
+use super::{ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress};
 use crate::memory::{Operation, OperationKind};
 pub use romtable::{Component, ComponentId, CoresightComponent, PeripheralType, RomTable};
 
-/// Trait for accessing memory behind a memory access port,
-/// as defined in the ARM Debug Interface Specification.
-pub trait ArmMemoryInterface: MemoryInterface<ArmError> {
+/// Memory behind a memory access port, as defined in the ARM Debug Interface Specification.
+///
+/// The probe drivers implement this. Everything else uses [`ArmMemoryInterface`], which also knows
+/// the core that the memory belongs to.
+pub trait ProbeMemoryInterface: MemoryInterface<ArmError> {
     /// Perform these memory operations in as few probe transactions as possible.
     ///
     /// The operations run in order and stop at the first failure. Each one that completed records
@@ -56,8 +58,9 @@ pub trait ArmMemoryInterface: MemoryInterface<ArmError> {
     /// The underlying memory AP’s base address.
     fn base_address(&mut self) -> Result<u64, ArmError>;
 
-    /// Get this interface as a [`ArmDebugInterface`] object.
-    fn get_arm_debug_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError>;
+    /// The debug interface of the probe. It does not know the core that the memory belongs to, see
+    /// [`ArmMemoryInterface::get_arm_debug_interface`].
+    fn probe_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError>;
 
     /// Get the current value of the CSW reflected in this probe.
     fn generic_status(&mut self) -> Result<crate::architecture::arm::ap::CSW, ArmError>;
@@ -68,4 +71,15 @@ pub trait ArmMemoryInterface: MemoryInterface<ArmError> {
     // NOTE: this function should be infallible as it is usually only
     // a visual indication.
     fn update_core_status(&mut self, _state: CoreStatus) {}
+}
+
+/// The memory of a core, with the state of that core.
+pub trait ArmMemoryInterface: ProbeMemoryInterface {
+    /// The state of the core that this memory belongs to. Memory that was not opened for a core of
+    /// the session has a state of its own, which is gone with the interface.
+    fn core_state(&mut self) -> &mut CommonCoreState;
+
+    /// The debug interface that this memory uses. Memory that it opens on the access port of the
+    /// core works with the same core state.
+    fn get_arm_debug_interface(&mut self) -> Result<ArmCoreInterface<'_>, DebugProbeError>;
 }

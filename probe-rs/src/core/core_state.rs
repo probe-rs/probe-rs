@@ -8,7 +8,7 @@ use crate::{
     Core, CoreType, Error, Target,
     architecture::{
         arm::{
-            ApV2Address, ArmDebugInterface, FullyQualifiedApAddress,
+            ApV2Address, ArmCoreInterface, ArmDebugInterface, FullyQualifiedApAddress,
             armv6m::Armv6m,
             armv7ar::Armv7ar,
             armv7m::Armv7m,
@@ -280,27 +280,21 @@ impl CombinedCoreState {
             ArchCoreState::not_this_architecture("ARM")
         };
         let sequence = sequence.clone();
-        sequence.on_attach(&mut **arm_interface, &memory_ap, core_type, target)?;
+        let mut interface =
+            ArmCoreInterface::new(&mut **arm_interface, memory_ap.clone(), &mut self.common);
+        sequence.on_attach(&mut interface, &memory_ap, core_type, target)?;
 
-        let memory = arm_interface.memory_interface(&memory_ap)?;
+        let memory = interface.into_core_memory()?;
 
-        let common = &mut self.common;
         Ok(match core {
-            ArmCore::V6m(s) => {
-                Core::new(target, CortexM::<Armv6m>::new(memory, s, common, sequence)?)
-            }
-            ArmCore::V7m(s) => {
-                Core::new(target, CortexM::<Armv7m>::new(memory, s, common, sequence)?)
-            }
-            ArmCore::V8m(s) => {
-                Core::new(target, CortexM::<Armv8m>::new(memory, s, common, sequence)?)
-            }
+            ArmCore::V6m(s) => Core::new(target, CortexM::<Armv6m>::new(memory, s, sequence)?),
+            ArmCore::V7m(s) => Core::new(target, CortexM::<Armv7m>::new(memory, s, sequence)?),
+            ArmCore::V8m(s) => Core::new(target, CortexM::<Armv8m>::new(memory, s, sequence)?),
             ArmCore::V7a(s) | ArmCore::V7r(s) => Core::new(
                 target,
                 Armv7ar::new(
                     memory,
                     s,
-                    common,
                     options.debug_base.expect("base_address not specified"),
                     sequence,
                     core_type,
@@ -311,7 +305,6 @@ impl CombinedCoreState {
                 Armv8a::new(
                     memory,
                     s,
-                    common,
                     options.debug_base.expect("base_address not specified"),
                     options.cti_base.expect("cti_address not specified"),
                     sequence,
@@ -321,17 +314,21 @@ impl CombinedCoreState {
     }
 
     pub(crate) fn enable_arm_debug(
-        &self,
+        &mut self,
         interface: &mut dyn ArmDebugInterface,
     ) -> Result<(), Error> {
+        let memory_ap = self.arm_memory_ap();
+        let core_type = self.core_type();
         let (sequence, options) = self.arch.arm();
+        let id = self.common.id;
+        let mut interface = ArmCoreInterface::new(interface, memory_ap.clone(), &mut self.common);
 
-        tracing::debug_span!("debug_core_start", id = self.id()).in_scope(|| {
+        tracing::debug_span!("debug_core_start", id).in_scope(|| {
             // Enable debug mode
             sequence.debug_core_start(
-                interface,
-                &self.arm_memory_ap(),
-                self.core_type(),
+                &mut interface,
+                &memory_ap,
+                core_type,
                 options.debug_base,
                 options.cti_base,
             )
@@ -341,15 +338,18 @@ impl CombinedCoreState {
     }
 
     pub(crate) fn arm_reset_catch_set(
-        &self,
+        &mut self,
         interface: &mut dyn ArmDebugInterface,
     ) -> Result<(), Error> {
+        let memory_ap = self.arm_memory_ap();
+        let core_type = self.core_type();
         let (sequence, options) = self.arch.arm();
+        let id = self.common.id;
+        let interface = ArmCoreInterface::new(interface, memory_ap, &mut self.common);
+        let mut memory = interface.into_core_memory()?;
 
-        let mut memory_interface = interface.memory_interface(&self.arm_memory_ap())?;
-
-        let reset_catch_span = tracing::debug_span!("reset_catch_set", id = self.id()).entered();
-        sequence.reset_catch_set(&mut *memory_interface, self.core_type(), options.debug_base)?;
+        let reset_catch_span = tracing::debug_span!("reset_catch_set", id).entered();
+        sequence.reset_catch_set(&mut memory, core_type, options.debug_base)?;
 
         drop(reset_catch_span);
 

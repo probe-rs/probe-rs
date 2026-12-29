@@ -450,7 +450,7 @@ mod tests {
     use crate::architecture::arm::core::{
         CortexMState, Dfsr, cortex_m_driver::CortexM, mock::MockProbe,
     };
-    use crate::architecture::arm::sequences::DefaultArmSequence;
+    use crate::architecture::arm::{CoreMemory, sequences::DefaultArmSequence};
     use crate::{CoreStatus, HaltReason, MemoryMappedRegister, core::CoreDriver};
 
     #[test]
@@ -479,8 +479,12 @@ mod tests {
         probe.expected_read(dhcsr, C_DEBUGEN);
 
         let sequence = DefaultArmSequence::create();
-        let mut core =
-            CortexM::<Armv6m>::new(Box::new(probe), &mut state, &mut common, sequence).unwrap();
+        let mut core = CortexM::<Armv6m>::new(
+            CoreMemory::for_test(probe, &mut common),
+            &mut state,
+            sequence,
+        )
+        .unwrap();
         assert_eq!(core.status().unwrap(), CoreStatus::Running);
         assert!(!core.hw_breakpoints_enabled());
         assert_eq!(core.status().unwrap(), CoreStatus::Running);

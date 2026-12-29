@@ -13,7 +13,7 @@ use probe_rs_target::Chip;
 
 use crate::{
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
+        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, Pins,
         armv7m::{Demcr, FpCtrl, FpRev2CompX, MpuCtrl},
         core::{
             armv7m::{Aircr, Dhcsr},
@@ -511,7 +511,7 @@ impl ArmDebugSequence for MIMXRT11xx {
         // The ARM communication interface knows how to re-initialize the debug port.
         // Re-initializing the core(s) is on us.
         let ap = probe.fully_qualified_address();
-        let interface = probe.get_arm_debug_interface()?;
+        let interface = &mut probe.get_arm_debug_interface()?;
         interface.reinitialize()?;
 
         assert!(debug_base.is_none());
@@ -1006,7 +1006,7 @@ impl ArmDebugSequence for S32K3xx {
 
         let dp = interface.fully_qualified_address().dp();
         let mdm_ap = Self::mdm_ap(dp);
-        let probe = interface.get_arm_debug_interface()?;
+        let probe = &mut interface.get_arm_debug_interface()?;
 
         probe.write_raw_ap_register(&mdm_ap, Self::MDM_AP_CTL, Self::MDM_AP_CTL_RSTREL_DBGREQ)?;
         probe.write_raw_ap_register(

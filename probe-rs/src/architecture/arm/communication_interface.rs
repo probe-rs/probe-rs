@@ -1,8 +1,8 @@
 use crate::{
     CoreStatus,
     architecture::arm::{
-        ApAddress, ArmError, DapAccess, FullyQualifiedApAddress, RegisterAddress, SwoAccess,
-        SwoConfig,
+        ApAddress, ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress, RegisterAddress,
+        SwoAccess, SwoConfig,
         ap::{self, AccessPortType},
         dp::{
             Ctrl, DPIDR, DebugPortId, DebugPortVersion, DpAccess, DpAddress, DpRegister,
@@ -961,11 +961,13 @@ impl ArmDebugInterface for ArmCommunicationInterface {
         &mut self,
         access_port_address: &FullyQualifiedApAddress,
     ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
-        let memory_interface: Box<dyn ArmMemoryInterface + '_> = match access_port_address.ap() {
-            ApAddress::V1(_) => Box::new(ADIMemoryInterface::new(self, access_port_address)?),
-            ApAddress::V2(_) => ap::v2::new_memory_interface(self, access_port_address)?,
-        };
-        Ok(memory_interface)
+        match access_port_address.ap() {
+            ApAddress::V1(_) => {
+                let memory = ADIMemoryInterface::new(self, access_port_address)?;
+                Ok(Box::new(CoreMemory::detached(memory)))
+            }
+            ApAddress::V2(_) => ap::v2::new_memory_interface(self, access_port_address),
+        }
     }
 
     fn current_debug_port(&self) -> Option<DpAddress> {

@@ -353,10 +353,10 @@ pub(super) fn apply_standard_cm33_csw(
 
 /// Over JTAG the soft reset drops the TAP until the boot ROM re-enables the SWJ pins.
 pub(super) fn reestablish_jtag_after_reset(interface: &mut dyn ArmMemoryInterface, dp: DpAddress) {
-    let Ok(arm) = interface.get_arm_debug_interface() else {
+    let Ok(mut arm) = interface.get_arm_debug_interface() else {
         return;
     };
-    if ArmDebugInterface::active_wire_protocol(arm) != Some(WireProtocol::Jtag) {
+    if ArmDebugInterface::active_wire_protocol(&arm) != Some(WireProtocol::Jtag) {
         return;
     }
 
@@ -377,15 +377,15 @@ pub(super) fn reestablish_jtag_after_reset(interface: &mut dyn ArmMemoryInterfac
         Ok(())
     });
 
-    jtag_dp_powerup(arm, dp, true);
+    jtag_dp_powerup(&mut arm, dp, true);
 }
 
 /// Lets the posted JTAG pipeline settle after the reset before core access resumes.
 fn synchronize_jtag_after_reset(interface: &mut dyn ArmMemoryInterface, dp: DpAddress) {
-    let Ok(arm) = interface.get_arm_debug_interface() else {
+    let Ok(mut arm) = interface.get_arm_debug_interface() else {
         return;
     };
-    if ArmDebugInterface::active_wire_protocol(arm) != Some(WireProtocol::Jtag) {
+    if ArmDebugInterface::active_wire_protocol(&arm) != Some(WireProtocol::Jtag) {
         return;
     }
 
@@ -403,7 +403,7 @@ pub(super) fn reconnect_after_reset(
     interface: &mut dyn ArmMemoryInterface,
     dp: DpAddress,
 ) -> Result<(), ArmError> {
-    let arm = interface.get_arm_debug_interface()?;
+    let arm = &mut interface.get_arm_debug_interface()?;
     reconnect_debug_port(arm, dp)
 }
 
@@ -444,7 +444,7 @@ pub(super) fn halt_and_soft_reset(
     let sys_ap = sys_ap(dp);
 
     {
-        let arm = interface.get_arm_debug_interface()?;
+        let arm = &mut interface.get_arm_debug_interface()?;
         arm.write_raw_ap_register(&sys_ap, AP_CSW, SysApCsw::secure_word().0)?;
         // Write triggers an immediate soft reset; transaction error is expected.
         let _ = common::write_mem32(arm, &sys_ap, SRSS_RES_SOFT_CTL, SRSS_RES_SOFT_CTL_TRIG_SOFT);

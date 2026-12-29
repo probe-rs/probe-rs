@@ -496,7 +496,7 @@ impl ArmDebugSequence for MKL82 {
             tracing::warn!(
                 "SYSRESETREQ could not be observed ({error}); resetting via the MDM-AP instead"
             );
-            return Self::system_reset_via_mdm(interface.get_arm_debug_interface()?);
+            return Self::system_reset_via_mdm(&mut interface.get_arm_debug_interface()?);
         }
 
         Ok(())
@@ -512,7 +512,7 @@ impl ArmDebugSequence for MKL82 {
             // While nRESET is asserted (connect under reset) the debug
             // registers may be unreachable. `reset_hardware_deassert` arms
             // the catch itself once the pin is released.
-            Err(e) if Self::system_in_reset(core.get_arm_debug_interface()?) => {
+            Err(e) if Self::system_in_reset(&mut core.get_arm_debug_interface()?) => {
                 tracing::debug!("Cannot arm the reset catch while the system is in reset: {e}");
                 Ok(())
             }

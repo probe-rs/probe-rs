@@ -131,7 +131,7 @@ impl ArmDebugSequence for Mec172x {
 
         // Re-initialize the Arm debug interface and handle core operations
         let ap = memory.fully_qualified_address();
-        let interface = memory.get_arm_debug_interface()?;
+        let interface = &mut memory.get_arm_debug_interface()?;
         interface.reinitialize()?;
 
         // Initialize core debugging and tracing

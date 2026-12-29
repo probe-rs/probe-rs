@@ -65,7 +65,7 @@ impl ArmDebugSequence for Stm32n6 {
 
         let start = Instant::now();
 
-        let arm_interface = interface.get_arm_debug_interface()?;
+        let arm_interface = &mut interface.get_arm_debug_interface()?;
 
         // After reset, AP1 is locked until the boot ROM opens it.
         //
@@ -96,7 +96,7 @@ impl ArmDebugSequence for Stm32n6 {
         // Now wait for the main core on AP1 to successfully start. AP1 is closed
         // and unavailable until the boot rom enables it, so keep trying until
         // it becomes available.
-        let arm_interface = interface.get_arm_debug_interface()?;
+        let arm_interface = &mut interface.get_arm_debug_interface()?;
         let start = Instant::now();
         loop {
             if self

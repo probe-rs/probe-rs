@@ -6,7 +6,7 @@ use crate::{
             AccessPortType, ApAccess, ApRegister, CSW, DRW, DataSize, TAR, TAR2,
             memory_ap::{DataSizeSetup, MemoryAp, MemoryApType},
         },
-        memory::ArmMemoryInterface,
+        memory::ProbeMemoryInterface,
     },
     memory::{Operation, OperationKind},
     probe::DebugProbeError,
@@ -852,7 +852,7 @@ where
     }
 }
 
-impl<APA> ArmMemoryInterface for ADIMemoryInterface<'_, APA>
+impl<APA> ProbeMemoryInterface for ADIMemoryInterface<'_, APA>
 where
     APA: ApAccess + ArmDebugInterface,
 {
@@ -868,7 +868,7 @@ where
         self.memory_ap.ap_address().clone()
     }
 
-    fn get_arm_debug_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
+    fn probe_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
         Ok(self.interface)
     }
 

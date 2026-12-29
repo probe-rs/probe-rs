@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::{
     CoreType, MemoryMappedRegister, Target,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DebugPortWire, FullyQualifiedApAddress,
+        ArmDebugInterface, ArmError, DapAccess, DebugPortWire, FullyQualifiedApAddress,
         armv6m::{Aircr, Demcr},
         dp::{Ctrl, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
@@ -124,7 +124,7 @@ impl ArmDebugSequence for Rp2040 {
         // <https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf>
 
         let ap = core.fully_qualified_address();
-        let arm_interface = core.get_arm_debug_interface()?;
+        let arm_interface = &mut core.get_arm_debug_interface()?;
 
         // Take note of the existing values for CTRL. We will need to restore these after entering
         // rescue mode.

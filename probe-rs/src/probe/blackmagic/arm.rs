@@ -1,6 +1,7 @@
 use crate::MemoryInterface;
 use crate::architecture::arm::{
-    ApAddress, ApV2Address, ArmDebugInterface, DapAccess, FullyQualifiedApAddress, SwoAccess,
+    ApAddress, ApV2Address, ArmDebugInterface, CoreMemory, DapAccess, FullyQualifiedApAddress,
+    SwoAccess,
     ap::{
         self, AccessPortType, AddressIncrement, CSW, DataSize,
         memory_ap::{MemoryAp, MemoryApType},
@@ -13,7 +14,7 @@ use crate::architecture::arm::{
         Ctrl, DPIDR, DebugPortError, DebugPortId, DebugPortVersion, DpAccess, DpAddress,
         DpRegisterAddress, Select1, SelectV3,
     },
-    memory::ArmMemoryInterface,
+    memory::ProbeMemoryInterface,
     sequences::ArmDebugSequence,
     traits::Pins,
 };
@@ -240,7 +241,8 @@ impl ArmDebugInterface for BlackMagicProbeArmDebug {
     ) -> Result<Box<dyn crate::architecture::arm::memory::ArmMemoryInterface + '_>, ArmError> {
         // The root port in APv2 is special.
         if let ApAddress::V2(ApV2Address(None)) = access_port.ap() {
-            return Ok(Box::new(ap::v2::RootMemoryInterface::new(self, access_port.dp())?) as _);
+            let memory = ap::v2::RootMemoryInterface::new(self, access_port.dp())?;
+            return Ok(Box::new(CoreMemory::detached(memory)));
         }
 
         let mut current_ap = MemoryAp::new(self, access_port)?;
@@ -354,12 +356,13 @@ impl ArmDebugInterface for BlackMagicProbeArmDebug {
             }
         };
 
-        Ok(Box::new(BlackMagicProbeMemoryInterface {
+        let interface = BlackMagicProbeMemoryInterface {
             probe: self,
             current_ap,
             index: 0,
             csw: csw.into(),
-        }) as _)
+        };
+        Ok(Box::new(CoreMemory::detached(interface)))
     }
 
     fn reinitialize(&mut self) -> Result<(), ArmError> {
@@ -686,7 +689,7 @@ impl DapAccess for BlackMagicProbeArmDebug {
     }
 }
 
-impl ArmMemoryInterface for BlackMagicProbeMemoryInterface<'_> {
+impl ProbeMemoryInterface for BlackMagicProbeMemoryInterface<'_> {
     fn fully_qualified_address(&self) -> FullyQualifiedApAddress {
         self.current_ap.ap_address().clone()
     }
@@ -695,7 +698,7 @@ impl ArmMemoryInterface for BlackMagicProbeMemoryInterface<'_> {
         self.current_ap.base_address(self.probe)
     }
 
-    fn get_arm_debug_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
+    fn probe_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
         Ok(self.probe)
     }
 

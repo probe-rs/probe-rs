@@ -267,18 +267,11 @@ impl CortexARState {
 /// It will reflect the core status to the probe/memory interface if
 /// the status has changed, and will replace `current_status` with
 /// `new_status`.
-pub(crate) fn update_core_status<
-    P: ArmMemoryInterface + ?Sized,
-    T: core::ops::DerefMut<Target = P>,
->(
-    probe: &mut T,
-    common: &mut CommonCoreState,
-    new_status: CoreStatus,
-) {
-    if common.status != new_status {
-        probe.deref_mut().update_core_status(new_status);
+pub(crate) fn update_core_status(memory: &mut dyn ArmMemoryInterface, new_status: CoreStatus) {
+    if memory.core_state().status != new_status {
+        memory.update_core_status(new_status);
     }
-    common.set_status(new_status);
+    memory.core_state().set_status(new_status);
 }
 
 /// Byte address select of a breakpoint on an A32 or A64 instruction.

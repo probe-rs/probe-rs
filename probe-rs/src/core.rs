@@ -7,6 +7,7 @@ use crate::{
 };
 pub use probe_rs_target::Architecture;
 use probe_rs_target::MemoryRegion;
+use std::ops::{Deref, DerefMut};
 use std::time::{Duration, Instant};
 
 pub(crate) mod core_state;
@@ -240,7 +241,7 @@ pub struct Core<'probe> {
 /// The state of a core that is the same for every architecture. The session keeps it between
 /// attaches, and the architecture code keeps it up to date.
 #[derive(Debug)]
-pub(crate) struct CommonCoreState {
+pub struct CommonCoreState {
     pub(crate) id: usize,
 
     /// The status of the core when it was last read or changed.
@@ -260,6 +261,42 @@ pub(crate) struct CommonCoreState {
     /// Whether the core ran since [`Core`] last checked a halt with
     /// [`CoreDriver::clear_false_halt`].
     halt_unchecked: bool,
+}
+
+/// The state of the core that an interface works with.
+pub(crate) enum CoreStateRef<'state> {
+    /// The state of a core of the session.
+    Core(&'state mut CommonCoreState),
+
+    /// The state for an interface that is not used through a core. It is gone with the interface.
+    Detached(Box<CommonCoreState>),
+}
+
+impl CoreStateRef<'_> {
+    /// Creates a state that belongs to no core of a session.
+    pub(crate) fn detached() -> Self {
+        Self::Detached(Box::new(CommonCoreState::new(0)))
+    }
+}
+
+impl Deref for CoreStateRef<'_> {
+    type Target = CommonCoreState;
+
+    fn deref(&self) -> &CommonCoreState {
+        match self {
+            Self::Core(state) => state,
+            Self::Detached(state) => state,
+        }
+    }
+}
+
+impl DerefMut for CoreStateRef<'_> {
+    fn deref_mut(&mut self) -> &mut CommonCoreState {
+        match self {
+            Self::Core(state) => state,
+            Self::Detached(state) => state,
+        }
+    }
 }
 
 impl CommonCoreState {

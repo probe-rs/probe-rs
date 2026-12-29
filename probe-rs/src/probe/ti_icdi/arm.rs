@@ -6,11 +6,11 @@ use crate::MemoryInterface;
 use crate::architecture::arm::ap::{AccessPortType, ApRegister, CFG, CSW, IDR, MemoryAp};
 use crate::architecture::arm::communication_interface::SwdSequence;
 use crate::architecture::arm::dp::{DpAddress, DpRegisterAddress};
-use crate::architecture::arm::memory::ArmMemoryInterface;
+use crate::architecture::arm::memory::{ArmMemoryInterface, ProbeMemoryInterface};
 use crate::architecture::arm::sequences::ArmDebugSequence;
 use crate::architecture::arm::{
-    ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, SwoAccess, SwoConfig,
-    valid_32bit_arm_address,
+    ArmDebugInterface, ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress, SwoAccess,
+    SwoConfig, valid_32bit_arm_address,
 };
 use crate::probe::ti_icdi::IcdiProbe;
 use crate::probe::ti_icdi::gdb_interface::GdbRemoteInterface;
@@ -189,10 +189,11 @@ impl ArmDebugInterface for IcdiArmDebug {
         access_port: &FullyQualifiedApAddress,
     ) -> Result<Box<dyn ArmMemoryInterface + '_>, ArmError> {
         let memory_ap = MemoryAp::new(self, access_port)?;
-        Ok(Box::new(IcdiMemoryInterface {
+        let interface = IcdiMemoryInterface {
             probe: self,
             current_ap: memory_ap,
-        }))
+        };
+        Ok(Box::new(CoreMemory::detached(interface)))
     }
 
     fn active_wire_protocol(&self) -> Option<crate::probe::WireProtocol> {
@@ -230,7 +231,7 @@ impl IcdiMemoryInterface<'_> {
     }
 }
 
-impl ArmMemoryInterface for IcdiMemoryInterface<'_> {
+impl ProbeMemoryInterface for IcdiMemoryInterface<'_> {
     fn fully_qualified_address(&self) -> FullyQualifiedApAddress {
         self.current_ap.ap_address().clone()
     }
@@ -252,7 +253,7 @@ impl ArmMemoryInterface for IcdiMemoryInterface<'_> {
         Ok(base)
     }
 
-    fn get_arm_debug_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
+    fn probe_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
         Ok(self.probe)
     }
 

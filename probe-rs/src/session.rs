@@ -227,7 +227,7 @@ impl Session {
         target: Target,
         attach_method: AttachMethod,
         permissions: Permissions,
-        cores: Vec<CombinedCoreState>,
+        mut cores: Vec<CombinedCoreState>,
     ) -> Result<Self, Error> {
         let default_core = target.default_core();
 
@@ -305,7 +305,7 @@ impl Session {
 
         if attach_method == AttachMethod::UnderReset {
             {
-                for core in &cores {
+                for core in &mut cores {
                     if core.is_arm_core() {
                         match core.arm_reset_catch_set(&mut **interface) {
                             // A core without an AP, for example one that is not powered or
@@ -337,7 +337,7 @@ impl Session {
 
             // Now that hardware reset is de-asserted, for each core, setup debugging.
             // (Some chips keep cores in power-down under hardware-reset.)
-            for core in &cores {
+            for core in &mut cores {
                 if core.is_arm_core() {
                     core.enable_arm_debug(&mut *interface)?;
                 }
@@ -384,7 +384,7 @@ impl Session {
         } else {
             let mut interface = interface.into_inner();
             // For each core, setup debugging
-            for core in &cores {
+            for core in &mut cores {
                 if core.is_arm_core() {
                     core.enable_arm_debug(&mut *interface)?;
                 }
@@ -1000,13 +1000,13 @@ impl Session {
             Err(ArmError::ReAttachRequired) => match &mut self.interfaces {
                 ArchitectureInterface::Arm(interface) => {
                     Self::reattach_arm_interface(interface, debug_sequence)?;
-                    for core_state in &self.cores {
+                    for core_state in &mut self.cores {
                         core_state.enable_arm_debug(interface.deref_mut())?;
                     }
                 }
                 ArchitectureInterface::ArmWithRiscv { arm, .. } => {
                     Self::reattach_arm_interface(arm, debug_sequence)?;
-                    for core_state in &self.cores {
+                    for core_state in &mut self.cores {
                         core_state.enable_arm_debug(arm.deref_mut())?;
                     }
                 }

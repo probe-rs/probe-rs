@@ -350,15 +350,15 @@ impl MCX {
         let dp = ap.dp();
 
         // Try to enable debug mailbox if AP is still not enabled
-        if !self.is_ap_enabled(interface.get_arm_debug_interface()?, &ap)? {
-            self.enable_debug_mailbox(interface.get_arm_debug_interface()?, dp)?;
+        if !self.is_ap_enabled(&mut interface.get_arm_debug_interface()?, &ap)? {
+            self.enable_debug_mailbox(&mut interface.get_arm_debug_interface()?, dp)?;
         }
 
         if self.is_variant(Self::VARIANT_N) {
-            self.wait_for_ap_enabled(interface.get_arm_debug_interface()?, &ap)?;
+            self.wait_for_ap_enabled(&mut interface.get_arm_debug_interface()?, &ap)?;
         } else {
             let start = Instant::now();
-            while !self.is_ap_enabled(interface.get_arm_debug_interface()?, &ap)?
+            while !self.is_ap_enabled(&mut interface.get_arm_debug_interface()?, &ap)?
                 && start.elapsed() < Duration::from_millis(300)
             {
                 thread::sleep(Duration::from_millis(10));

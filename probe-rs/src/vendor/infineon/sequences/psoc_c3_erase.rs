@@ -237,7 +237,7 @@ impl PsocC3ChipErase {
         psoc_c3_common::halt_and_soft_reset(memory, RESET_DELAY)?;
 
         let dp = memory.fully_qualified_address().dp();
-        let arm = memory.get_arm_debug_interface()?;
+        let arm = &mut memory.get_arm_debug_interface()?;
 
         // The reset latches the DP sticky-error flags, and every subsequent AP access
         // faults until they are cleared.

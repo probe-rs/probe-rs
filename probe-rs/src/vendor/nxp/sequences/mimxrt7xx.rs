@@ -413,12 +413,12 @@ impl MIMXRT7xx {
         // mailbox for a session. This is the one place where folding the two together is
         // correct.
         let ap_enabled = self
-            .is_ap_enabled(core.get_arm_debug_interface()?, &ap)
+            .is_ap_enabled(&mut core.get_arm_debug_interface()?, &ap)
             .unwrap_or(false);
 
         if !ap_enabled {
             tracing::debug!("debug access was not restored after reset, trying the mailbox");
-            self.enable_debug_mailbox(core.get_arm_debug_interface()?, dp)?;
+            self.enable_debug_mailbox(&mut core.get_arm_debug_interface()?, dp)?;
         }
 
         // Halt the core, in case it did not stop at the watchpoint.

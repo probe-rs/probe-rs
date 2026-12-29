@@ -15,10 +15,10 @@ use crate::{
     Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, HaltReason, InstructionSet,
     MemoryInterface,
     architecture::arm::{
-        ArmError, DapAccess, FullyQualifiedApAddress,
+        ArmError, CoreMemory, DapAccess, FullyQualifiedApAddress,
         ap::{ApRegister, BD0, BD2, BD3, TAR, TAR2},
         core::armv8a_debug_regs::*,
-        memory::ArmMemoryInterface,
+        memory::ProbeMemoryInterface,
         sequences::ArmDebugSequence,
     },
     core::{
@@ -185,12 +185,9 @@ fn prep_instr_for_itr_32(instruction: u32) -> u32 {
 
 /// Interface for interacting with an ARMv8-A core
 pub struct Armv8a<'probe> {
-    memory: Box<dyn ArmMemoryInterface + 'probe>,
+    memory: CoreMemory<'probe>,
 
     state: &'probe mut CortexARState,
-
-    /// The state of the core that is the same for every architecture.
-    common: &'probe mut CommonCoreState,
 
     base_address: u64,
 
@@ -203,9 +200,8 @@ pub struct Armv8a<'probe> {
 
 impl<'probe> Armv8a<'probe> {
     pub(crate) fn new(
-        mut memory: Box<dyn ArmMemoryInterface + 'probe>,
+        mut memory: CoreMemory<'probe>,
         state: &'probe mut CortexARState,
-        common: &'probe mut CommonCoreState,
         base_address: u64,
         cti_address: u64,
         sequence: Arc<dyn ArmDebugSequence>,
@@ -227,7 +223,7 @@ impl<'probe> Armv8a<'probe> {
                 CoreStatus::Running
             };
 
-            common.set_status(core_state);
+            memory.core.set_status(core_state);
             state.is_64_bit = edscr.currently_64_bit();
             // Always 32 FP regs for v8-a
             state.fp_reg_count = 32;
@@ -236,7 +232,6 @@ impl<'probe> Armv8a<'probe> {
         let mut core = Self {
             memory,
             state,
-            common,
             base_address,
             cti_address,
             sequence,
@@ -253,7 +248,7 @@ impl<'probe> Armv8a<'probe> {
 
     /// Execute an instruction
     fn execute_instruction(&mut self, instruction: u32) -> Result<Edscr, Error> {
-        if !self.common.status.is_halted() {
+        if !self.memory.core.status.is_halted() {
             return Err(Error::Arm(Armv8aError::NotHalted.into()));
         }
 
@@ -813,7 +808,7 @@ impl<'probe> Armv8a<'probe> {
         F: FnOnce(&mut Self) -> Result<R, Error>,
     {
         // save halt status
-        let original_halt_status = self.common.status.is_halted();
+        let original_halt_status = self.memory.core.status.is_halted();
         if !original_halt_status {
             self.halt(Duration::from_millis(100))?;
         }
@@ -977,7 +972,7 @@ impl<'probe> Armv8a<'probe> {
     fn banked_access(&mut self) -> Result<BankedAccess<'_>, Error> {
         let address = Dbgdtrrx::get_mmio_address_from_base(self.base_address)?;
         let ap = self.memory.fully_qualified_address();
-        let interface = self.memory.get_arm_debug_interface()?;
+        let interface = self.memory.probe_interface()?;
 
         if address > u64::from(u32::MAX) {
             interface.write_raw_ap_register(&ap, TAR2::ADDRESS, (address >> 32) as u32)?;
@@ -1189,7 +1184,7 @@ impl<'probe> Armv8a<'probe> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, self.common, new_status);
+        super::update_core_status(&mut self.memory, new_status);
     }
 }
 
@@ -1229,8 +1224,8 @@ impl CoreDriver for Armv8a<'_> {
             ));
         }
         self.state.register_cache[reg_num as usize] = Some((value, true));
-        if address == self.program_counter().id() && self.common.status.is_halted() {
-            self.common.pc_written = true;
+        if address == self.program_counter().id() && self.memory.core.status.is_halted() {
+            self.memory.core.pc_written = true;
         }
 
         Ok(())
@@ -1313,11 +1308,11 @@ impl CoreDriver for Armv8a<'_> {
     }
 
     fn common_state(&self) -> &CommonCoreState {
-        self.common
+        &self.memory.core
     }
 
     fn common_state_mut(&mut self) -> &mut CommonCoreState {
-        self.common
+        &mut self.memory.core
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
@@ -1339,7 +1334,7 @@ impl CoreDriver for Armv8a<'_> {
         let address = Edscr::get_mmio_address_from_base(self.base_address)?;
         let edscr = Edscr(self.memory.read_word_32(address)?);
         if !edscr.halted() {
-            self.common.end_halt();
+            self.memory.core.end_halt();
             self.reset_register_cache();
         }
 
@@ -1360,7 +1355,7 @@ impl CoreDriver for Armv8a<'_> {
             return Ok(CoreStatus::Halted(reason));
         }
         // Core is neither halted nor sleeping, so we assume it is running.
-        if self.common.status.is_halted() {
+        if self.memory.core.status.is_halted() {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
@@ -1380,7 +1375,7 @@ impl CoreDriver for Armv8a<'_> {
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        if !matches!(self.common.status, CoreStatus::Halted(_)) {
+        if !matches!(self.memory.core.status, CoreStatus::Halted(_)) {
             // Ungate halt CTI channel
             let mut cti_gate = CtiGate(0);
             cti_gate.set_en(0, 1);
@@ -1421,7 +1416,7 @@ impl CoreDriver for Armv8a<'_> {
     }
 
     fn resume(&mut self) -> Result<(), Error> {
-        if matches!(self.common.status, CoreStatus::Running) {
+        if matches!(self.memory.core.status, CoreStatus::Running) {
             return Ok(());
         }
 
@@ -1475,7 +1470,7 @@ impl CoreDriver for Armv8a<'_> {
 
     fn reset(&mut self) -> Result<(), Error> {
         self.sequence.reset_system(
-            &mut *self.memory,
+            &mut self.memory,
             crate::CoreType::Armv8a,
             Some(self.base_address),
         )?;
@@ -1492,19 +1487,19 @@ impl CoreDriver for Armv8a<'_> {
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.sequence.reset_catch_set(
-            &mut *self.memory,
+            &mut self.memory,
             crate::CoreType::Armv8a,
             Some(self.base_address),
         )?;
         self.sequence.reset_system(
-            &mut *self.memory,
+            &mut self.memory,
             crate::CoreType::Armv8a,
             Some(self.base_address),
         )?;
 
         // Release from reset
         self.sequence.reset_catch_clear(
-            &mut *self.memory,
+            &mut self.memory,
             crate::CoreType::Armv8a,
             Some(self.base_address),
         )?;
@@ -1516,7 +1511,7 @@ impl CoreDriver for Armv8a<'_> {
 
         // Reset our cached values
         self.reset_register_cache();
-        self.common.end_halt();
+        self.memory.core.end_halt();
 
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
@@ -1562,7 +1557,7 @@ impl CoreDriver for Armv8a<'_> {
 
     fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
         if !matches!(
-            self.common.status,
+            self.memory.core.status,
             CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
         ) {
             return Ok(None);
@@ -1662,7 +1657,7 @@ impl CoreDriver for Armv8a<'_> {
     #[tracing::instrument(skip(self))]
     fn reset_catch_set(&mut self) -> Result<(), Error> {
         self.sequence.reset_catch_set(
-            &mut *self.memory,
+            &mut self.memory,
             CoreType::Armv8a,
             Some(self.base_address),
         )?;
@@ -1673,7 +1668,7 @@ impl CoreDriver for Armv8a<'_> {
     #[tracing::instrument(skip(self))]
     fn reset_catch_clear(&mut self) -> Result<(), Error> {
         self.sequence.reset_catch_clear(
-            &mut *self.memory,
+            &mut self.memory,
             CoreType::Armv8a,
             Some(self.base_address),
         )?;
@@ -1683,14 +1678,14 @@ impl CoreDriver for Armv8a<'_> {
 
     #[tracing::instrument(skip(self))]
     fn debug_core_stop(&mut self) -> Result<(), Error> {
-        if matches!(self.common.status, CoreStatus::Halted(_)) {
+        if matches!(self.memory.core.status, CoreStatus::Halted(_)) {
             // We may have clobbered registers we wrote during debugging
             // Best effort attempt to put them back before we exit
             self.writeback_registers()?;
         }
 
         self.sequence
-            .debug_core_stop(&mut *self.memory, CoreType::Armv8a)?;
+            .debug_core_stop(&mut self.memory, CoreType::Armv8a)?;
 
         Ok(())
     }
@@ -2204,16 +2199,14 @@ mod test {
         // Add expectations
         add_status_expectations(&mut probe, true);
 
-        let mock_mem = Box::new(probe) as _;
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut state = CortexARState::new();
-
-        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
 
         let core = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2245,12 +2238,11 @@ mod test {
             edscr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2284,12 +2276,11 @@ mod test {
             edscr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2318,12 +2309,11 @@ mod test {
             edscr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2349,12 +2339,11 @@ mod test {
             edscr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2381,12 +2370,11 @@ mod test {
         // Read register
         add_read_reg_expectations(&mut probe, 2, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2420,12 +2408,11 @@ mod test {
         // Read register
         add_read_reg_64_expectations(&mut probe, 2, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2460,12 +2447,11 @@ mod test {
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_pc_expectations(&mut probe, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2500,12 +2486,11 @@ mod test {
         add_read_reg_64_expectations(&mut probe, 0, 0);
         add_read_pc_64_expectations(&mut probe, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2540,12 +2525,11 @@ mod test {
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_cpsr_expectations(&mut probe, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2580,12 +2564,11 @@ mod test {
         add_read_reg_64_expectations(&mut probe, 0, 0);
         add_read_cpsr_64_expectations(&mut probe, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2630,12 +2613,11 @@ mod test {
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_pc_expectations(&mut probe, REG_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2671,12 +2653,11 @@ mod test {
 
         add_resume_cleanup_expectations(&mut probe);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2715,9 +2696,8 @@ mod test {
         add_read_pc_expectations(&mut probe, 0x2004);
 
         let mut armv8a = Armv8a::new(
-            Box::new(probe),
+            CoreMemory::for_test(probe, &mut common),
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2725,7 +2705,7 @@ mod test {
         .unwrap();
 
         assert_eq!(armv8a.step_instruction().unwrap().pc, 0x2004);
-        assert!(armv8a.common.status.is_halted());
+        assert!(armv8a.memory.core.status.is_halted());
     }
 
     #[test]
@@ -2741,12 +2721,11 @@ mod test {
         // Read breakpoint count
         add_idr_expectations(&mut probe, BP_COUNT);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2828,12 +2807,11 @@ mod test {
             0,
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2895,12 +2873,11 @@ mod test {
             dbgbcr.into(),
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2934,12 +2911,11 @@ mod test {
             0,
         );
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -2967,12 +2943,11 @@ mod test {
 
         add_read_memory_expectations(&mut probe, MEMORY_ADDRESS, MEMORY_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -3000,12 +2975,11 @@ mod test {
 
         add_read_memory_aarch64_expectations(&mut probe, MEMORY_ADDRESS, MEMORY_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -3033,12 +3007,11 @@ mod test {
         add_read_reg_expectations(&mut probe, 1, 0);
         add_read_memory_expectations(&mut probe, MEMORY_WORD_ADDRESS, MEMORY_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -3066,12 +3039,11 @@ mod test {
         add_read_reg_64_expectations(&mut probe, 1, 0);
         add_read_memory_aarch64_expectations(&mut probe, MEMORY_WORD_ADDRESS, MEMORY_VALUE);
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -3195,12 +3167,11 @@ mod test {
             );
         }
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),
@@ -3231,12 +3202,11 @@ mod test {
         probe.expected_write(edrcr_address, edrcr.into());
         probe.expected_write(edrcr_address, edrcr.into());
 
-        let mock_mem = Box::new(probe) as _;
+        let mock_mem = CoreMemory::for_test(probe, &mut common);
 
         let mut armv8a = Armv8a::new(
             mock_mem,
             &mut state,
-            &mut common,
             TEST_BASE_ADDRESS,
             TEST_CTI_ADDRESS,
             DefaultArmSequence::create(),

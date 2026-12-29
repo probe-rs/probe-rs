@@ -13,7 +13,9 @@ use super::{
 use crate::{
     Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, HaltReason, InstructionSet,
     MemoryInterface, MemoryMappedRegister,
-    architecture::arm::{ArmError, memory::ArmMemoryInterface, sequences::ArmDebugSequence},
+    architecture::arm::{
+        ArmError, CoreMemory, memory::ArmMemoryInterface, sequences::ArmDebugSequence,
+    },
     core::{
         CommonCoreState, CoreDriver, CoreRegisters, RegisterId, RegisterValue, VectorCatchCondition,
     },
@@ -60,12 +62,9 @@ fn comparator_address(unit: usize) -> u64 {
 
 /// The driver of a Cortex-M core.
 pub(crate) struct CortexM<'probe, V> {
-    memory: Box<dyn ArmMemoryInterface + 'probe>,
+    memory: CoreMemory<'probe>,
 
     state: &'probe mut CortexMState,
-
-    /// The state of the core that is the same for every architecture.
-    common: &'probe mut CommonCoreState,
 
     /// True if the core implements the security extension.
     security: bool,
@@ -77,9 +76,8 @@ pub(crate) struct CortexM<'probe, V> {
 
 impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
     pub(crate) fn new(
-        mut memory: Box<dyn ArmMemoryInterface + 'probe>,
+        mut memory: CoreMemory<'probe>,
         state: &'probe mut CortexMState,
-        common: &'probe mut CommonCoreState,
         sequence: Arc<dyn ArmDebugSequence>,
     ) -> Result<Self, Error> {
         if !state.initialized() {
@@ -108,7 +106,7 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
 
             memory.write_word_32(Dfsr::get_mmio_address(), dfsr_clear.into())?;
 
-            common.status = core_state;
+            memory.core.status = core_state;
             if V::FLOATING_POINT_REGISTERS > 0 {
                 let mvfr0 = Mvfr0(memory.read_word_32(Mvfr0::get_mmio_address())?);
                 state.fp_present = mvfr0.fp_present();
@@ -123,7 +121,6 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
         Ok(Self {
             memory,
             state,
-            common,
             security,
             sequence,
             variant: PhantomData,
@@ -131,7 +128,7 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
     }
 
     fn set_core_status(&mut self, new_status: CoreStatus) {
-        super::update_core_status(&mut self.memory, self.common, new_status);
+        super::update_core_status(&mut self.memory, new_status);
     }
 
     /// Poll the status until `predicate` accepts it, and return that status.
@@ -163,10 +160,10 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
     ///
     /// `expect_halt` reads DHCSR and DFSR in one batch, see [`read_debug_status`].
     fn read_status(&mut self, expect_halt: bool) -> Result<CoreStatus, Error> {
-        let (dhcsr, dfsr) = read_debug_status(&mut *self.memory, expect_halt)?;
+        let (dhcsr, dfsr) = read_debug_status(&mut self.memory, expect_halt)?;
 
         self.state
-            .restore_after_debug_reset(&mut *self.memory, self.common, dhcsr.c_debugen())?;
+            .restore_after_debug_reset(&mut self.memory, dhcsr.c_debugen())?;
 
         if dhcsr.s_lockup() {
             tracing::debug!(
@@ -181,7 +178,7 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
 
         if dhcsr.s_sleep() {
             // Check if we assumed the core to be halted
-            if self.common.status.is_halted() {
+            if self.memory.core.status.is_halted() {
                 tracing::warn!("Expected core to be halted, but core is running");
             }
 
@@ -194,35 +191,35 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
             let reason = self.state.resolve_halt_reason(dfsr.halt_reason());
 
             // Clear bits from Dfsr register
-            clear_dfsr_if_set(&mut *self.memory, dfsr)?;
+            clear_dfsr_if_set(&mut self.memory, dfsr)?;
 
             // If the core was halted before, we cannot read the halt reason from the chip,
             // because we clear it directly after reading.
-            if self.common.status.is_halted() {
+            if self.memory.core.status.is_halted() {
                 // There shouldn't be any bits set, otherwise it means
                 // that the reason for the halt has changed. No bits set
                 // means that we have an unknown HaltReason.
                 if reason == HaltReason::Unknown {
-                    tracing::debug!("Cached halt reason: {:?}", self.common.status);
-                    return Ok(self.common.status);
+                    tracing::debug!("Cached halt reason: {:?}", self.memory.core.status);
+                    return Ok(self.memory.core.status);
                 }
 
                 tracing::debug!(
                     "Reason for halt has changed, old reason was {:?}, new reason is {:?}",
-                    &self.common.status,
+                    &self.memory.core.status,
                     &reason
                 );
             }
 
             // A new halt reason can come from a reset of the halted core.
-            self.common.end_halt();
+            self.memory.core.end_halt();
             self.set_core_status(CoreStatus::Halted(reason));
 
             return Ok(CoreStatus::Halted(reason));
         }
 
         // Core is neither halted nor sleeping, so we assume it is running.
-        if self.common.status.is_halted() {
+        if self.memory.core.status.is_halted() {
             tracing::warn!("Core is running, but we expected it to be halted");
         }
 
@@ -234,8 +231,8 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
 
 impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        if self.common.status.is_halted() {
-            let val = cortex_m::read_core_reg(&mut *self.memory, address)?;
+        if self.memory.core.status.is_halted() {
+            let val = cortex_m::read_core_reg(&mut self.memory, address)?;
             Ok(val.into())
         } else {
             Err(Error::Arm(ArmError::CoreNotHalted))
@@ -243,10 +240,10 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
-        if self.common.status.is_halted() {
-            cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
+        if self.memory.core.status.is_halted() {
+            cortex_m::write_core_reg(&mut self.memory, address, value.try_into()?)?;
             if address == self.program_counter().id() {
-                self.common.record_pc_write();
+                self.memory.core.record_pc_write();
             }
             Ok(())
         } else {
@@ -295,11 +292,11 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn common_state(&self) -> &CommonCoreState {
-        self.common
+        &self.memory.core
     }
 
     fn common_state_mut(&mut self) -> &mut CommonCoreState {
-        self.common
+        &mut self.memory.core
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
@@ -313,12 +310,12 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn status(&mut self) -> Result<CoreStatus, Error> {
-        self.read_status(self.common.status.is_halted())
+        self.read_status(self.memory.core.status.is_halted())
     }
 
     fn at_semihosting_call(&mut self) -> Result<bool, Error> {
         if !matches!(
-            self.common.status,
+            self.memory.core.status,
             CoreStatus::Halted(HaltReason::Breakpoint(_))
         ) {
             return Ok(false);
@@ -334,8 +331,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.state
-            .check_debug_reset(&mut *self.memory, self.common)?;
+        self.state.check_debug_reset(&mut self.memory)?;
         self.state.clear_pending_step();
 
         let mut value = Dhcsr(0);
@@ -360,7 +356,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn resume(&mut self) -> Result<(), Error> {
         self.state.clear_pending_step();
 
-        exit_halt(&mut *self.memory, false)?;
+        exit_halt(&mut self.memory, false)?;
 
         // We assume that the core is running now.
         self.set_core_status(CoreStatus::Running);
@@ -370,17 +366,17 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     fn reset(&mut self) -> Result<(), Error> {
         self.state.clear_pending_step();
-        self.common.end_halt();
+        self.memory.core.end_halt();
 
-        clear_step_before_reset(&mut *self.memory, false)?;
+        clear_step_before_reset(&mut self.memory, false)?;
 
         self.sequence
-            .reset_system(&mut *self.memory, V::CORE_TYPE, None)?;
+            .reset_system(&mut self.memory, V::CORE_TYPE, None)?;
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
         self.state.hw_breakpoints_enabled = false;
         // The reset can clear DEMCR.
-        self.state.try_restore_vector_catches(&mut *self.memory);
+        self.state.try_restore_vector_catches(&mut self.memory);
         Ok(())
     }
 
@@ -389,12 +385,12 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         // This will halt the core after reset.
         self.reset_catch_set()?;
         self.state.clear_pending_step();
-        self.common.end_halt();
+        self.memory.core.end_halt();
 
-        clear_step_before_reset(&mut *self.memory, true)?;
+        clear_step_before_reset(&mut self.memory, true)?;
 
         self.sequence
-            .reset_system(&mut *self.memory, V::CORE_TYPE, None)?;
+            .reset_system(&mut self.memory, V::CORE_TYPE, None)?;
 
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
@@ -424,7 +420,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         }
 
         self.reset_catch_clear()?;
-        self.state.restore_vector_catches(&mut *self.memory)?;
+        self.state.restore_vector_catches(&mut self.memory)?;
 
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;
@@ -437,7 +433,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
         // Only arm the pending step once the write has landed.
-        exit_halt(&mut *self.memory, true)?;
+        exit_halt(&mut self.memory, true)?;
         self.state.begin_step();
 
         // The single-step might put the core in lockup state. Lockup isn't considered "halted"
@@ -458,7 +454,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
         let pc = self.read_core_reg(self.program_counter().into())?;
 
-        self.common.end_halt();
+        self.memory.core.end_halt();
 
         Ok(CoreInformation { pc: pc.try_into()? })
     }
@@ -466,7 +462,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
         // The debug fault status does not tell a `BKPT` from a hardware breakpoint.
         if !matches!(
-            self.common.status,
+            self.memory.core.status,
             CoreStatus::Halted(HaltReason::Breakpoint(_))
         ) {
             return Ok(None);
@@ -516,7 +512,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn set_hw_breakpoint(&mut self, unit: usize, address: u64) -> Result<(), Error> {
         let address = valid_32bit_address(address)?;
         tracing::debug!("Setting breakpoint on address 0x{:08x}", address);
-        let comparator = V::breakpoint_comparator(&mut *self.memory, address)?;
+        let comparator = V::breakpoint_comparator(&mut self.memory, address)?;
         self.memory
             .write_word_32(comparator_address(unit), comparator)?;
         Ok(())
@@ -534,7 +530,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     #[tracing::instrument(skip(self))]
     fn reset_catch_set(&mut self) -> Result<(), Error> {
         self.sequence
-            .reset_catch_set(&mut *self.memory, V::CORE_TYPE, None)?;
+            .reset_catch_set(&mut self.memory, V::CORE_TYPE, None)?;
 
         Ok(())
     }
@@ -542,7 +538,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     #[tracing::instrument(skip(self))]
     fn reset_catch_clear(&mut self) -> Result<(), Error> {
         self.sequence
-            .reset_catch_clear(&mut *self.memory, V::CORE_TYPE, None)?;
+            .reset_catch_clear(&mut self.memory, V::CORE_TYPE, None)?;
 
         Ok(())
     }
@@ -550,19 +546,19 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     #[tracing::instrument(skip(self))]
     fn debug_core_stop(&mut self) -> Result<(), Error> {
         self.sequence
-            .debug_core_stop(&mut *self.memory, V::CORE_TYPE)?;
+            .debug_core_stop(&mut self.memory, V::CORE_TYPE)?;
         Ok(())
     }
 
     #[tracing::instrument(skip(self))]
     fn enable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
         self.state
-            .enable_vector_catch(&mut *self.memory, self.common, condition, self.security)
+            .enable_vector_catch(&mut self.memory, condition, self.security)
     }
 
     fn disable_vector_catch(&mut self, condition: VectorCatchCondition) -> Result<(), Error> {
         self.state
-            .disable_vector_catch(&mut *self.memory, condition, self.security)
+            .disable_vector_catch(&mut self.memory, condition, self.security)
     }
 }
 
@@ -570,9 +566,9 @@ impl<V: CortexMVariant> CoreMemoryInterface for CortexM<'_, V> {
     type ErrorType = ArmError;
 
     fn memory(&self) -> &dyn MemoryInterface<Self::ErrorType> {
-        self.memory.as_ref()
+        &self.memory
     }
     fn memory_mut(&mut self) -> &mut dyn MemoryInterface<Self::ErrorType> {
-        self.memory.as_mut()
+        &mut self.memory
     }
 }

@@ -142,7 +142,7 @@ impl Nrf for Nrf5340 {
             })?;
 
         let _ = set_network_core_running(interface)?;
-        let arm_interface = interface.get_arm_debug_interface()?;
+        let arm_interface = &mut interface.get_arm_debug_interface()?;
         if !wait_for_core_accessible(self, arm_interface, &network_ahb_ap, &network_ctrl_ap)? {
             return Err(ArmDebugSequenceError::custom(
                 "Network core did not become accessible after application reset",

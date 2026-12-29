@@ -574,7 +574,7 @@ impl ArmDebugSequence for MSPM0 {
         // sleep again, so it has to come last.
         self.debug_core_stop_default(interface, core_type)?;
 
-        let interface = interface.get_arm_debug_interface()?;
+        let interface = &mut interface.get_arm_debug_interface()?;
 
         // Hand low-power control back to the application. Leaving INHIBITSLEEP set would keep the
         // part awake and burning current until its next reset.
@@ -680,7 +680,7 @@ impl ArmDebugSequence for MSPM0 {
         // and it makes the reset cause a "Software-triggered SYSRST".
         //
         // The second option always works and has a reset cause of "Debug-triggered SYSRST"
-        let dap_interface = interface
+        let dap_interface = &mut interface
             .get_arm_debug_interface()
             .expect("MSPM0 is always ARM");
 
@@ -723,6 +723,7 @@ impl ArmDebugSequence for MSPM0 {
 mod tests {
     use super::*;
     use crate::architecture::arm::dp::{Ctrl, DPIDR, DpRegister, DpRegisterAddress};
+    use crate::architecture::arm::{CoreMemory, memory::ProbeMemoryInterface};
 
     /// TI's Keil packs and IAR macros write 0x0019_0008 and 0x00F9_0008, which add halt on reset;
     /// pinned so a change to the bit definitions above cannot silently alter what goes on the wire.
@@ -1093,7 +1094,7 @@ mod tests {
         }
     }
 
-    impl crate::MemoryInterface<ArmError> for SleepingMspm0 {
+    impl crate::MemoryInterface<ArmError> for &mut SleepingMspm0 {
         fn supports_native_64bit_access(&mut self) -> bool {
             false
         }
@@ -1145,7 +1146,7 @@ mod tests {
         }
     }
 
-    impl ArmMemoryInterface for SleepingMspm0 {
+    impl ProbeMemoryInterface for &mut SleepingMspm0 {
         fn fully_qualified_address(&self) -> FullyQualifiedApAddress {
             ApSel::Ahb.into()
         }
@@ -1154,10 +1155,10 @@ mod tests {
             unimplemented!()
         }
 
-        fn get_arm_debug_interface(
+        fn probe_interface(
             &mut self,
         ) -> Result<&mut dyn ArmDebugInterface, crate::probe::DebugProbeError> {
-            Ok(self)
+            Ok(*self)
         }
 
         fn generic_status(&mut self) -> Result<CSW, ArmError> {
@@ -1186,7 +1187,7 @@ mod tests {
             };
 
             sequence
-                .reset_system(&mut part, CoreType::Armv6m, None)
+                .reset_system(&mut CoreMemory::detached(&mut part), CoreType::Armv6m, None)
                 .expect("reset_system should succeed");
 
             let case = format!(

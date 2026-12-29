@@ -265,7 +265,7 @@ fn wait_for_stop_after_reset(memory: &mut dyn ArmMemoryInterface) -> Result<(), 
 
     if memory.generic_status()?.DeviceEn() {
         let dp = memory.fully_qualified_address().dp();
-        enable_debug_mailbox(memory.get_arm_debug_interface()?, dp)?;
+        enable_debug_mailbox(&mut memory.get_arm_debug_interface()?, dp)?;
     }
 
     let start = Instant::now();
@@ -447,7 +447,7 @@ impl MIMXRT5xxS {
         }
 
         let enabled_mailbox =
-            self.enable_debug_mailbox(memory.get_arm_debug_interface()?, dp, &ap)?;
+            self.enable_debug_mailbox(&mut memory.get_arm_debug_interface()?, dp, &ap)?;
 
         // Halt the core in case it didn't stop at a breakpoint.
         tracing::trace!("halting MIMXRT5xxS Cortex-M33 core");

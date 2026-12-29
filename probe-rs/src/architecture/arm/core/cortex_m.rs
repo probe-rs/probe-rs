@@ -5,7 +5,7 @@ use crate::memory::{Operation, OperationKind};
 use crate::{
     Error, MemoryMappedRegister,
     architecture::arm::{ArmError, memory::ArmMemoryInterface},
-    core::{CommonCoreState, RegisterId, VectorCatchCondition},
+    core::{RegisterId, VectorCatchCondition},
     memory_mapped_bitfield_register,
 };
 use std::time::{Duration, Instant};
@@ -366,12 +366,11 @@ impl CortexMState {
     pub(crate) fn enable_vector_catch(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        common: &mut CommonCoreState,
         condition: VectorCatchCondition,
         security: bool,
     ) -> Result<(), Error> {
         let bits = vector_catch_bits(condition, security)?;
-        self.check_debug_reset(memory, common)?;
+        self.check_debug_reset(memory)?;
         enable_halting_debug(memory)?;
         let demcr = memory.read_word_32(Demcr::get_mmio_address())?;
         memory.write_word_32(Demcr::get_mmio_address(), demcr | bits)?;
@@ -400,10 +399,9 @@ impl CortexMState {
     pub(crate) fn restore_after_debug_reset(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        common: &mut CommonCoreState,
         c_debugen: bool,
     ) -> Result<(), Error> {
-        if c_debugen || !self.expects_halting_debug(common.status) {
+        if c_debugen || !self.expects_halting_debug(memory.core_state().status) {
             return Ok(());
         }
 
@@ -411,7 +409,7 @@ impl CortexMState {
         self.restore_vector_catches(memory)?;
         // C_DEBUGEN comes last: while it is clear, the next status read tries again.
         enable_halting_debug(memory)?;
-        self.forget_debug_state(common);
+        self.forget_debug_state(memory.core_state());
         Ok(())
     }
 
@@ -444,13 +442,12 @@ impl CortexMState {
     pub(crate) fn check_debug_reset(
         &mut self,
         memory: &mut dyn ArmMemoryInterface,
-        common: &mut CommonCoreState,
     ) -> Result<(), Error> {
         if self.vector_catches == 0 {
             return Ok(());
         }
         let dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address())?);
-        self.restore_after_debug_reset(memory, common, dhcsr.c_debugen())
+        self.restore_after_debug_reset(memory, dhcsr.c_debugen())
     }
 }
 

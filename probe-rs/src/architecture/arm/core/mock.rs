@@ -3,13 +3,14 @@
 use std::collections::VecDeque;
 
 use crate::{
-    MemoryInterface,
+    CoreStatus, MemoryInterface,
     architecture::arm::{
-        ArmError, DapAccess, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         communication_interface::SwdSequence,
         dp::{DpAddress, DpRegisterAddress},
-        memory::ArmMemoryInterface,
+        memory::{ArmMemoryInterface, ProbeMemoryInterface},
     },
+    core::CommonCoreState,
     memory::{Operation, OperationKind},
     probe::{BitSequence, DebugProbeError},
 };
@@ -31,6 +32,7 @@ pub struct MockProbe {
     /// Every call of `execute_operations`: each operation's address, and the value if it
     /// was a word write.
     pub batches: Vec<Vec<(u64, Option<u32>)>>,
+    core: CommonCoreState,
 }
 
 impl MockProbe {
@@ -40,6 +42,7 @@ impl MockProbe {
             base_address,
             expected_ops: vec![],
             batches: vec![],
+            core: CommonCoreState::for_test(CoreStatus::Unknown),
         }
     }
 
@@ -185,7 +188,7 @@ impl MemoryInterface<ArmError> for MockProbe {
     }
 }
 
-impl ArmMemoryInterface for MockProbe {
+impl ProbeMemoryInterface for MockProbe {
     /// Records the batch, then performs it one operation at a time like the default.
     fn execute_operations(&mut self, operations: &mut [Operation<'_>]) -> Result<(), ArmError> {
         self.batches.push(
@@ -227,11 +230,9 @@ impl ArmMemoryInterface for MockProbe {
         todo!()
     }
 
-    fn get_arm_debug_interface(
-        &mut self,
-    ) -> Result<&mut dyn crate::architecture::arm::ArmDebugInterface, DebugProbeError> {
+    fn probe_interface(&mut self) -> Result<&mut dyn ArmDebugInterface, DebugProbeError> {
         Err(DebugProbeError::NotImplemented {
-            function_name: "get_arm_debug_interface",
+            function_name: "probe_interface",
         })
     }
 
@@ -243,6 +244,18 @@ impl ArmMemoryInterface for MockProbe {
 
     fn base_address(&mut self) -> Result<u64, ArmError> {
         todo!()
+    }
+}
+
+impl ArmMemoryInterface for MockProbe {
+    fn core_state(&mut self) -> &mut CommonCoreState {
+        &mut self.core
+    }
+
+    fn get_arm_debug_interface(&mut self) -> Result<ArmCoreInterface<'_>, DebugProbeError> {
+        Err(DebugProbeError::NotImplemented {
+            function_name: "get_arm_debug_interface",
+        })
     }
 }
 
