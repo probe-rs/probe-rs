@@ -400,6 +400,11 @@ pub trait CoreMemoryInterface {
 
     /// Returns a mutable reference to the underlying memory interface.
     fn memory_mut(&mut self) -> &mut dyn MemoryInterface<Self::ErrorType>;
+
+    /// Returns the underlying memory interface for an access that writes.
+    fn memory_for_write(&mut self) -> &mut dyn MemoryInterface<Self::ErrorType> {
+        self.memory_mut()
+    }
 }
 
 impl<T> MemoryInterface<Error> for T
@@ -454,55 +459,57 @@ where
     }
 
     fn write_word_64(&mut self, address: u64, data: u64) -> Result<(), Error> {
-        self.memory_mut()
+        self.memory_for_write()
             .write_word_64(address, data)
             .map_err(Error::from)
     }
 
     fn write_word_32(&mut self, address: u64, data: u32) -> Result<(), Error> {
-        self.memory_mut()
+        self.memory_for_write()
             .write_word_32(address, data)
             .map_err(Error::from)
     }
 
     fn write_word_16(&mut self, address: u64, data: u16) -> Result<(), Error> {
-        self.memory_mut()
+        self.memory_for_write()
             .write_word_16(address, data)
             .map_err(Error::from)
     }
 
     fn write_word_8(&mut self, address: u64, data: u8) -> Result<(), Error> {
-        self.memory_mut()
+        self.memory_for_write()
             .write_word_8(address, data)
             .map_err(Error::from)
     }
 
     fn write_64(&mut self, address: u64, data: &[u64]) -> Result<(), Error> {
-        self.memory_mut()
+        self.memory_for_write()
             .write_64(address, data)
             .map_err(Error::from)
     }
 
     fn write_32(&mut self, address: u64, data: &[u32]) -> Result<(), Error> {
-        self.memory_mut()
+        self.memory_for_write()
             .write_32(address, data)
             .map_err(Error::from)
     }
 
     fn write_16(&mut self, address: u64, data: &[u16]) -> Result<(), Error> {
-        self.memory_mut()
+        self.memory_for_write()
             .write_16(address, data)
             .map_err(Error::from)
     }
 
     fn write_8(&mut self, address: u64, data: &[u8]) -> Result<(), Error> {
-        self.memory_mut()
+        self.memory_for_write()
             .write_8(address, data)
             .map_err(Error::from)
     }
 
     fn write(&mut self, address: u64, data: &[u8]) -> Result<(), Error> {
-        self.memory_mut().write(address, data).map_err(Error::from)
+        self.memory_for_write()
+            .write(address, data)
+            .map_err(Error::from)
     }
 
     fn supports_8bit_transfers(&self) -> Result<bool, Error> {
@@ -514,7 +521,12 @@ where
     }
 
     fn execute_memory_operations(&mut self, operations: &mut [Operation<'_>]) {
-        self.memory_mut().execute_memory_operations(operations)
+        let memory = if operations.iter().any(|op| op.operation.is_write()) {
+            self.memory_for_write()
+        } else {
+            self.memory_mut()
+        };
+        memory.execute_memory_operations(operations)
     }
 }
 
@@ -549,6 +561,27 @@ pub enum OperationKind<'a> {
     WriteWord32(u32),
     /// Write one 64-bit word.
     WriteWord64(u64),
+}
+
+impl OperationKind<'_> {
+    fn is_write(&self) -> bool {
+        match self {
+            Self::Read(_)
+            | Self::Read8(_)
+            | Self::Read16(_)
+            | Self::Read32(_)
+            | Self::Read64(_) => false,
+            Self::Write(_)
+            | Self::Write8(_)
+            | Self::Write16(_)
+            | Self::Write32(_)
+            | Self::Write64(_)
+            | Self::WriteWord8(_)
+            | Self::WriteWord16(_)
+            | Self::WriteWord32(_)
+            | Self::WriteWord64(_) => true,
+        }
+    }
 }
 
 /// A memory operation that can be batched.

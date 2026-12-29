@@ -243,8 +243,6 @@ impl XlenMode for Xlen64 {
 pub(crate) struct RiscvCore<'state, X: XlenMode> {
     interface: RiscvCommunicationInterface<'state>,
     state: &'state mut RiscvCoreState,
-    /// The state of the core that is the same for every architecture.
-    common: &'state mut CommonCoreState,
     sequence: Arc<dyn RiscvDebugSequence>,
     _xlen: PhantomData<X>,
 }
@@ -261,10 +259,9 @@ impl<'state> RiscvCore<'state, Xlen32> {
     pub(crate) fn new(
         interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
-        common: &'state mut CommonCoreState,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
-        Self::new_inner(interface, state, common, sequence)
+        Self::new_inner(interface, state, sequence)
     }
 }
 
@@ -273,10 +270,9 @@ impl<'state> RiscvCore<'state, Xlen64> {
     pub(crate) fn new(
         interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
-        common: &'state mut CommonCoreState,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
-        Self::new_inner(interface, state, common, sequence)
+        Self::new_inner(interface, state, sequence)
     }
 }
 
@@ -284,7 +280,6 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
     fn new_inner(
         mut interface: RiscvCommunicationInterface<'state>,
         state: &'state mut RiscvCoreState,
-        common: &'state mut CommonCoreState,
         sequence: Arc<dyn RiscvDebugSequence>,
     ) -> Result<Self, RiscvError> {
         X::configure_interface(&mut interface);
@@ -300,7 +295,6 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
         Ok(Self {
             interface,
             state,
-            common,
             sequence,
             _xlen: PhantomData,
         })
@@ -335,6 +329,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
 
             Ok(CoreStatus::Halted(reason))
         } else if status.allrunning() {
+            self.interface.set_running();
             Ok(CoreStatus::Running)
         } else if status.allunavail() {
             // A hart can be temporarily unavailable while its clock or reset
@@ -350,7 +345,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
 
     fn resume_core(&mut self) -> Result<(), Error> {
         self.interface.resume_core()?;
-        self.common.set_status(CoreStatus::Running);
+        self.interface.core.set_status(CoreStatus::Running);
         Ok(())
     }
 
@@ -472,9 +467,14 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
         let v = X::register_value_to_csr(value)?;
         self.with_fpu_for(address, |interface| interface.write_csr(address.0, v))?;
         if address == self.program_counter().id() {
-            self.common.record_pc_write();
+            self.interface.core.record_pc_write();
         }
         Ok(())
+    }
+
+    fn write_is_exact(&self, address: RegisterId) -> bool {
+        // x0 is always zero, and an FPU register changes `mstatus` or another FPU register.
+        (RegisterId(0x1001)..=RegisterId(0x101F)).contains(&address)
     }
 
     fn registers(&self) -> &'static CoreRegisters {
@@ -533,16 +533,16 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     }
 
     fn common_state(&self) -> &CommonCoreState {
-        self.common
+        &self.interface.core
     }
 
     fn common_state_mut(&mut self) -> &mut CommonCoreState {
-        self.common
+        &mut self.interface.core
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
         self.interface.wait_for_core_halted(timeout)?;
-        self.common.set_halt_reason_unread();
+        self.interface.core.set_halt_reason_unread();
         self.on_halted()?;
         Ok(())
     }
@@ -550,14 +550,14 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     fn core_halted(&mut self) -> Result<bool, Error> {
         let halted = self.interface.core_halted()?;
         if !halted {
-            self.common.end_halt();
+            self.interface.core.set_not_halted();
         }
         Ok(halted)
     }
 
     fn status(&mut self) -> Result<CoreStatus, Error> {
         let status = self.read_status()?;
-        self.common.set_status(status);
+        self.interface.core.set_status(status);
         Ok(status)
     }
 
@@ -571,7 +571,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
             0x40705013, // srai x0, x0, 7 (NOP encoding the semihosting call number 7)
         ];
 
-        if self.common.status
+        if self.interface.core.status
             != CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
         {
             return Ok(false);
@@ -603,7 +603,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.interface.halt(timeout)?;
-        self.common.set_halt_reason_unread();
+        self.interface.core.set_halt_reason_unread();
         self.on_halted()?;
         Ok(self.interface.core_info()?)
     }
@@ -619,12 +619,11 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     }
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.common.set_status(CoreStatus::Unknown);
+        self.interface.core.set_status(CoreStatus::Unknown);
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
         // Chip reset clears hardware breakpoint state
         self.state.hw_breakpoints_enabled = false;
-        self.common.end_halt();
         self.on_halted()?;
         let pc = self.interface.read_csr(0x7b1)?;
         Ok(CoreInformation { pc })
@@ -650,7 +649,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
             if let Err(e) = self.interface.halt(Duration::from_millis(100)) {
                 tracing::warn!("Could not force halt after failed single step: {:?}", e);
             }
-            self.common.set_halt_reason_unread();
+            self.interface.core.set_halt_reason_unread();
         }
 
         // Restore step configuration unconditionally, even after a failed step.
@@ -671,7 +670,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
 
     fn breakpoint_instruction_size(&mut self) -> Result<Option<usize>, Error> {
         if !matches!(
-            self.common.status,
+            self.interface.core.status,
             CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
         ) {
             return Ok(None);

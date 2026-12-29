@@ -31,7 +31,6 @@ pub(crate) mod arch;
 pub mod xdm;
 
 pub mod communication_interface;
-pub(crate) mod register_cache;
 pub mod registers;
 pub mod sequences;
 
@@ -97,8 +96,6 @@ impl XtensaCoreState {
 pub(crate) struct Xtensa<'probe> {
     interface: XtensaCommunicationInterface<'probe>,
     state: &'probe mut XtensaCoreState,
-    /// The state of the core that is the same for every architecture.
-    common: &'probe mut CommonCoreState,
     sequence: Arc<dyn XtensaDebugSequence>,
 }
 
@@ -110,13 +107,11 @@ impl<'probe> Xtensa<'probe> {
     pub(crate) fn new(
         interface: XtensaCommunicationInterface<'probe>,
         state: &'probe mut XtensaCoreState,
-        common: &'probe mut CommonCoreState,
         sequence: Arc<dyn XtensaDebugSequence>,
     ) -> Result<Self, Error> {
         let mut this = Self {
             interface,
             state,
-            common,
             sequence,
         };
 
@@ -141,8 +136,7 @@ impl<'probe> Xtensa<'probe> {
             if core_reset {
                 tracing::debug!("Core was reset");
                 *self.state = XtensaCoreState::new();
-                self.common.set_status(CoreStatus::Unknown);
-                self.common.end_halt();
+                self.interface.core.set_status(CoreStatus::Unknown);
             }
             if debug_reset {
                 tracing::debug!("Debug was reset");
@@ -342,9 +336,9 @@ impl<'probe> Xtensa<'probe> {
                 CpuRegister::try_from(reg).expect("Could not convert register to CpuRegister");
             let value = register_file.read_register(reg);
             self.interface
-                .state
-                .register_cache
-                .store(Register::Cpu(reg), value);
+                .core
+                .registers
+                .store(reg.into(), RegisterValue::U32(value));
         }
         Ok(register_file)
     }
@@ -386,12 +380,17 @@ impl CoreDriver for Xtensa<'_> {
             this.interface.write_register_untyped(register, value)?;
             // A core that was running runs again after the write, which clears this.
             if address == this.program_counter().id() {
-                this.common.record_pc_write();
+                this.interface.core.record_pc_write();
                 this.state.current_instruction = CurrentInstruction::Undecoded;
             }
 
             Ok(())
         })
+    }
+
+    fn write_is_exact(&self, _address: RegisterId) -> bool {
+        // The interface keeps the values that it writes.
+        true
     }
 
     fn registers(&self) -> &'static CoreRegisters {
@@ -448,11 +447,11 @@ impl CoreDriver for Xtensa<'_> {
     }
 
     fn common_state(&self) -> &CommonCoreState {
-        self.common
+        &self.interface.core
     }
 
     fn common_state_mut(&mut self) -> &mut CommonCoreState {
-        self.common
+        &mut self.interface.core
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {
@@ -470,7 +469,7 @@ impl CoreDriver for Xtensa<'_> {
             self.on_halted()?;
         }
         if !is_halted {
-            self.common.end_halt();
+            self.interface.core.set_not_halted();
         }
 
         Ok(is_halted)
@@ -485,20 +484,20 @@ impl CoreDriver for Xtensa<'_> {
             CoreStatus::Running
         };
 
-        self.common.set_status(status);
+        self.interface.core.set_status(status);
         Ok(status)
     }
 
     // OpenOCD implementation: https://github.com/espressif/openocd-esp32/blob/93dd01511fd13d4a9fb322cd9b600c337becef9e/src/target/espressif/esp_xtensa_semihosting.c#L42-L103
     fn at_semihosting_call(&mut self) -> Result<bool, Error> {
-        Ok(self.common.status
+        Ok(self.interface.core.status
             == CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
             && self.current_instruction()? == CurrentInstruction::SemihostingBreak)
     }
 
     fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         // `on_halted` reads the status if the core was running.
-        self.common.set_halt_reason_unread();
+        self.interface.core.set_halt_reason_unread();
         self.halt_with_previous(timeout)?;
 
         self.core_info()
@@ -507,7 +506,7 @@ impl CoreDriver for Xtensa<'_> {
     fn resume(&mut self) -> Result<(), Error> {
         self.state.current_instruction = CurrentInstruction::Undecoded;
         self.interface.resume_core()?;
-        self.common.set_status(CoreStatus::Running);
+        self.interface.core.set_status(CoreStatus::Running);
         Ok(())
     }
 
@@ -518,11 +517,10 @@ impl CoreDriver for Xtensa<'_> {
     }
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.common.set_status(CoreStatus::Unknown);
+        self.interface.core.set_status(CoreStatus::Unknown);
         self.state.current_instruction = CurrentInstruction::Undecoded;
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
-        self.common.end_halt();
 
         self.on_halted()?;
 
@@ -533,13 +531,13 @@ impl CoreDriver for Xtensa<'_> {
     }
 
     fn step_instruction(&mut self) -> Result<CoreInformation, Error> {
-        self.common.set_status(CoreStatus::Unknown);
+        self.interface.core.set_status(CoreStatus::Unknown);
         // The instruction may have been overwritten since it was decoded.
         self.state.current_instruction = CurrentInstruction::Undecoded;
         let ran = self.step_or_emulate()?;
         self.state.current_instruction = CurrentInstruction::Undecoded;
         // After an emulated step, the debug cause still describes the previous halt.
-        self.common.pc_written = !ran;
+        self.interface.core.pc_written = !ran;
 
         if ran {
             self.on_halted()?;
@@ -680,7 +678,7 @@ impl RegisterFile {
         // the cached values. We'll then use the registers we read here to prime the cache.
         for ar in ar0..ar0 + xtensa.window_regs {
             let reg = CpuRegister::try_from(ar)?;
-            interface.state.register_cache.remove(reg.into());
+            interface.core.registers.discard_register(reg.into());
         }
 
         let mut regs = Vec::with_capacity(xtensa.window_regs as usize);
@@ -708,7 +706,7 @@ impl RegisterFile {
             // the cached values. We'll then use the registers we read here to prime the cache.
             for ar in ar0..ar0 + xtensa.window_regs {
                 let reg = CpuRegister::try_from(ar)?;
-                interface.state.register_cache.remove(reg.into());
+                interface.core.registers.discard_register(reg.into());
             }
         }
 

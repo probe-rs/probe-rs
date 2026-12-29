@@ -247,6 +247,11 @@ impl CombinedCoreState {
         self.arch.jtag_tap_index()
     }
 
+    /// See [`CommonCoreState::begin_access`].
+    pub(crate) fn begin_access(&mut self) -> &mut CommonCoreState {
+        self.common.begin_access()
+    }
+
     pub(crate) fn is_arm_core(&self) -> bool {
         matches!(self.arch, ArchCoreState::Arm { .. })
     }
@@ -284,7 +289,7 @@ impl CombinedCoreState {
 
         let memory = arm_interface.memory_interface(&memory_ap)?;
 
-        let common = &mut self.common;
+        let common = self.common.begin_access();
         Ok(match core {
             ArmCore::V6m(s) => {
                 Core::new(target, CortexM::<Armv6m>::new(memory, s, common, sequence)?)
@@ -377,19 +382,19 @@ impl CombinedCoreState {
         interface
             .memory_access_config()
             .set_target_overrides(&options.memory_access);
+        interface.attach_core(self.common.begin_access());
 
-        let common = &mut self.common;
         Ok(if *is_64_bit {
-            Core::new(target, Riscv64::new(interface, state, common, sequence)?)
+            Core::new(target, Riscv64::new(interface, state, sequence)?)
         } else {
-            Core::new(target, Riscv32::new(interface, state, common, sequence)?)
+            Core::new(target, Riscv32::new(interface, state, sequence)?)
         })
     }
 
     pub(crate) fn attach_xtensa<'probe>(
         &'probe mut self,
         target: &'probe Target,
-        interface: XtensaCommunicationInterface<'probe>,
+        mut interface: XtensaCommunicationInterface<'probe>,
     ) -> Result<Core<'probe>, Error> {
         let ArchCoreState::Xtensa {
             sequence, state, ..
@@ -399,11 +404,10 @@ impl CombinedCoreState {
         };
         let sequence = sequence.clone();
 
-        let common = &mut self.common;
-        Ok(Core::new(
-            target,
-            Xtensa::new(interface, state, common, sequence)?,
-        ))
+        interface.attach_core(self.common.begin_access());
+
+        let driver = Xtensa::new(interface, state, sequence)?;
+        Ok(Core::new(target, driver))
     }
 
     /// Get the memory AP for this core.
@@ -424,5 +428,82 @@ impl CombinedCoreState {
                 FullyQualifiedApAddress::v2_with_dp(dp, ApV2Address::new(*ap))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        HaltReason, MemoryInterface, MemoryMappedRegister, RegisterId, RegisterValue,
+        architecture::arm::armv6m::Dhcsr,
+        config::Registry,
+        core::CoreStatus,
+        memory::{Operation, OperationKind},
+        probe::{DebugProbe, fake_probe::FakeProbe},
+    };
+
+    const R0: RegisterId = RegisterId(0);
+    const R1: RegisterId = RegisterId(1);
+    const DHCSR: u64 = Dhcsr::ADDRESS_OFFSET;
+
+    type Access = fn(&mut Core<'_>);
+
+    fn with_core(prepare: impl FnOnce(&mut CommonCoreState), check: impl FnOnce(Core<'_>)) {
+        let registry = Registry::from_builtin_families();
+        let mut target = registry.get_target_by_name("STM32G081KBUx").unwrap();
+        let options = target.cores[0].core_access_options.clone();
+        let mut state = CombinedCoreState::new(0, options, &target, CoreType::Armv6m).unwrap();
+        prepare(&mut state.common);
+
+        let mut interface = Box::new(FakeProbe::with_mocked_core())
+            .try_get_arm_debug_interface(DefaultArmSequence::create())
+            .unwrap();
+        check(state.attach_arm(&mut target, &mut interface).unwrap());
+    }
+
+    #[test]
+    fn a_new_core_starts_with_only_the_values_to_write_back() {
+        let prepare = |state: &mut CommonCoreState| {
+            state.status = CoreStatus::Halted(HaltReason::Request);
+            state.registers.store(R0, RegisterValue::U32(1));
+            state.registers.store_dirty(R1, RegisterValue::U32(2));
+        };
+        with_core(prepare, |core| {
+            let registers = &core.inner.common_state().registers;
+            assert!(registers.known(R0).is_none());
+            assert_eq!(registers.known(R1), Some(RegisterValue::U32(2)));
+        });
+    }
+
+    #[test]
+    fn a_memory_write_forgets_registers_and_a_read_keeps_them() {
+        let accesses: [(bool, Access); 4] = [
+            (true, |core| {
+                core.read_word_32(DHCSR).unwrap();
+            }),
+            (true, |core| {
+                let mut data = [0];
+                let read = Operation::new(DHCSR, OperationKind::Read32(&mut data));
+                core.execute_memory_operations(&mut [read]);
+            }),
+            (false, |core| core.write_word_32(DHCSR, 0).unwrap()),
+            (false, |core| {
+                let write = Operation::new(DHCSR, OperationKind::WriteWord32(0));
+                core.execute_memory_operations(&mut [write]);
+            }),
+        ];
+        with_core(
+            |_| {},
+            |mut core| {
+                for (keeps, access) in accesses {
+                    let registers = &mut core.inner.common_state_mut().registers;
+                    registers.store(R0, RegisterValue::U32(1));
+                    access(&mut core);
+                    let known = core.inner.common_state().registers.known(R0);
+                    assert_eq!(known.is_some(), keeps);
+                }
+            },
+        );
     }
 }

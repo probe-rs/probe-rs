@@ -5,15 +5,18 @@ use crate::{
     memory::CoreMemoryInterface,
     semihosting::{SemihostingCommand, decode_semihosting_syscall},
 };
+pub(crate) use common_state::{CommonCoreState, CoreStateRef};
 pub use probe_rs_target::Architecture;
 use probe_rs_target::MemoryRegion;
 use std::time::{Duration, Instant};
 
+mod common_state;
 pub(crate) mod core_state;
 pub mod core_status;
 #[cfg(feature = "coredump")]
 pub mod dump;
 pub mod memory_mapped_registers;
+pub(crate) mod register_cache;
 pub mod registers;
 
 pub(crate) use core_state::CombinedCoreState;
@@ -117,6 +120,9 @@ pub(crate) trait CoreDriver: MemoryInterface {
     fn spill_registers(&mut self) -> Result<(), Error> {
         Ok(())
     }
+
+    /// Whether the register reads back as it was written, and a write changes no other register.
+    fn write_is_exact(&self, address: RegisterId) -> bool;
 
     /// Returns the state of the core that is the same for every architecture.
     fn common_state(&self) -> &CommonCoreState;
@@ -237,85 +243,6 @@ pub struct Core<'probe> {
     target: &'probe Target,
 }
 
-/// The state of a core that is the same for every architecture. The session keeps it between
-/// attaches, and the architecture code keeps it up to date.
-#[derive(Debug)]
-pub(crate) struct CommonCoreState {
-    pub(crate) id: usize,
-
-    /// The status of the core when it was last read or changed.
-    pub(crate) status: CoreStatus,
-
-    /// Whether the program counter was written since the core last halted. The halt reason then
-    /// no longer describes the instruction at the program counter. The architecture code sets it
-    /// when it writes the program counter of the halted core, and clears it when the core steps,
-    /// runs or resets.
-    pub(crate) pc_written: bool,
-
-    /// The program counter of the breakpoint that halted the core, and its semihosting call, if it
-    /// has one for the host. `None` until [`Core::status`] checks the breakpoint. Decoded once per
-    /// halt, because the answer to a call changes the registers.
-    semihosting_command: Option<(u64, Option<SemihostingCommand>)>,
-
-    /// Whether the core ran since [`Core`] last checked a halt with
-    /// [`CoreDriver::clear_false_halt`].
-    halt_unchecked: bool,
-}
-
-impl CommonCoreState {
-    /// Creates the common state of core `id`.
-    pub(crate) fn new(id: usize) -> Self {
-        Self {
-            id,
-            status: CoreStatus::Unknown,
-            pc_written: false,
-            semihosting_command: None,
-            halt_unchecked: false,
-        }
-    }
-
-    /// Records the status of the core. A core that is not halted left debug mode, and with it the
-    /// program counter that was written and the semihosting call.
-    pub(crate) fn set_status(&mut self, status: CoreStatus) {
-        if !status.is_halted() {
-            self.end_halt();
-            self.halt_unchecked = true;
-        }
-        self.status = status;
-    }
-
-    /// Forgets everything that only holds until the core runs, steps or resets.
-    pub(crate) fn end_halt(&mut self) {
-        self.pc_written = false;
-        self.semihosting_command = None;
-    }
-
-    /// Records that the program counter of the halted core was written. The breakpoint that halted
-    /// the core, and its semihosting call, are no longer at the program counter.
-    pub(crate) fn record_pc_write(&mut self) {
-        self.pc_written = true;
-        self.semihosting_command = None;
-    }
-
-    /// Records a halt whose reason was not read. The status is unknown until the next read, and a
-    /// written program counter stays written.
-    pub(crate) fn set_halt_reason_unread(&mut self) {
-        self.status = CoreStatus::Unknown;
-    }
-
-    /// A common state for an architecture's unit tests.
-    #[cfg(test)]
-    pub(crate) fn for_test(status: CoreStatus) -> Self {
-        Self {
-            id: 0,
-            status,
-            pc_written: false,
-            semihosting_command: None,
-            halt_unchecked: false,
-        }
-    }
-}
-
 impl CoreMemoryInterface for Core<'_> {
     type ErrorType = Error;
 
@@ -324,6 +251,12 @@ impl CoreMemoryInterface for Core<'_> {
     }
 
     fn memory_mut(&mut self) -> &mut dyn MemoryInterface<Self::ErrorType> {
+        self.inner.as_mut()
+    }
+
+    fn memory_for_write(&mut self) -> &mut dyn MemoryInterface<Self::ErrorType> {
+        // The write can reset the core, or change its registers through its debug registers.
+        self.inner.common_state_mut().registers.forget_clean();
         self.inner.as_mut()
     }
 }
@@ -379,10 +312,10 @@ impl<'probe> Core<'probe> {
     /// a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) error will be returned.
     pub fn core_halted(&mut self) -> Result<bool, Error> {
         if !self.inner.core_halted()? {
-            self.inner.common_state_mut().halt_unchecked = true;
             return Ok(false);
         }
-        Ok(!self.resume_from_false_halt()?)
+        let resumed = self.resume_from_false_halt()?;
+        Ok(!resumed)
     }
 
     /// Resumes the core if it halted on an instruction that no breakpoint is set on. Returns
@@ -397,7 +330,7 @@ impl<'probe> Core<'probe> {
         // The core did not halt at a program counter that was written.
         if !self.pc_written() && self.inner.clear_false_halt()? {
             tracing::debug!("No breakpoint is set where the core halted, resuming it");
-            self.inner.resume()?;
+            self.resume()?;
             return Ok(true);
         }
         self.inner.common_state_mut().halt_unchecked = false;
@@ -408,6 +341,7 @@ impl<'probe> Core<'probe> {
     /// returns a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) otherwise.
     #[tracing::instrument(skip(self))]
     pub fn halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
+        self.inner.common_state_mut().registers.forget_clean();
         let info = self.inner.halt(timeout)?;
         self.inner.common_state_mut().halt_unchecked = false;
         Ok(info)
@@ -420,6 +354,12 @@ impl<'probe> Core<'probe> {
         if !self.pc_written() && self.read_halt_reason()? {
             self.step_past_breakpoint()?;
         }
+        self.resume()
+    }
+
+    fn resume(&mut self) -> Result<(), Error> {
+        // The core can run even if the driver returns an error.
+        self.inner.common_state_mut().registers.forget_clean();
         self.inner.resume()
     }
 
@@ -429,6 +369,7 @@ impl<'probe> Core<'probe> {
     /// [`reset_and_halt`]: Core::reset_and_halt
     #[tracing::instrument(skip(self))]
     pub fn reset(&mut self) -> Result<(), Error> {
+        self.inner.common_state_mut().end_halt();
         self.inner.reset()
     }
 
@@ -438,7 +379,7 @@ impl<'probe> Core<'probe> {
     /// [`reset`]: Core::reset
     #[tracing::instrument(skip(self))]
     pub fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
-        self.inner.common_state_mut().semihosting_command = None;
+        self.inner.common_state_mut().end_halt();
         let info = self.inner.reset_and_halt(timeout)?;
         self.inner.common_state_mut().halt_unchecked = false;
         Ok(info)
@@ -455,10 +396,7 @@ impl<'probe> Core<'probe> {
                 return Ok(info);
             }
         }
-        let info = step_without_breakpoints(self.inner.as_mut())?;
-        // The driver cleared `pc_written`, unless it emulated the step.
-        self.inner.common_state_mut().semihosting_command = None;
-        Ok(info)
+        step_without_breakpoints(self.inner.as_mut())
     }
 
     /// Moves the program counter past the breakpoint instruction that halted the core, if there is
@@ -476,9 +414,9 @@ impl<'probe> Core<'probe> {
         };
 
         let pc_register = self.program_counter().id;
-        let mut pc = self.inner.read_core_reg(pc_register)?;
+        let mut pc: RegisterValue = self.read_core_reg(pc_register)?;
         pc.increment_address(size)?;
-        self.inner.write_core_reg(pc_register, pc)?;
+        self.write_core_reg(pc_register, pc)?;
         // The core can be on another breakpoint now, which the next run or step must handle.
         self.inner.common_state_mut().end_halt();
 
@@ -632,9 +570,41 @@ impl<'probe> Core<'probe> {
 
         tracing::Span::current().record("address", format!("{address:?}"));
 
-        let value = self.inner.read_core_reg(address)?;
+        let value = self.read_register(address)?;
 
         value.try_into().into_crate_error()
+    }
+
+    /// Reads a register, once per halt if its value cannot change while the core is halted.
+    fn read_register(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
+        if !self.inner.common_state().status.is_halted() || self.listed_register(address).is_none()
+        {
+            return self.inner.read_core_reg(address);
+        }
+        if let Some(value) = self.inner.common_state().registers.known(address) {
+            return Ok(value);
+        }
+
+        let value = self.inner.read_core_reg(address)?;
+        self.cache_register(address, value);
+        Ok(value)
+    }
+
+    /// Returns the register with this ID from the list of the core. The counters of a RISC-V hart
+    /// can go on while it is halted, and they are not in the list.
+    fn listed_register(&self, address: RegisterId) -> Option<&'static CoreRegister> {
+        self.registers()
+            .all_registers()
+            .find(|register| register.id() == address)
+    }
+
+    /// Remembers the value of a register after an access, which can find out that the core is not
+    /// halted.
+    fn cache_register(&mut self, address: RegisterId, value: RegisterValue) {
+        let common = self.inner.common_state_mut();
+        if common.status.is_halted() {
+            common.registers.store_if_absent(address, value);
+        }
     }
 
     /// Write the value of a core register.
@@ -652,8 +622,28 @@ impl<'probe> Core<'probe> {
         T: Into<RegisterValue>,
     {
         let address = address.into();
+        let value = value.into();
 
-        self.inner.write_core_reg(address, value.into())
+        // A value of another width reads back as another variant.
+        let width = match value {
+            RegisterValue::U32(_) => 32,
+            RegisterValue::U64(_) => 64,
+            RegisterValue::U128(_) => 128,
+        };
+        let reads_back = self.inner.write_is_exact(address)
+            && self
+                .listed_register(address)
+                .is_some_and(|register| register.size_in_bits() == width);
+
+        let registers = &mut self.inner.common_state_mut().registers;
+        if !reads_back {
+            registers.forget_clean();
+            return self.inner.write_core_reg(address, value);
+        }
+        registers.forget_clean_register(address);
+        self.inner.write_core_reg(address, value)?;
+        self.cache_register(address, value);
+        Ok(())
     }
 
     /// Returns all the available breakpoint units of the core.
@@ -877,6 +867,7 @@ pub(crate) fn step_without_breakpoints(
             // patch.
             tracing::debug!("Turning all breakpoints off for a step: {error}");
             core.enable_breakpoints(false)?;
+            core.common_state_mut().end_halt();
             let stepped = step_instruction(core);
             core.enable_breakpoints(true)?;
             return stepped;
@@ -892,6 +883,7 @@ pub(crate) fn step_without_breakpoints(
     for &unit in &units {
         core.clear_hw_breakpoint(unit)?;
     }
+    core.common_state_mut().end_halt();
     let stepped = step_instruction(core);
     for &unit in &units {
         core.set_hw_breakpoint(unit, pc)?;

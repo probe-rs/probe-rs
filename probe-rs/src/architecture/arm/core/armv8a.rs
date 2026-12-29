@@ -431,14 +431,7 @@ impl<'probe> Armv8a<'probe> {
 
     fn reset_register_cache(&mut self) {
         self.state.stepped_thumb_address = None;
-        if self.state.is_64_bit {
-            // 31 general purpose regs, SP, PC, PSR, 31 FP registers, FPSR, FPCR
-            // Numbers match what GDB defines for aarch64
-            self.state.register_cache = vec![None; 68];
-        } else {
-            // 16 general purpose regs, CPSR, 32 FP registers, FPSR
-            self.state.register_cache = vec![None; 50];
-        }
+        self.common.registers.discard();
     }
 
     fn writeback_registers_aarch32(&mut self) -> Result<(), Error> {
@@ -446,8 +439,9 @@ impl<'probe> Armv8a<'probe> {
         let writeback_iter = (15u16..=16).chain(17u16..=48).chain(0u16..=14);
 
         for i in writeback_iter {
-            if let Some((val, writeback)) = self.state.register_cache[i as usize]
-                && writeback
+            let register = RegisterId(i);
+            if self.common.registers.is_dirty(register)
+                && let Some(val) = self.common.registers.known(register)
             {
                 match i {
                     0..=14 => {
@@ -502,8 +496,9 @@ impl<'probe> Armv8a<'probe> {
         let writeback_iter = (31u16..=33).chain(34u16..=65).chain(0u16..=30);
 
         for i in writeback_iter {
-            if let Some((val, writeback)) = self.state.register_cache[i as usize]
-                && writeback
+            let register = RegisterId(i);
+            if self.common.registers.is_dirty(register)
+                && let Some(val) = self.common.registers.known(register)
             {
                 match i {
                     0..=30 => {
@@ -567,16 +562,9 @@ impl<'probe> Armv8a<'probe> {
 
     /// Save register if needed before it gets clobbered by instruction execution
     fn prepare_for_clobber(&mut self, reg: u16) -> Result<(), Error> {
-        if let Some(val) = &mut self.state.register_cache[reg as usize] {
-            // Mark reg as needing writeback
-            val.1 = true;
-        } else {
-            // cache reg since we're going to clobber it
-            let val = self.read_core_reg(RegisterId(reg))?;
-
-            // Mark reg as needing writeback
-            self.state.register_cache[reg as usize] = Some((val, true));
-        }
+        let register = RegisterId(reg);
+        self.read_core_reg(register)?;
+        self.common.registers.mark_dirty(register);
 
         Ok(())
     }
@@ -1198,10 +1186,8 @@ impl CoreDriver for Armv8a<'_> {
         let reg_num = address.0;
 
         // check cache
-        if (reg_num as usize) < self.state.register_cache.len()
-            && let Some(cached_result) = self.state.register_cache[reg_num as usize]
-        {
-            return Ok(cached_result.0);
+        if let Some(value) = self.common.registers.known(address) {
+            return Ok(value);
         }
 
         let result = if self.state.is_64_bit {
@@ -1211,7 +1197,7 @@ impl CoreDriver for Armv8a<'_> {
         };
 
         if let Ok(value) = result {
-            self.state.register_cache[reg_num as usize] = Some((value, false));
+            self.common.registers.store(address, value);
 
             Ok(value)
         } else {
@@ -1221,19 +1207,32 @@ impl CoreDriver for Armv8a<'_> {
 
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
         let reg_num = address.0;
-        let current_mode = if self.state.is_64_bit { 64 } else { 32 };
+        // The numbers match what GDB defines.
+        let (current_mode, last_register) = if self.state.is_64_bit {
+            // 31 general purpose registers, SP, PC, PSR, 32 FP registers, FPSR, FPCR
+            (64, 67)
+        } else {
+            // 16 general purpose registers, CPSR, 32 FP registers, FPSCR
+            (32, 49)
+        };
 
-        if (reg_num as usize) >= self.state.register_cache.len() {
+        if reg_num > last_register {
             return Err(Error::Arm(
                 Armv8aError::InvalidRegisterNumber(reg_num, current_mode).into(),
             ));
         }
-        self.state.register_cache[reg_num as usize] = Some((value, true));
+        self.common.registers.store_dirty(address, value);
         if address == self.program_counter().id() && self.common.status.is_halted() {
             self.common.pc_written = true;
         }
 
         Ok(())
+    }
+
+    fn write_is_exact(&self, address: RegisterId) -> bool {
+        // X0 to X30, or R0 to R12: SP and LR are banked in the 32-bit state.
+        let last_register = if self.state.is_64_bit { 30 } else { 12 };
+        address.0 <= last_register
     }
 
     fn registers(&self) -> &'static CoreRegisters {
@@ -1339,7 +1338,7 @@ impl CoreDriver for Armv8a<'_> {
         let address = Edscr::get_mmio_address_from_base(self.base_address)?;
         let edscr = Edscr(self.memory.read_word_32(address)?);
         if !edscr.halted() {
-            self.common.end_halt();
+            self.common.set_not_halted();
             self.reset_register_cache();
         }
 
@@ -1516,7 +1515,6 @@ impl CoreDriver for Armv8a<'_> {
 
         // Reset our cached values
         self.reset_register_cache();
-        self.common.end_halt();
 
         // try to read the program counter
         let pc_value = self.read_core_reg(self.program_counter().into())?;

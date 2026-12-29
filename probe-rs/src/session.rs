@@ -853,7 +853,9 @@ impl Session {
                 chain.select(tap_idx)?;
             }
             if let JtagInterface::Xtensa(state) = &mut ifaces[tap_idx] {
-                return Ok(probe.try_get_xtensa_interface(state)?);
+                let mut interface = probe.try_get_xtensa_interface(state)?;
+                interface.attach_core(self.cores[core_id].begin_access());
+                return Ok(interface);
             }
         }
         Err(XtensaError::NoXtensaTarget.into())
