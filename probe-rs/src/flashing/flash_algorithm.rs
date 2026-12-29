@@ -411,7 +411,10 @@ impl FlashAlgorithm {
             stack_top,
             stack_size,
             page_buffers,
-            rtt_control_block: raw.rtt_location,
+            rtt_control_block: match raw.load_address {
+                Some(_) => raw.rtt_location,
+                None => raw.rtt_location.map(|offset| code_start + offset),
+            },
             rtt_poll_interval: raw.rtt_poll_interval,
             flash_properties: raw.flash_properties.clone(),
             transfer_encoding: raw.transfer_encoding.unwrap_or_default(),
@@ -506,9 +509,41 @@ fn is_ram_suitable_for_data(ram: &RamRegion, load_address: u64) -> bool {
 
 #[cfg(test)]
 mod test {
-    use probe_rs_target::{FlashProperties, SectorDescription, SectorInfo};
+    use probe_rs_target::{
+        FlashProperties, RamRegion, RawFlashAlgorithm, SectorDescription, SectorInfo,
+    };
 
-    use crate::flashing::FlashAlgorithm;
+    use crate::{config::Registry, flashing::FlashAlgorithm};
+
+    #[test]
+    fn flash_algorithm_rtt_address() {
+        let target = Registry::from_builtin_families()
+            .get_target_by_name("Cortex-M4")
+            .unwrap();
+        let ram = RamRegion {
+            name: None,
+            range: 0x2000_0000..0x2000_1000,
+            cores: vec![],
+            memory_ports: vec![],
+            is_alias: false,
+            access: None,
+        };
+
+        // Both images place the RTT control block at the start of their data section.
+        for (load_address, rtt_location) in [(None, 0x40), (Some(0x2000_0020), 0x2000_0060)] {
+            let raw = RawFlashAlgorithm {
+                instructions: vec![0; 0x100],
+                pc_program_page: Some(1),
+                pc_erase_sector: Some(5),
+                data_section_offset: Some(0x40),
+                load_address,
+                rtt_location: Some(rtt_location),
+                ..Default::default()
+            };
+            let algo = FlashAlgorithm::assemble_from_raw(&raw, &ram, &target).unwrap();
+            assert_eq!(algo.rtt_control_block, Some(algo.static_base));
+        }
+    }
 
     #[test]
     fn flash_sector_single_size() {
