@@ -191,8 +191,10 @@ impl ArmMemoryInterface for CoreMemory<'_> {
     }
 }
 
-/// The debug interface of a core. The memory that it opens on the access port of the core works
-/// with the state of the core.
+/// The debug interface of a core.
+///
+/// Open the memory of the core with [`ArmCoreInterface::memory_interface`]. The memory from
+/// [`ArmDebugInterface::probe_memory`] does not know the core.
 pub struct ArmCoreInterface<'a> {
     interface: &'a mut dyn ArmDebugInterface,
     ap: FullyQualifiedApAddress,

@@ -1,7 +1,7 @@
 //! Times reading a list of unrelated addresses one at a time against reading them as a batch.
 //!
 //! The addresses are deliberately not contiguous, so `read_32` does not apply and the choice is
-//! between `read_word_32` in a loop and `ArmMemoryInterface::execute_operations`.
+//! between `read_word_32` in a loop and `ProbeMemoryInterface::execute_operations`.
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -70,10 +70,10 @@ fn main() -> Result<()> {
     let loop_time = start.elapsed();
     drop(core);
 
-    // `execute_operations` is on `ArmMemoryInterface`, below the architecture-agnostic `Core`, so
+    // `execute_operations` is on `ProbeMemoryInterface`, below the architecture-agnostic `Core`, so
     // reach it through the ARM interface directly.
     let ap = FullyQualifiedApAddress::v1_with_default_dp(0);
-    let mut memory = session.get_arm_interface()?.probe_memory(&ap)?.detached();
+    let mut memory = session.get_arm_interface()?.probe_memory(&ap)?;
 
     let mut batched = vec![0u32; addresses.len()];
     let mut operations: Vec<Operation<'_>> = addresses

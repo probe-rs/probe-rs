@@ -163,7 +163,7 @@ impl Pic32cmPl10 {
     /// Reset the device into CPU Reset Extension, and reconnect to it.
     ///
     /// The reset takes the debug port down with it, and invalidates any memory interface that
-    /// was opened before, so this returns a new one.
+    /// was opened before, so this returns a new one. It belongs to no core.
     fn reset_and_reconnect<'i>(
         interface: &'i mut dyn ArmDebugInterface,
         ap: &FullyQualifiedApAddress,
@@ -765,7 +765,10 @@ impl ArmDebugSequence for Pic32cmPl10 {
     ) -> Result<(), ArmError> {
         let ap = memory.fully_qualified_address();
         let interface = &mut memory.get_arm_debug_interface()?;
-        let mut memory = Self::reset_and_reconnect(interface, &ap)?;
+        Self::reset_into_extension(interface)?;
+        interface.reinitialize()?;
+
+        let mut memory = interface.memory_interface(&ap)?;
         self.boot_from_reset_extension(&mut *memory)
     }
 }

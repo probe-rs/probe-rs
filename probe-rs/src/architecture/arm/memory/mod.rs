@@ -86,7 +86,7 @@ pub trait ArmMemoryInterface: ProbeMemoryInterface {
     /// the session has a state of its own, which is gone with the interface.
     fn core_state(&mut self) -> &mut CommonCoreState;
 
-    /// The debug interface that this memory uses. Memory that it opens on the access port of the
-    /// core works with the same core state.
+    /// The debug interface that this memory uses. [`ArmCoreInterface::memory_interface`] opens
+    /// memory that works with the same core state.
     fn get_arm_debug_interface(&mut self) -> Result<ArmCoreInterface<'_>, DebugProbeError>;
 }

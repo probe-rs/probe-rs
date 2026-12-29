@@ -1,1 +1,1 @@
-`ArmDebugInterface::memory_interface` is now `probe_memory(..)?.detached()`, probe drivers implement `ProbeMemoryInterface`, and `ArmDebugSequence::debug_core_start` and `on_attach` get an `ArmCoreInterface`.
+`ArmDebugInterface::memory_interface` is now `probe_memory(..)?.detached()`, probe drivers implement `ProbeMemoryInterface`, and `ArmDebugSequence::debug_core_start`, `ArmDebugSequence::on_attach` and `ArmMemoryInterface::get_arm_debug_interface` use an `ArmCoreInterface`, whose `memory_interface` keeps the state of the core.
