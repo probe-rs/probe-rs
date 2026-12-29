@@ -814,7 +814,11 @@ impl<'probe> Core<'probe> {
     }
 
     pub(crate) fn reset_catch_clear(&mut self) -> Result<(), Error> {
-        self.inner.reset_catch_clear()
+        let result = self.inner.reset_catch_clear();
+        // A debug sequence only gets the memory of the core, so register writes through DCRSR
+        // bypass the cache, also when the sequence fails later.
+        self.inner.common_state_mut().registers.forget_clean();
+        result
     }
 
     pub(crate) fn debug_core_stop(&mut self) -> Result<(), Error> {
