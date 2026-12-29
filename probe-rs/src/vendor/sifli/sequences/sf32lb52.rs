@@ -1,7 +1,6 @@
 use crate::MemoryMappedRegister;
-use crate::architecture::arm::ArmError;
-use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::ArmDebugSequence;
+use crate::architecture::arm::{ArmCoreInterface, ArmError};
 use probe_rs_target::CoreType;
 use std::sync::Arc;
 
@@ -57,10 +56,11 @@ mod pmuc {
 impl ArmDebugSequence for Sf32lb52 {
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         use crate::architecture::arm::core::armv8m::Aircr;
 
         let mut aircr = Aircr(0);

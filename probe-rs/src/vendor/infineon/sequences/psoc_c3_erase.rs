@@ -33,11 +33,10 @@ use probe_rs_target::{Chip, MemoryRegion};
 use crate::{
     MemoryMappedRegister, RegisterId,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress,
-        core::{armv7m::Dhcsr, cortex_m},
-        memory::ArmMemoryInterface,
-        sequences::DebugEraseSequence,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        core::armv7m::Dhcsr, memory::ArmMemoryInterface, sequences::DebugEraseSequence,
     },
+    core::CommonCoreState,
 };
 
 use super::psoc_c3_common::{self, FlashBankMode, SysApCsw};
@@ -295,19 +294,22 @@ impl PsocC3ChipErase {
     ) -> Result<(), ArmError> {
         let mut memory = interface.memory_interface(&self.cm33_ap)?;
 
+        let mut state = CommonCoreState::new(0);
+        let mut core = ArmCoreInterface::new(&mut *memory, &mut state);
+
         // Clear any stack limit left by the application, which would otherwise fault the call.
-        cortex_m::write_core_reg(&mut *memory, RegisterId(REGSEL_MSPLIM_S), 0)?;
+        core.write_core_reg(RegisterId(REGSEL_MSPLIM_S), 0)?;
 
         // Row 0 holds the vector table, so once it is erased an interrupt arriving while the
         // SROM call runs would vector through blank flash and lock the core up.
-        cortex_m::write_core_reg(&mut *memory, RegisterId(REGSEL_PRIMASK), IRQS_MASKED)?;
+        core.write_core_reg(RegisterId(REGSEL_PRIMASK), IRQS_MASKED)?;
 
         let mut erased_rows = 0u64;
         for bank in &self.banks {
             tracing::debug!("PSOC C3: erasing {:#010x}..{:#010x}", bank.start, bank.end);
 
             for address in bank.clone().step_by(ROW_SIZE as usize) {
-                erase_row(&mut *memory, erase_row_fn, address)?;
+                erase_row(&mut core, erase_row_fn, address)?;
 
                 erased_rows += 1;
                 if erased_rows.is_multiple_of(128) {
@@ -371,25 +373,25 @@ impl DebugEraseSequence for PsocC3ChipErase {
 /// The Thumb bit has to be set on `lr`, otherwise returning from the call raises a usage
 /// fault.
 fn erase_row(
-    memory: &mut dyn ArmMemoryInterface,
+    core: &mut ArmCoreInterface<'_>,
     erase_row_fn: u32,
     address: u64,
 ) -> Result<(), ArmError> {
-    cortex_m::write_core_reg(memory, RegisterId(REGSEL_R0), address as u32)?;
-    cortex_m::write_core_reg(memory, RegisterId(REGSEL_R1), CTX_ADDR as u32)?;
-    cortex_m::write_core_reg(memory, RegisterId(REGSEL_MSP), STACK_TOP as u32)?;
-    cortex_m::write_core_reg(memory, RegisterId(REGSEL_LR), BKPT_ADDR as u32 | 1)?;
-    cortex_m::write_core_reg(memory, RegisterId(REGSEL_PC), erase_row_fn)?;
+    core.write_core_reg(RegisterId(REGSEL_R0), address as u32)?;
+    core.write_core_reg(RegisterId(REGSEL_R1), CTX_ADDR as u32)?;
+    core.write_core_reg(RegisterId(REGSEL_MSP), STACK_TOP as u32)?;
+    core.write_core_reg(RegisterId(REGSEL_LR), BKPT_ADDR as u32 | 1)?;
+    core.write_core_reg(RegisterId(REGSEL_PC), erase_row_fn)?;
 
-    resume(memory)?;
+    resume(core.memory())?;
     wait_for_halt(
-        memory,
+        core.memory(),
         ROW_TIMEOUT,
         &format!("the SROM erase of row {address:#010x} did not return"),
     )?;
 
     // Without this check a rejected erase would look like a successful one.
-    let status = cortex_m::read_core_reg(memory, RegisterId(REGSEL_R0))?;
+    let status = core.read_core_reg(RegisterId(REGSEL_R0))?;
     if status != CYBOOT_SUCCESS {
         return Err(ArmError::Other(format!(
             "PSOC C3: erasing flash row {address:#010x} failed, \

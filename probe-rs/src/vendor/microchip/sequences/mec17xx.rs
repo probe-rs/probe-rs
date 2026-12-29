@@ -4,7 +4,7 @@ use crate::architecture::arm::armv7m::Demcr;
 use crate::{
     MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
         core::cortex_m::{Dhcsr, Vtor},
         memory::ArmMemoryInterface,
         sequences::ArmDebugSequence,
@@ -115,10 +115,11 @@ impl ArmDebugSequence for Mec172x {
 
     fn reset_system(
         &self,
-        memory: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let memory = core.memory();
         use crate::architecture::arm::core::armv8m::Aircr;
 
         let mut aircr = Aircr(0);

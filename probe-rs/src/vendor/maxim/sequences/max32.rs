@@ -12,9 +12,8 @@ use probe_rs_target::CoreType;
 
 use crate::{
     architecture::arm::{
-        ArmError, Pins,
+        ArmCoreInterface, ArmError, Pins,
         core::armv7m::{Dhcsr, FpCtrl, FpRev1CompX, FpRev2CompX},
-        memory::ArmMemoryInterface,
         sequences::ArmDebugSequence,
         traits::DebugPortWire,
     },
@@ -41,10 +40,11 @@ impl Max32 {
 impl ArmDebugSequence for Max32 {
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         // Halt the core before reset (matching OpenOCD's `reset-assert-pre`).
         let mut dhcsr = Dhcsr(core.read_word_32(Dhcsr::get_mmio_address())?);
         dhcsr.set_c_halt(true);
@@ -79,10 +79,11 @@ impl ArmDebugSequence for Max32 {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         // Disable the FPB breakpoint.
         core.write_word_32(FpRev1CompX::get_mmio_address(), 0)?;
         let mut ctrl = FpCtrl::from(0);

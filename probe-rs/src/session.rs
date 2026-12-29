@@ -227,7 +227,7 @@ impl Session {
         target: Target,
         attach_method: AttachMethod,
         permissions: Permissions,
-        cores: Vec<CombinedCoreState>,
+        mut cores: Vec<CombinedCoreState>,
     ) -> Result<Self, Error> {
         let default_core = target.default_core();
 
@@ -305,7 +305,7 @@ impl Session {
 
         if attach_method == AttachMethod::UnderReset {
             {
-                for core in &cores {
+                for core in &mut cores {
                     if core.is_arm_core() {
                         match core.arm_reset_catch_set(&mut **interface) {
                             // A core without an AP, for example one that is not powered or

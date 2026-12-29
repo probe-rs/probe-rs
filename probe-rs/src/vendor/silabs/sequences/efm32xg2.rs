@@ -11,9 +11,8 @@ use probe_rs_target::Chip;
 
 use crate::{
     architecture::arm::{
-        ArmError, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmError, FullyQualifiedApAddress,
         core::armv8m::{Aircr, Demcr, Dhcsr},
-        memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, DebugEraseSequence, cortex_m_wait_for_reset},
     },
     core::MemoryMappedRegister,
@@ -48,10 +47,11 @@ impl EFM32xG2 {
 impl ArmDebugSequence for EFM32xG2 {
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         let reset_vector = core.read_word_32(self.flash_base_addr + 0x4)?;
 
         if reset_vector != 0xffff_ffff {
@@ -74,10 +74,11 @@ impl ArmDebugSequence for EFM32xG2 {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         core.write_word_32(0xE000_2008, 0x0)?;
         core.write_word_32(0xE000_2000, 0x2)?;
 
@@ -88,10 +89,11 @@ impl ArmDebugSequence for EFM32xG2 {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let mut aircr = Aircr(0);
         aircr.vectkey();
         aircr.set_sysresetreq(true);

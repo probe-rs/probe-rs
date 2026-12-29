@@ -5,10 +5,9 @@ use std::sync::Arc;
 use crate::{
     CoreType, MemoryMappedRegister, Target,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DebugPortWire, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DebugPortWire, FullyQualifiedApAddress,
         armv6m::{Aircr, Demcr},
         dp::{Ctrl, DpAddress, DpRegister},
-        memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, CoreContext, DefaultArmSequence, cortex_m_wait_for_reset},
     },
 };
@@ -99,13 +98,14 @@ impl ArmDebugSequence for Rp2040 {
 
     fn reset_system(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let memory = core.memory();
         tracing::trace!("Starting reset of RP2040");
         // Only perform a system reset from core 0
-        let core_id = core.read_word_32(SIO_CPUID_OFFSET)?;
+        let core_id = memory.read_word_32(SIO_CPUID_OFFSET)?;
         if core_id != 0 {
             tracing::warn!("Skipping reset of core {core_id}");
             return Ok(());
@@ -114,7 +114,7 @@ impl ArmDebugSequence for Rp2040 {
         // Since we're resetting the core, the catch_reset flag will get lost.
         // Note whether we should re-set it after entering Rescue Mode.
         let should_catch_reset =
-            Demcr(core.read_word_32(Demcr::get_mmio_address())?).vc_corereset();
+            Demcr(memory.read_word_32(Demcr::get_mmio_address())?).vc_corereset();
 
         // Put the core into Rescue Mode. Do this by poking the Rescue Core on the
         // SWD multidrop bus and then clearing the DBGPWRUPREQ flag in the
@@ -123,8 +123,8 @@ impl ArmDebugSequence for Rp2040 {
         // For more information, see 2.3.4.2 in the RP2040 Datasheet:
         // <https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf>
 
-        let ap = core.fully_qualified_address();
-        let arm_interface = core.get_arm_debug_interface()?;
+        let ap = memory.fully_qualified_address();
+        let arm_interface = memory.get_arm_debug_interface()?;
 
         // Take note of the existing values for CTRL. We will need to restore these after entering
         // rescue mode.
@@ -165,15 +165,16 @@ impl ArmDebugSequence for Rp2040 {
             tracing::trace!("Re-setting reset catch");
             self.reset_catch_set(core, core_type, debug_base)?
         }
+        let memory = core.memory();
 
         // Perform a reset to get out of Rescue Mode by poking AIRCR.
         let mut aircr = Aircr(0);
         aircr.vectkey();
         aircr.set_sysresetreq(true);
-        core.write_word_32(Aircr::get_mmio_address(), aircr.into())?;
+        memory.write_word_32(Aircr::get_mmio_address(), aircr.into())?;
 
         // Wait for the core to finish resetting
-        cortex_m_wait_for_reset(core)?;
+        cortex_m_wait_for_reset(memory)?;
 
         tracing::trace!("Finished RP2040 reset sequence");
         Ok(())

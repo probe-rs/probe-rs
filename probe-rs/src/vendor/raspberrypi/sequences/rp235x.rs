@@ -3,9 +3,8 @@
 use crate::MemoryMappedRegister;
 use crate::architecture::arm::armv6m::Demcr;
 use crate::architecture::arm::dp::{Ctrl, DpAddress, DpRegister};
-use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{ArmDebugSequence, cortex_m_reset_system};
-use crate::architecture::arm::{ApV2Address, ArmError, FullyQualifiedApAddress};
+use crate::architecture::arm::{ApV2Address, ArmCoreInterface, ArmError, FullyQualifiedApAddress};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -71,13 +70,14 @@ impl Rp235x {
 impl ArmDebugSequence for Rp235x {
     fn reset_system(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: crate::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let memory = core.memory();
         tracing::trace!("reset_system(interface, {core_type:?}, {debug_base:x?})");
         // Only perform a system reset from core 0
-        let core_id = core.read_word_32(SIO_CPUID_OFFSET)?;
+        let core_id = memory.read_word_32(SIO_CPUID_OFFSET)?;
         if core_id != 0 {
             tracing::warn!("Skipping reset of core {core_id}");
             return Ok(());
@@ -86,10 +86,10 @@ impl ArmDebugSequence for Rp235x {
         // Since we're resetting the core, the catch_reset flag will get lost.
         // Note whether we should re-set it after entering Rescue Mode.
         let should_catch_reset =
-            Demcr(core.read_word_32(Demcr::get_mmio_address())?).vc_corereset();
+            Demcr(memory.read_word_32(Demcr::get_mmio_address())?).vc_corereset();
 
-        let ap = core.fully_qualified_address();
-        let arm_interface = core.get_arm_debug_interface()?;
+        let ap = memory.fully_qualified_address();
+        let arm_interface = memory.get_arm_debug_interface()?;
 
         // Take note of the existing values for CTRL. We will need to restore these after entering
         // rescue mode.
@@ -142,16 +142,16 @@ impl ArmDebugSequence for Rp235x {
         // By default, clocks coming out of reset are not fast. This results in programming
         // speed that's slower than it otherwise should be. Run the boot ROM, which configures
         // the PLL and increases flash clock speed.
-        core.write_word_32(WATCHDOG_SCRATCH4, WATCHDOG_MAGIC)?;
-        core.write_word_32(
+        memory.write_word_32(WATCHDOG_SCRATCH4, WATCHDOG_MAGIC)?;
+        memory.write_word_32(
             WATCHDOG_SCRATCH5,
             WATCHDOG_MAGIC_ENTRY ^ WATCHDOG_MAGIC_NEGATED,
         )?;
-        core.write_word_32(WATCHDOG_SCRATCH6, WATCHDOG_MAGIC_BOOTSEL)?;
-        core.write_word_32(WATCHDOG_SCRATCH7, WATCHDOG_MAGIC_ENTRY)?;
+        memory.write_word_32(WATCHDOG_SCRATCH6, WATCHDOG_MAGIC_BOOTSEL)?;
+        memory.write_word_32(WATCHDOG_SCRATCH7, WATCHDOG_MAGIC_ENTRY)?;
 
         // Perform a reset to get out of Rescue Mode and into BOOTSEL mode.
-        cortex_m_reset_system(core)?;
+        cortex_m_reset_system(memory)?;
 
         // Wait for the bootrom to run.
         std::thread::sleep(BOOTROM_STARTUP_TIME);
@@ -161,18 +161,19 @@ impl ArmDebugSequence for Rp235x {
             tracing::trace!("Re-setting reset catch");
             self.reset_catch_set(core, core_type, debug_base)?
         }
+        let memory = core.memory();
 
         // Perform a reset to get out of BOOTSEL mode by poking AIRCR.
-        cortex_m_reset_system(core)?;
+        cortex_m_reset_system(memory)?;
 
         // Restore speed before handing back to core-level operations.
-        let arm_interface = core.get_arm_debug_interface()?;
+        let arm_interface = memory.get_arm_debug_interface()?;
         if let Some(speed) = probe_speed {
             tracing::debug!("Restoring SWD speed to {speed} kHz");
             let _ = arm_interface.set_wire_speed(speed);
         }
 
         // As a final check, make sure we can read from RAM.
-        core.read_word_32(RAM_ADDRESS).map(|_| ())
+        memory.read_word_32(RAM_ADDRESS).map(|_| ())
     }
 }

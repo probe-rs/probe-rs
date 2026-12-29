@@ -6,6 +6,7 @@ pub(crate) mod communication_interface;
 pub mod component;
 // TODO: Check if this should be public.
 pub mod core;
+mod core_interface;
 pub mod dp;
 pub mod memory;
 pub mod sequences;
@@ -28,6 +29,7 @@ use crate::{
 pub use communication_interface::{
     ArmChipInfo, ArmCommunicationInterface, ArmDebugInterface, DapError, SwdSequence,
 };
+pub use core_interface::ArmCoreInterface;
 pub use swo::{SwoAccess, SwoConfig, SwoMode, SwoReader};
 pub use traits::*;
 

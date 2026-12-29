@@ -8,11 +8,11 @@ use std::{
 };
 
 use crate::{
+    RegisterId,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, Pins,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, Pins,
         ap::{AccessPortError, AccessPortType, ApRegister, GenericAp, IDR},
         core::armv8m::{Aircr, Demcr, Dhcsr},
-        core::cortex_m::{Dcrdr, Dcrsr},
         dp::{Abort, Ctrl, DPIDR, DpAccess, DpAddress, DpRegister, SelectV1},
         memory::ArmMemoryInterface,
         sequences::ArmDebugSequence,
@@ -119,10 +119,11 @@ impl ArmDebugSequence for LPC55Sxx {
 
     fn reset_catch_set(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let mut reset_vector: u32 = 0xffff_ffff;
         let mut reset_vector_addr = 0x0000_0004;
         let mut demcr = Demcr(interface.read_word_32(Demcr::get_mmio_address())?);
@@ -200,10 +201,11 @@ impl ArmDebugSequence for LPC55Sxx {
 
     fn reset_catch_clear(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         interface.write_word_32(0xE000_2008, 0x0)?;
         interface.write_word_32(0xE000_2000, 0x2)?;
 
@@ -216,10 +218,11 @@ impl ArmDebugSequence for LPC55Sxx {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let mut aircr = Aircr(0);
         aircr.vectkey();
         aircr.set_sysresetreq(true);
@@ -423,10 +426,8 @@ impl MIMXRT5xxS {
 
     /// A port of the "WaitForStopAfterReset" sequence from the CMSIS Pack for
     /// this chip.
-    fn wait_for_stop_after_reset(
-        &self,
-        memory: &mut dyn ArmMemoryInterface,
-    ) -> Result<(), ArmError> {
+    fn wait_for_stop_after_reset(&self, core: &mut ArmCoreInterface<'_>) -> Result<(), ArmError> {
+        let memory = core.memory();
         tracing::trace!("waiting for MIMXRT5xxS halt after reset");
 
         // Note: despite the name of this sequence in the CMSIS Pack, the
@@ -476,14 +477,9 @@ impl MIMXRT5xxS {
         if self.family == MIMXRTFamily::RW61x {
             // The core stops inside the boot ROM. Clear what it left in XPSR (IT/ICI)
             // and MSPLIM, either of which can fault code that is started from here.
-            for (value, register) in [(0x0100_0000, 0x10), (0x0000_0000, 0x1c)] {
-                memory.write_word_32(Dcrdr::get_mmio_address(), value)?;
-                let mut dcrsr = Dcrsr(0);
-                dcrsr.set_regwnr(true);
-                dcrsr.set_regsel(register);
-                memory.write_word_32(Dcrsr::get_mmio_address(), dcrsr.into())?;
-            }
-            memory.flush()?;
+            core.write_core_reg(RegisterId(0x10), 0x0100_0000)?;
+            core.write_core_reg(RegisterId(0x1c), 0)?;
+            core.memory().flush()?;
 
             // Unlike on the MIMXRT5xxS, the flash is not mapped yet where the ROM
             // stops, and the check below would fault.
@@ -687,10 +683,11 @@ impl ArmDebugSequence for MIMXRT5xxS {
 
     fn reset_system(
         &self,
-        probe: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: probe_rs_target::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let probe = core.memory();
         self.check_core_type(core_type)?;
 
         tracing::trace!("MIMXRT5xxS reset system");
@@ -747,7 +744,8 @@ impl ArmDebugSequence for MIMXRT5xxS {
 
         tracing::trace!("MIMXRT5xxS reset system was successful; waiting for halt after reset");
 
-        self.wait_for_stop_after_reset(probe)?;
+        self.wait_for_stop_after_reset(core)?;
+        let probe = core.memory();
 
         if let Some(csw) = csw {
             // The reset also returns the AP's CSW to non-secure transfers, which the
@@ -851,10 +849,11 @@ impl MIMXRT118x {
 impl ArmDebugSequence for MIMXRT118x {
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         tracing::trace!("MIMXRT118x reset system");
 
         self.clear_cm33_reset_mask(interface)?;

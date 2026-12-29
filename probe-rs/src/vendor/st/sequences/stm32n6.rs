@@ -9,16 +9,12 @@ use std::{
 use crate::{
     MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
         ap::{ApRegister, DRW, TAR},
         armv8m::{Aircr, Dhcsr},
-        core::{
-            cortex_m::write_core_reg,
-            registers::{
-                armv8m::V8M_MAIN_SEC_FP_REGISTERS, cortex_m::CORTEX_M_WITH_FP_CORE_REGISTERS,
-            },
+        core::registers::{
+            armv8m::V8M_MAIN_SEC_FP_REGISTERS, cortex_m::CORTEX_M_WITH_FP_CORE_REGISTERS,
         },
-        memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, cortex_m_wait_for_reset},
     },
 };
@@ -51,10 +47,11 @@ impl Stm32n6 {
 impl ArmDebugSequence for Stm32n6 {
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let ap = interface.fully_qualified_address();
 
         let mut aircr = Aircr(0);
@@ -120,15 +117,16 @@ impl ArmDebugSequence for Stm32n6 {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let memory = core.memory();
         // Try to restore the CPU to a known state after halting. This is necessary on the STM32N6
         // where we can't `reset_and_halt()` into a known state because the boot ROM always runs.
         // See TakeReset() in the arch manual, and DCRSR.REGSEL for register indices.
 
-        let dhcsr = Dhcsr(core.read_word_32(Dhcsr::get_mmio_address())?);
+        let dhcsr = Dhcsr(memory.read_word_32(Dhcsr::get_mmio_address())?);
         if !dhcsr.s_sde() || dhcsr.s_suide() || dhcsr.s_nsuide() {
             return Err(ArmError::Other(
                 "STM32N6 reset cleanup requires privileged Secure and Non-secure debug access"
@@ -141,23 +139,23 @@ impl ArmDebugSequence for Stm32n6 {
         const DSCSR: u64 = 0xE000_EE08;
         const DSCSR_CDSKEY: u32 = 1 << 17;
         const DSCSR_SELECTION: u32 = 3;
-        let previous_dscsr = core.read_word_32(DSCSR)? | DSCSR_CDSKEY;
+        let previous_dscsr = memory.read_word_32(DSCSR)? | DSCSR_CDSKEY;
         let result = (|| {
             // The core remains halted while disabling both SysTicks and clearing the banked
             // SysTick/PendSV pending bits, before either PRIMASK bank is cleared below.
             // SBRSELEN=1, with SBRSEL=0 (Non-secure) then SBRSEL=1 (Secure).
             for selection in [1, 3] {
                 let dscsr = (previous_dscsr & !DSCSR_SELECTION) | selection;
-                core.write_word_32(DSCSR, dscsr)?;
-                if core.read_word_32(DSCSR)? & DSCSR_SELECTION != selection {
+                memory.write_word_32(DSCSR, dscsr)?;
+                if memory.read_word_32(DSCSR)? & DSCSR_SELECTION != selection {
                     return Err(ArmError::Other(
                         "STM32N6 SCS bank selection did not take effect".into(),
                     ));
                 }
                 const SYST_CSR: u64 = 0xE000_E010;
                 const SCB_ICSR: u64 = 0xE000_ED04;
-                core.write_word_32(SYST_CSR, 0)?;
-                core.write_word_32(SCB_ICSR, (1 << 25) | (1 << 27))?;
+                memory.write_word_32(SYST_CSR, 0)?;
+                memory.write_word_32(SCB_ICSR, (1 << 25) | (1 << 27))?;
             }
 
             // NVIC enable/pending bits are shared. Leave the Secure view selected so that
@@ -165,11 +163,11 @@ impl ArmDebugSequence for Stm32n6 {
             const ICTR: u64 = 0xE000_E004;
             const NVIC_ICER: u64 = 0xE000_E180;
             const NVIC_ICPR: u64 = 0xE000_E280;
-            let interrupt_registers = (core.read_word_32(ICTR)? & 0xf) + 1;
+            let interrupt_registers = (memory.read_word_32(ICTR)? & 0xf) + 1;
             for index in 0..interrupt_registers {
                 let offset = u64::from(index) * 4;
-                core.write_word_32(NVIC_ICER + offset, u32::MAX)?;
-                core.write_word_32(NVIC_ICPR + offset, u32::MAX)?;
+                memory.write_word_32(NVIC_ICER + offset, u32::MAX)?;
+                memory.write_word_32(NVIC_ICPR + offset, u32::MAX)?;
             }
             Ok(())
         })();
@@ -177,8 +175,8 @@ impl ArmDebugSequence for Stm32n6 {
         // Even a failed selection write may have reached the core. Always attempt to restore
         // the previous selection, and preserve the cleanup error if restoration also fails.
         let restore = (|| {
-            core.write_word_32(DSCSR, previous_dscsr)?;
-            if core.read_word_32(DSCSR)? & DSCSR_SELECTION != previous_dscsr & DSCSR_SELECTION {
+            memory.write_word_32(DSCSR, previous_dscsr)?;
+            if memory.read_word_32(DSCSR)? & DSCSR_SELECTION != previous_dscsr & DSCSR_SELECTION {
                 return Err(ArmError::Other(
                     "STM32N6 SCS bank selection could not be restored".into(),
                 ));
@@ -196,25 +194,26 @@ impl ArmDebugSequence for Stm32n6 {
 
         // Includes both EXTRA_S and EXTRA_NS, clearing both banks of interrupt masks.
         for reg in V8M_MAIN_SEC_FP_REGISTERS.all_registers() {
-            write_core_reg(core, reg.into(), 0u32)?;
+            core.write_core_reg(reg.into(), 0u32)?;
         }
 
         // Set thumb bit in PSR; otherwise we'll immediately fault.
-        write_core_reg(
-            core,
+        core.write_core_reg(
             CORTEX_M_WITH_FP_CORE_REGISTERS.psr().unwrap().into(),
             0x0100_0000_u32,
         )?;
 
+        let memory = core.memory();
+
         // Set FPCCR.ASPEN and FPCCR.LSPEN to their default reset values
         // according to TakeReset().
-        core.write_word_32(0xE000_EF34, 0xc000_0000)?;
+        memory.write_word_32(0xE000_EF34, 0xc000_0000)?;
 
         // Disable caches by clearing bits in SCB_CCR.
-        core.write_word_32(0xE000_ED14, 0x201)?;
+        memory.write_word_32(0xE000_ED14, 0x201)?;
 
         // Clear instruction cache by writing to ICIALLU.
-        core.write_word_32(0xE000_EF50, 0)?;
+        memory.write_word_32(0xE000_EF50, 0)?;
 
         // If the reset is being caught, then it might be the case that the user will want
         // to load software into SRAM. Enable the SRAM blocks to allow for this.
@@ -222,8 +221,9 @@ impl ArmDebugSequence for Stm32n6 {
         // Enable AXISRAM3,4,5,6 which are all disabled after reset
         const RCC_MEMENR: u64 = 0x4602_824C;
         const RCC_MEMENR_AXISRAM3456_EN: u32 = 0xF;
-        core.read_word_32(RCC_MEMENR)
-            .and_then(|val| core.write_word_32(RCC_MEMENR, val | RCC_MEMENR_AXISRAM3456_EN))
+        memory
+            .read_word_32(RCC_MEMENR)
+            .and_then(|val| memory.write_word_32(RCC_MEMENR, val | RCC_MEMENR_AXISRAM3456_EN))
             .inspect_err(|_| tracing::error!("failed to enable axisram"))?;
 
         // AXISRAM 3..6 are powered down by default; clear the SRAMSD bit.
@@ -231,7 +231,8 @@ impl ArmDebugSequence for Stm32n6 {
             const RAMCFG_BASE: u64 = 0x42023000;
             const RAMCFG_AXISRAMXCR_BASE: u64 = RAMCFG_BASE;
             let ramcfg_axisramncr = RAMCFG_AXISRAMXCR_BASE + 0x80 * (sram - 1);
-            core.write_word_32(ramcfg_axisramncr, 0)
+            memory
+                .write_word_32(ramcfg_axisramncr, 0)
                 .inspect_err(|_| tracing::error!("failed to power up AXISRAM"))?;
         }
 
@@ -242,7 +243,7 @@ impl ArmDebugSequence for Stm32n6 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::architecture::arm::core::mock::MockProbe;
+    use crate::{architecture::arm::core::mock::MockProbe, core::CommonCoreState};
 
     // Ordered DAP transactions, not a model of exception delivery on silicon.
     fn interrupt_operations(previous: u32, ictr: u32) -> Vec<(bool, u64, u32)> {
@@ -270,6 +271,12 @@ mod tests {
             (true, 0xE000_EE08, previous),
         ]);
         ops
+    }
+
+    fn reset_catch_clear(probe: &mut MockProbe) -> Result<(), ArmError> {
+        let mut state = CommonCoreState::new(0);
+        let mut core = ArmCoreInterface::new(probe, &mut state);
+        Stm32n6::create().reset_catch_clear(&mut core, CoreType::Armv8m, None)
     }
 
     fn expect_operations(core: &mut MockProbe, ops: &[(bool, u64, u32)]) {
@@ -314,9 +321,7 @@ mod tests {
         ] {
             let mut core = MockProbe::new(0);
             expect_reset_catch_clear(&mut core, previous, ictr);
-            Stm32n6::create()
-                .reset_catch_clear(&mut core, CoreType::Armv8m, None)
-                .unwrap();
+            reset_catch_clear(&mut core).unwrap();
 
             // No later write may re-mask either security state's interrupts.
             for selector in [0x14, 0x22, 0x23] {
@@ -334,7 +339,7 @@ mod tests {
         for dhcsr in [0, (1 << 20) | (1 << 22), (1 << 20) | (1 << 21)] {
             let mut core = MockProbe::new(0);
             core.expected_read(0xE000_EDF0, dhcsr);
-            let result = Stm32n6::create().reset_catch_clear(&mut core, CoreType::Armv8m, None);
+            let result = reset_catch_clear(&mut core);
             assert!(matches!(result, Err(ArmError::Other(_))));
         }
     }
@@ -351,7 +356,7 @@ mod tests {
             if (2..restore).contains(&failed) {
                 expect_operations(&mut core, &ops[restore..]);
             }
-            let result = Stm32n6::create().reset_catch_clear(&mut core, CoreType::Armv8m, None);
+            let result = reset_catch_clear(&mut core);
             assert!(
                 matches!(result, Err(ArmError::Timeout)),
                 "operation {failed}: {result:?}"
@@ -363,7 +368,7 @@ mod tests {
         expect_operations(&mut core, &ops[..2]);
         core.expected_error(0xE000_EE08, false, ArmError::Timeout);
         core.expected_error(0xE000_EE08, false, ArmError::Other("restore failed".into()));
-        let result = Stm32n6::create().reset_catch_clear(&mut core, CoreType::Armv8m, None);
+        let result = reset_catch_clear(&mut core);
         assert!(matches!(result, Err(ArmError::Timeout)));
     }
 
@@ -378,7 +383,7 @@ mod tests {
             if failed < ops.len() - 2 {
                 expect_operations(&mut core, &ops[ops.len() - 2..]);
             }
-            let result = Stm32n6::create().reset_catch_clear(&mut core, CoreType::Armv8m, None);
+            let result = reset_catch_clear(&mut core);
             assert!(matches!(result, Err(ArmError::Other(_))));
         }
     }

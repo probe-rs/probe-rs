@@ -8,8 +8,8 @@ use probe_rs_target::CoreType;
 
 use crate::{
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, armv8m::Aircr, core::armv8m::Dhcsr,
-        memory::ArmMemoryInterface, sequences::ArmDebugSequence,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress, armv8m::Aircr,
+        core::armv8m::Dhcsr, memory::ArmMemoryInterface, sequences::ArmDebugSequence,
     },
     core::MemoryMappedRegister,
 };
@@ -55,10 +55,11 @@ impl ArmDebugSequence for OL23D0 {
 
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         let mut core = OL23D0Core { memory: core };
 
         core.set_breakpoints()?;
@@ -68,10 +69,11 @@ impl ArmDebugSequence for OL23D0 {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         let mut core = OL23D0Core { memory: core };
 
         core.clear_breakpoints()?;
@@ -81,10 +83,11 @@ impl ArmDebugSequence for OL23D0 {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let mut core = OL23D0Core { memory: interface };
 
         if core.halt(Duration::from_millis(100)).is_err() {

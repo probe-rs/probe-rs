@@ -3,7 +3,7 @@
 use crate::{
     MemoryMappedRegister as _,
     architecture::arm::{
-        ArmError, FullyQualifiedApAddress, core::armv7ar_debug_regs::Dbgdrcr,
+        ArmCoreInterface, ArmError, FullyQualifiedApAddress, core::armv7ar_debug_regs::Dbgdrcr,
         memory::ArmMemoryInterface, sequences::ArmDebugSequence,
     },
 };
@@ -53,10 +53,11 @@ impl X7Z {
 impl ArmDebugSequence for X7Z {
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         // Must implement custom reset as the DBGPRSR warm request bit doesn't do anything
         // and due to errata 55328 (Arm 799770) we also can't detect it.
         tracing::debug!("Triggering Zynq-7000 system reset via PSS_RST_CTRL");

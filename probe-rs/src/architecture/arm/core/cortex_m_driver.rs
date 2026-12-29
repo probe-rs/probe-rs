@@ -13,7 +13,9 @@ use super::{
 use crate::{
     Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, HaltReason, InstructionSet,
     MemoryInterface, MemoryMappedRegister,
-    architecture::arm::{ArmError, memory::ArmMemoryInterface, sequences::ArmDebugSequence},
+    architecture::arm::{
+        ArmCoreInterface, ArmError, memory::ArmMemoryInterface, sequences::ArmDebugSequence,
+    },
     core::{
         CommonCoreState, CoreDriver, CoreRegisters, RegisterId, RegisterValue, VectorCatchCondition,
     },
@@ -130,6 +132,10 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
         })
     }
 
+    fn core_interface(&mut self) -> ArmCoreInterface<'_> {
+        ArmCoreInterface::new(&mut *self.memory, self.common)
+    }
+
     fn set_core_status(&mut self, new_status: CoreStatus) {
         super::update_core_status(&mut self.memory, self.common, new_status);
     }
@@ -235,7 +241,7 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
 impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
         if self.common.status.is_halted() {
-            let val = cortex_m::read_core_reg(&mut *self.memory, address)?;
+            let val = self.core_interface().read_core_reg(address)?;
             Ok(val.into())
         } else {
             Err(Error::Arm(ArmError::CoreNotHalted))
@@ -244,10 +250,8 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
         if self.common.status.is_halted() {
-            cortex_m::write_core_reg(&mut *self.memory, address, value.try_into()?)?;
-            if address == self.program_counter().id() {
-                self.common.record_pc_write();
-            }
+            let value = value.try_into()?;
+            self.core_interface().write_core_reg(address, value)?;
             Ok(())
         } else {
             Err(Error::Arm(ArmError::CoreNotHalted))
@@ -255,8 +259,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn write_is_exact(&self, address: RegisterId) -> bool {
-        // SP is MSP or PSP, and CONTROL selects which. The special registers have reserved bits.
-        matches!(address.0, 0..=12 | 14 | 64..=95)
+        cortex_m::write_is_exact(address)
     }
 
     fn registers(&self) -> &'static CoreRegisters {
@@ -378,8 +381,11 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
         clear_step_before_reset(&mut *self.memory, false)?;
 
-        self.sequence
-            .reset_system(&mut *self.memory, V::CORE_TYPE, None)?;
+        self.sequence.reset_system(
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
+            V::CORE_TYPE,
+            None,
+        )?;
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
         self.state.hw_breakpoints_enabled = false;
@@ -396,8 +402,11 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
         clear_step_before_reset(&mut *self.memory, true)?;
 
-        self.sequence
-            .reset_system(&mut *self.memory, V::CORE_TYPE, None)?;
+        self.sequence.reset_system(
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
+            V::CORE_TYPE,
+            None,
+        )?;
 
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
@@ -534,16 +543,22 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     #[tracing::instrument(skip(self))]
     fn reset_catch_set(&mut self) -> Result<(), Error> {
-        self.sequence
-            .reset_catch_set(&mut *self.memory, V::CORE_TYPE, None)?;
+        self.sequence.reset_catch_set(
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
+            V::CORE_TYPE,
+            None,
+        )?;
 
         Ok(())
     }
 
     #[tracing::instrument(skip(self))]
     fn reset_catch_clear(&mut self) -> Result<(), Error> {
-        self.sequence
-            .reset_catch_clear(&mut *self.memory, V::CORE_TYPE, None)?;
+        self.sequence.reset_catch_clear(
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
+            V::CORE_TYPE,
+            None,
+        )?;
 
         Ok(())
     }

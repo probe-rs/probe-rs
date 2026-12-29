@@ -1,9 +1,9 @@
 //! Sequences for NXP chips that use ARMv6-M cores.
 
-use crate::architecture::arm::ArmError;
 use crate::architecture::arm::armv6m::{Aircr, Demcr, Dhcsr};
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::ArmDebugSequence;
+use crate::architecture::arm::{ArmCoreInterface, ArmError};
 use crate::core::MemoryMappedRegister;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -95,10 +95,11 @@ impl LPC80x {
 impl ArmDebugSequence for LPC80x {
     fn reset_catch_set(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         tracing::span!(tracing::Level::TRACE, "reset_catch_set");
 
         // Disable Reset Vector Catch in DEMCR
@@ -123,10 +124,11 @@ impl ArmDebugSequence for LPC80x {
 
     fn reset_catch_clear(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         tracing::span!(tracing::Level::TRACE, "reset_catch_clear");
 
         // Disable Reset Vector Catch in DEMCR
@@ -141,10 +143,11 @@ impl ArmDebugSequence for LPC80x {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         tracing::span!(tracing::Level::TRACE, "reset_system enter");
 
         // Execute VECTRESET via AIRCR, ignore errors.

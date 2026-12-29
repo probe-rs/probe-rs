@@ -61,7 +61,7 @@ memory_mapped_bitfield_register! {
 }
 
 memory_mapped_bitfield_register! {
-    pub struct Dcrsr(pub u32);
+    struct Dcrsr(pub u32);
     0xE000_EDF4, "DCRSR",
     impl From;
     pub _, set_regwnr: 16;
@@ -71,7 +71,7 @@ memory_mapped_bitfield_register! {
 }
 
 memory_mapped_bitfield_register! {
-    pub struct Dcrdr(pub u32);
+    struct Dcrdr(pub u32);
     0xE000_EDF8, "DCRDR",
     impl From;
 }
@@ -143,7 +143,7 @@ impl IdPfr1 {
     }
 }
 
-pub(crate) fn read_core_reg(
+pub(in crate::architecture::arm) fn read_core_reg(
     memory: &mut dyn ArmMemoryInterface,
     addr: RegisterId,
 ) -> Result<u32, ArmError> {
@@ -180,7 +180,13 @@ pub(crate) fn read_core_reg(
     memory.read_word_32(Dcrdr::get_mmio_address())
 }
 
-pub(crate) fn write_core_reg(
+/// Whether the register reads back as it was written, and a write changes no other register.
+pub(in crate::architecture::arm) fn write_is_exact(address: RegisterId) -> bool {
+    // SP is MSP or PSP, and CONTROL selects which. The special registers have reserved bits.
+    matches!(address.0, 0..=12 | 14 | 64..=95)
+}
+
+pub(in crate::architecture::arm) fn write_core_reg(
     memory: &mut dyn ArmMemoryInterface,
     addr: RegisterId,
     value: u32,

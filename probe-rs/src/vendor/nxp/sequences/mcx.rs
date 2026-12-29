@@ -11,15 +11,16 @@ use debugmailbox::{DMCSW, DMREQUEST, DMRETURN};
 use probe_rs_target::CoreType;
 
 use crate::{
-    MemoryMappedRegister,
+    MemoryMappedRegister, RegisterId,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, Pins,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress, Pins,
         ap::ApRegister,
         component::TraceSink,
         dp::{DpAccess, DpAddress, DpRegister},
         memory::{ArmMemoryInterface, CoresightComponent},
         sequences::{ArmDebugSequence, ArmDebugSequenceError, DefaultArmSequence},
     },
+    core::CommonCoreState,
     flashing::FlashCompare,
 };
 
@@ -331,10 +332,8 @@ impl MCX {
         Ok(())
     }
 
-    fn wait_for_stop_after_reset(
-        &self,
-        interface: &mut dyn ArmMemoryInterface,
-    ) -> Result<bool, ArmError> {
+    fn wait_for_stop_after_reset(&self, core: &mut ArmCoreInterface<'_>) -> Result<bool, ArmError> {
+        let interface = core.memory();
         use crate::architecture::arm::armv8m::Dhcsr;
 
         tracing::info!("wait for stop after reset");
@@ -407,14 +406,12 @@ impl MCX {
         interface.flush()?;
 
         // Clear XPSR to avoid undefined instruction fault caused by IT/ICI
-        interface.write_word_32(0xE000_EDF8, 0x0100_0000)?;
-        interface.write_word_32(0xE000_EDF4, 0x0001_0010)?;
-        interface.flush()?;
+        core.write_core_reg(RegisterId(0x10), 0x0100_0000)?;
+        core.memory().flush()?;
 
         // Set MSPLIM to 0
-        interface.write_word_32(0xE000_EDF8, 0x0000_0000)?;
-        interface.write_word_32(0xE000_EDF4, 0x0001_001C)?;
-        interface.flush()?;
+        core.write_core_reg(RegisterId(0x1C), 0)?;
+        core.memory().flush()?;
 
         Ok(reset_observed)
     }
@@ -552,10 +549,11 @@ impl ArmDebugSequence for MCX {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         use crate::architecture::arm::core::armv8m::{Aircr, Demcr, Dhcsr};
 
         tracing::info!("reset system for MCX variant: {}", self.variant);
@@ -642,7 +640,7 @@ impl ArmDebugSequence for MCX {
 
         let _ = self.configure_trace_clock(interface);
 
-        let recovery = self.wait_for_stop_after_reset(interface);
+        let recovery = self.wait_for_stop_after_reset(core);
         if self.is_variant(Self::VARIANT_N) {
             // A reset can lose its transport ACK. Only tolerate that failure
             // when DHCSR proves a reset occurred and recovery completed.
@@ -656,10 +654,11 @@ impl ArmDebugSequence for MCX {
 
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         use crate::architecture::arm::armv8m::{Demcr, Dhcsr};
 
         tracing::info!("reset catch set for MCX variant: {}", self.variant);
@@ -710,10 +709,11 @@ impl ArmDebugSequence for MCX {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         use crate::architecture::arm::armv8m::Demcr;
 
         tracing::info!("reset catch clear");
@@ -768,8 +768,10 @@ impl ArmDebugSequence for MCX {
         }
 
         let ap = FullyQualifiedApAddress::v1_with_dp(probe.current_debug_port().unwrap(), 0);
-        let mut interface = probe.memory_interface(&ap)?;
-        self.wait_for_stop_after_reset(interface.as_mut())?;
+        let mut memory = probe.memory_interface(&ap)?;
+        let mut state = CommonCoreState::new(0);
+        let mut core = ArmCoreInterface::new(&mut *memory, &mut state);
+        self.wait_for_stop_after_reset(&mut core)?;
 
         Ok(())
     }

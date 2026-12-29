@@ -1,5 +1,5 @@
 //! Sequences for CC23xx/CC27xx devices.
-use std::ops::{DerefMut, Range};
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,15 +13,14 @@ use crate::Session;
 use crate::architecture::arm::ArmDebugInterface;
 use crate::architecture::arm::DapAccess;
 use crate::architecture::arm::armv6m::{BpCtrl, Demcr, Dhcsr};
-use crate::architecture::arm::core::cortex_m;
 use crate::architecture::arm::dp::DpAddress;
-use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{
     ArmDebugSequence, ArmDebugSequenceError, CoreContext, DebugEraseSequence, cortex_m_core_start,
 };
 use crate::architecture::arm::traits::DebugPortWire;
-use crate::architecture::arm::{ArmError, FullyQualifiedApAddress};
+use crate::architecture::arm::{ArmCoreInterface, ArmError, FullyQualifiedApAddress};
 use crate::config::{MemoryRegion, NvmRegion, Target};
+use crate::core::CommonCoreState;
 use crate::flashing::{
     CompareContext, CompareCost, CompareOutcome, DebugFlashSequence, FlashCompare, FlashError,
     FlashLoader, SectorCheck,
@@ -225,10 +224,11 @@ impl CC23xxCC27xx {
 impl ArmDebugSequence for CC23xxCC27xx {
     fn reset_system(
         &self,
-        probe: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: probe_rs_target::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let probe = core.memory();
         // Check whether the caller requested a halt on reset.
         let demcr = Demcr(probe.read_word_32(Demcr::get_mmio_address())?);
         let mut bpt_ctrl = BpCtrl(probe.read_word_32(BpCtrl::get_mmio_address())?);
@@ -339,7 +339,9 @@ impl ArmDebugSequence for CC23xxCC27xx {
             }
 
             // Step 2: write R3 = 0 to exit the ROM boot wait loop.
-            cortex_m::write_core_reg(memory.deref_mut(), crate::RegisterId(3), 0x00000000)?;
+            let mut state = CommonCoreState::new(0);
+            let mut core = ArmCoreInterface::new(&mut *memory, &mut state);
+            core.write_core_reg(crate::RegisterId(3), 0x00000000)?;
 
             // Step 3: clear the boot loop flag.
             self.boot_loop.store(false, Ordering::SeqCst);

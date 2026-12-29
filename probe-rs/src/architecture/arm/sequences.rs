@@ -16,7 +16,7 @@ use crate::flashing::{FlashCompare, FlashError};
 use crate::{
     MemoryInterface, MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, DapError, RegisterAddress,
+        ArmCoreInterface, ArmDebugInterface, DapError, RegisterAddress,
         core::registers::cortex_m::{PC, SP},
         dp::{Ctrl, DLPIDR, DebugPortError, DpRegister, TARGETID},
     },
@@ -796,10 +796,11 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
     #[doc(alias = "ResetCatchSet")]
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         // Dispatch based on core type (Cortex-A/R vs M)
         match core_type {
             CoreType::Armv7a | CoreType::Armv7r => armv7ar_reset_catch_set(core, debug_base),
@@ -819,10 +820,11 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
     #[doc(alias = "ResetCatchClear")]
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         // Dispatch based on core type (Cortex-A/R vs M)
         match core_type {
             CoreType::Armv7a | CoreType::Armv7r => armv7ar_reset_catch_clear(core, debug_base),
@@ -872,10 +874,11 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
     #[doc(alias = "ResetSystem")]
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         // Dispatch based on core type (Cortex-A/R vs M)
         match core_type {
             CoreType::Armv7a | CoreType::Armv7r => armv7ar_reset_system(interface, debug_base),

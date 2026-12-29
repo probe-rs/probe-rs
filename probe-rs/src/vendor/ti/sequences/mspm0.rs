@@ -24,7 +24,6 @@ use std::time::{Duration, Instant};
 use crate::MemoryMappedRegister;
 use crate::architecture::arm::ap::{AddressIncrement, ApRegister, CSW, DRW, DataSize, IDR, TAR};
 use crate::architecture::arm::core::armv6m::{Demcr, Dhcsr};
-use crate::architecture::arm::core::cortex_m;
 use crate::architecture::arm::core::registers::cortex_m::PC;
 use crate::architecture::arm::dp::DpAddress;
 use crate::architecture::arm::memory::ArmMemoryInterface;
@@ -32,7 +31,8 @@ use crate::architecture::arm::sequences::{
     ArmDebugSequence, ArmDebugSequenceError, cortex_m_wait_for_reset,
 };
 use crate::architecture::arm::{
-    ArmDebugInterface, ArmError, DapAccess, DapError, FullyQualifiedApAddress, Pins,
+    ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, DapError, FullyQualifiedApAddress,
+    Pins,
 };
 use crate::session::MissingPermissions;
 use probe_rs_target::CoreType;
@@ -475,7 +475,8 @@ impl MSPM0 {
     /// loader (datasheet SLASEX0 section 8.27), and the resets after it go back to the boot ROM,
     /// even once an image has been programmed. With the reset catch set, the core's PC shows where
     /// the reset went. A core that did not stop is left alone.
-    fn boot_rom_kept_core(&self, interface: &mut dyn ArmMemoryInterface) -> Result<bool, ArmError> {
+    fn boot_rom_kept_core(&self, core: &mut ArmCoreInterface<'_>) -> Result<bool, ArmError> {
+        let interface = core.memory();
         if !Self::stopped_at_reset(interface)? {
             return Ok(false);
         }
@@ -484,7 +485,7 @@ impl MSPM0 {
         if reset_vector == 0xFFFF_FFFF {
             return Ok(false);
         }
-        let pc = cortex_m::read_core_reg(interface, PC.id())?;
+        let pc = core.read_core_reg(PC.id())?;
         Ok(pc != reset_vector & !1)
     }
 
@@ -660,17 +661,19 @@ impl ArmDebugSequence for MSPM0 {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         // Where the reset goes only shows once the core stops at its first instruction. A caller
         // that wants the core halted has set the catch already.
         let caller_catches =
             Demcr(interface.read_word_32(Demcr::get_mmio_address())?).vc_corereset();
         if !caller_catches {
-            self.reset_catch_set(interface, core_type, debug_base)?;
+            self.reset_catch_set(core, core_type, debug_base)?;
         }
+        let interface = core.memory();
 
         // SLAAE05 generally suggests one of two methods to perform a SYSRST:
         // 1. Write SYSCTL.RESETLEVEL and SYSCTL.RESETCMD.
@@ -693,12 +696,13 @@ impl ArmDebugSequence for MSPM0 {
 
         // Leaving the bootstrap loader starts the image without the BOOTRST that would shut a
         // device unlocked with its password again.
-        if self.boot_rom_kept_core(interface)? {
+        if self.boot_rom_kept_core(core)? {
             tracing::debug!(
                 "{}: the reset went to the boot ROM, not to MAIN's reset vector; leaving the \
                  bootstrap loader",
                 self.name
             );
+            let interface = core.memory();
             interface.write_word_32(SYSCTL_RESETLEVEL, RESETLEVEL_BOOTLOADER_EXIT)?;
             // The device resets before the write completes, so the access fails.
             let _ = interface.write_word_32(SYSCTL_RESETCMD, RESETCMD_GO);
@@ -706,7 +710,8 @@ impl ArmDebugSequence for MSPM0 {
         }
 
         if !caller_catches {
-            self.reset_catch_clear(interface, core_type, debug_base)?;
+            self.reset_catch_clear(core, core_type, debug_base)?;
+            let interface = core.memory();
             if Self::stopped_at_reset(interface)? {
                 let mut run = Dhcsr(0);
                 run.set_c_debugen(true);
@@ -723,6 +728,7 @@ impl ArmDebugSequence for MSPM0 {
 mod tests {
     use super::*;
     use crate::architecture::arm::dp::{Ctrl, DPIDR, DpRegister, DpRegisterAddress};
+    use crate::core::CommonCoreState;
 
     /// TI's Keil packs and IAR macros write 0x0019_0008 and 0x00F9_0008, which add halt on reset;
     /// pinned so a change to the bit definitions above cannot silently alter what goes on the wire.
@@ -1186,7 +1192,11 @@ mod tests {
             };
 
             sequence
-                .reset_system(&mut part, CoreType::Armv6m, None)
+                .reset_system(
+                    &mut ArmCoreInterface::new(&mut part, &mut CommonCoreState::new(0)),
+                    CoreType::Armv6m,
+                    None,
+                )
                 .expect("reset_system should succeed");
 
             let case = format!(

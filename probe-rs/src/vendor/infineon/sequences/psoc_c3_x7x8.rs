@@ -31,9 +31,8 @@ use probe_rs_target::Chip;
 use crate::{
     Permissions,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         dp::{Ctrl, DpAccess, DpAddress},
-        memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, CoreContext, DebugEraseSequence, DefaultArmSequence},
         traits::DebugPortWire,
     },
@@ -344,10 +343,11 @@ impl ArmDebugSequence for PsocC3X7X8 {
     /// via the SYS AP works regardless of CM33 AP state.
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         // PPCA cores are reset as part of the whole-SoC reset that happens when the
         // CM33 core is reset via SRSS_RES_SOFT_CTL.  They have no independent reset
         // mechanism, and their APs may be inaccessible after a SoC reset.

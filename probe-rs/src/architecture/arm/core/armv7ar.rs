@@ -16,6 +16,7 @@ use super::{
     },
     thumb_byte_address_select, thumb_pc,
 };
+use crate::architecture::arm::ArmCoreInterface;
 use crate::core::{CommonCoreState, CoreDriver};
 use crate::{
     Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, Endian, HaltReason,
@@ -1407,7 +1408,7 @@ impl CoreDriver for Armv7ar<'_> {
 
     fn reset(&mut self) -> Result<(), Error> {
         self.sequence.reset_system(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             crate::CoreType::Armv7a,
             Some(self.base_address),
         )?;
@@ -1425,12 +1426,12 @@ impl CoreDriver for Armv7ar<'_> {
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.sequence.reset_catch_set(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             crate::CoreType::Armv7a,
             Some(self.base_address),
         )?;
         self.sequence.reset_system(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             crate::CoreType::Armv7a,
             Some(self.base_address),
         )?;
@@ -1445,7 +1446,7 @@ impl CoreDriver for Armv7ar<'_> {
         }
 
         self.sequence.reset_catch_clear(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             crate::CoreType::Armv7a,
             Some(self.base_address),
         )?;
@@ -1595,7 +1596,7 @@ impl CoreDriver for Armv7ar<'_> {
     fn reset_catch_set(&mut self) -> Result<(), Error> {
         self.halted_access(|core| {
             core.sequence.reset_catch_set(
-                &mut *core.memory,
+                &mut ArmCoreInterface::new(&mut *core.memory, core.common),
                 CoreType::Armv7a,
                 Some(core.base_address),
             )?;
@@ -1609,7 +1610,7 @@ impl CoreDriver for Armv7ar<'_> {
         // Clear the reset_catch bit which was set earlier.
         self.halted_access(|core| {
             core.sequence.reset_catch_clear(
-                &mut *core.memory,
+                &mut ArmCoreInterface::new(&mut *core.memory, core.common),
                 CoreType::Armv7a,
                 Some(core.base_address),
             )?;

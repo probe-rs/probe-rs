@@ -24,9 +24,8 @@ use probe_rs_target::{Chip, CoreType};
 
 use crate::{
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
         core::armv7m::{Aircr, Demcr, Dhcsr, FpCtrl, FpRev1CompX, FpRev2CompX},
-        memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, cortex_m_wait_for_reset},
         traits::DebugPortWire,
     },
@@ -52,10 +51,11 @@ impl EFM32xG1 {
 impl ArmDebugSequence for EFM32xG1 {
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         let reset_vector = core.read_word_32(self.flash_base_addr + 0x4)?;
 
         // The reset vector carries the Thumb bit; the breakpoint address is the
@@ -106,10 +106,11 @@ impl ArmDebugSequence for EFM32xG1 {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         // Disable FP_COMP0.
         core.write_word_32(FpRev1CompX::get_mmio_address(), 0)?;
 
@@ -201,10 +202,11 @@ impl ArmDebugSequence for EFM32xG1 {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let mut aircr = Aircr(0);
         aircr.vectkey();
         aircr.set_sysresetreq(true);

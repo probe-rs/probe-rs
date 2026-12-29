@@ -13,7 +13,7 @@ use probe_rs_target::Chip;
 
 use crate::{
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
         armv7m::{Demcr, FpCtrl, FpRev2CompX, MpuCtrl},
         core::{
             armv7m::{Aircr, Dhcsr},
@@ -118,7 +118,7 @@ impl MIMXRT10xx {
 impl ArmDebugSequence for MIMXRT10xx {
     fn reset_catch_set(
         &self,
-        _: &mut dyn ArmMemoryInterface,
+        _: &mut ArmCoreInterface<'_>,
         _: probe_rs_target::CoreType,
         _: Option<u64>,
     ) -> Result<(), ArmError> {
@@ -127,7 +127,7 @@ impl ArmDebugSequence for MIMXRT10xx {
     }
     fn reset_catch_clear(
         &self,
-        _: &mut dyn ArmMemoryInterface,
+        _: &mut ArmCoreInterface<'_>,
         _: probe_rs_target::CoreType,
         _: Option<u64>,
     ) -> Result<(), ArmError> {
@@ -137,10 +137,11 @@ impl ArmDebugSequence for MIMXRT10xx {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _: crate::CoreType,
         _: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         tracing::debug!("Halting MCU before changing FlexRAM layout");
         self.halt(interface, true)?;
 
@@ -324,27 +325,6 @@ impl MIMXRT11xx {
         }
     }
 
-    /// Assumes that the core is halted.
-    fn read_core_reg(
-        &self,
-        probe: &mut dyn ArmMemoryInterface,
-        reg: crate::core::registers::CoreRegister,
-    ) -> Result<u32, ArmError> {
-        crate::architecture::arm::core::cortex_m::read_core_reg(probe, reg.into())
-    }
-
-    /// Assumes that the core is halted.
-    fn write_core_reg(
-        &self,
-        probe: &mut dyn ArmMemoryInterface,
-        reg: crate::core::registers::CoreRegister,
-        value: u32,
-    ) -> Result<(), ArmError> {
-        crate::architecture::arm::core::cortex_m::write_core_reg(probe, reg.into(), value)?;
-        probe.flush()?;
-        Ok(())
-    }
-
     /// When the boot ROM detects a reset due to SYSRESETREQ, it spins
     /// at this location in rev A silicon.
     ///
@@ -444,7 +424,7 @@ impl MIMXRT11xx {
 impl ArmDebugSequence for MIMXRT11xx {
     fn reset_catch_set(
         &self,
-        _: &mut dyn ArmMemoryInterface,
+        _: &mut ArmCoreInterface<'_>,
         _: probe_rs_target::CoreType,
         _: Option<u64>,
     ) -> Result<(), ArmError> {
@@ -453,7 +433,7 @@ impl ArmDebugSequence for MIMXRT11xx {
     }
     fn reset_catch_clear(
         &self,
-        _: &mut dyn ArmMemoryInterface,
+        _: &mut ArmCoreInterface<'_>,
         _: probe_rs_target::CoreType,
         _: Option<u64>,
     ) -> Result<(), ArmError> {
@@ -463,10 +443,11 @@ impl ArmDebugSequence for MIMXRT11xx {
 
     fn reset_system(
         &self,
-        probe: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: probe_rs_target::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let probe = core.memory();
         // OK to perform before the reset, since the configuration
         // persists beyond the reset.
         self.halt(probe, true)?;
@@ -525,8 +506,8 @@ impl ArmDebugSequence for MIMXRT11xx {
 
         // When we reset into the boot ROM, it checks why we reset. If the boot ROM observes that
         // we reset due to SYSRESETREQ, it spins at a known address. Are we spinning there?
-        let pc = self
-            .read_core_reg(probe, PC)
+        let pc = core
+            .read_core_reg(PC.id())
             .map_err(|err| ArmDebugSequenceError::SequenceSpecific(err.into()))?;
         if pc != Self::BOOT_ROM_SPIN_ADDRESS_REV_A && pc != Self::BOOT_ROM_SPIN_ADDRESS_REV_B {
             let err = format!(
@@ -554,14 +535,16 @@ impl ArmDebugSequence for MIMXRT11xx {
         // (A generous tool might inspect the boot fuses to figure out what the next step would
         // be. Maybe it could invoke more boot ROM APIs to put us into the next stage. Sorry,
         // we're not yet a generous tool.)
-        if let Some(pc) = self.find_flexspi_image_reset_handler(probe)? {
-            self.write_core_reg(probe, PC, pc)?
+        if let Some(pc) = self.find_flexspi_image_reset_handler(core.memory())? {
+            core.write_core_reg(PC.id(), pc)?;
+            core.memory().flush()?;
         } else {
             tracing::warn!(
                 "Could not find a valid reset handler in FlexSPI! Keeping the CM7 in the boot ROM."
             );
         }
 
+        let probe = core.memory();
         debug_cache.restore(probe)?;
 
         // We're halted in order to establish the reset context. Did the user want us to stay halted?
@@ -987,10 +970,11 @@ impl ArmDebugSequence for S32K3xx {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         // If a reset catch is armed, the core will halt before executing the
         // first instruction, and we initialize the ECC RAMs afterwards so that
         // code can be loaded into SRAM — this is the reset-and-halt performed

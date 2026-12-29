@@ -25,9 +25,8 @@ use probe_rs_target::CoreType;
 use crate::{
     MemoryMappedRegister, RegisterId,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
         armv7m::Dhcsr,
-        core::cortex_m::write_core_reg,
         dp::{Abort, DpAccess, DpAddress},
         memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, cortex_m_core_start},
@@ -523,10 +522,11 @@ impl ArmDebugSequence for Asr6601 {
     /// restored, so follow-up sessions connect first try.
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         tracing::warn!(
             "ASR6601: emulating system reset without rebooting; a real reset \
              drops the debug connection on this chip"
@@ -588,13 +588,13 @@ impl ArmDebugSequence for Asr6601 {
 
         if vectors_valid {
             interface.write_word_32(SCB_VTOR, VECTOR_TABLE as u32)?;
-            write_core_reg(interface, REG_SPECIAL, 0)?;
-            write_core_reg(interface, REG_XPSR, 1 << 24)?;
-            write_core_reg(interface, REG_PSP, 0)?;
-            write_core_reg(interface, REG_MSP, sp)?;
-            write_core_reg(interface, REG_SP, sp)?;
-            write_core_reg(interface, REG_LR, u32::MAX)?;
-            write_core_reg(interface, REG_PC, pc)?;
+            core.write_core_reg(REG_SPECIAL, 0)?;
+            core.write_core_reg(REG_XPSR, 1 << 24)?;
+            core.write_core_reg(REG_PSP, 0)?;
+            core.write_core_reg(REG_MSP, sp)?;
+            core.write_core_reg(REG_SP, sp)?;
+            core.write_core_reg(REG_LR, u32::MAX)?;
+            core.write_core_reg(REG_PC, pc)?;
         } else {
             // Erased or corrupt flash: do NOT fabricate register state from
             // garbage (an all-ones vector table would install 0xFFFFFFFF as
@@ -607,7 +607,7 @@ impl ArmDebugSequence for Asr6601 {
         }
 
         // Re-apply the debug keep-alive bits (a real reset would clear them).
-        enable_debug_during_sleep(interface)?;
+        enable_debug_during_sleep(core.memory())?;
 
         Ok(())
     }

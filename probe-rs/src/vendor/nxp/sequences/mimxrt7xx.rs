@@ -15,11 +15,11 @@ use probe_rs_target::CoreType;
 use crate::{
     MemoryMappedRegister, RegisterId,
     architecture::arm::{
-        ApAddress, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ApAddress, ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess,
+        FullyQualifiedApAddress,
         ap::{ApRegister, CSW, IDR},
         core::{
             armv8m::{Aircr, Demcr, Dhcsr},
-            cortex_m,
             registers::cortex_m::XPSR,
         },
         dp::{Abort, Ctrl, DpAccess, DpAddress, SelectV1},
@@ -400,13 +400,15 @@ impl MIMXRT7xx {
 
     /// Re-establish debug access after the boot ROM has run, halt the core and undo the
     /// reset catch watchpoint.
-    fn wait_for_stop_after_reset(&self, core: &mut dyn ArmMemoryInterface) -> Result<(), ArmError> {
-        let ap = core.fully_qualified_address();
+    fn wait_for_stop_after_reset(&self, core: &mut ArmCoreInterface<'_>) -> Result<(), ArmError> {
+        let memory = core.memory();
+        let ap = memory.fully_qualified_address();
         let dp = ap.dp();
 
         // The reset faulted whichever transaction was in flight, so clear the sticky
         // error before using the DP again.
-        core.get_arm_debug_interface()?
+        memory
+            .get_arm_debug_interface()?
             .write_dp_register(dp, Self::abort(false))?;
 
         // Right after a system reset the ROM may not have re-enabled debug access, so a
@@ -414,19 +416,19 @@ impl MIMXRT7xx {
         // mailbox for a session. This is the one place where folding the two together is
         // correct.
         let ap_enabled = self
-            .is_ap_enabled(core.get_arm_debug_interface()?, &ap)
+            .is_ap_enabled(memory.get_arm_debug_interface()?, &ap)
             .unwrap_or(false);
 
         if !ap_enabled {
             tracing::debug!("debug access was not restored after reset, trying the mailbox");
-            self.enable_debug_mailbox(core.get_arm_debug_interface()?, dp)?;
+            self.enable_debug_mailbox(memory.get_arm_debug_interface()?, dp)?;
         }
 
         // Halt the core, in case it did not stop at the watchpoint.
-        Self::halt(core)?;
+        Self::halt(memory)?;
 
-        core.write_word_32(Self::DWT_COMP0, 0)?;
-        core.write_word_32(Self::DWT_FUNCTION0, 0)?;
+        memory.write_word_32(Self::DWT_COMP0, 0)?;
+        memory.write_word_32(Self::DWT_FUNCTION0, 0)?;
 
         // We halted part-way through ROM code. Clear XPSR so a partially executed
         // IT/ICI block cannot fault the first instruction we resume on, and drop MSPLIM
@@ -434,9 +436,9 @@ impl MIMXRT7xx {
         //
         // `write_core_reg` drives DCRDR/DCRSR and waits for `DHCSR.S_REGRDY`, which bare
         // register writes would skip.
-        cortex_m::write_core_reg(core, XPSR.id, 0x0100_0000)?;
-        cortex_m::write_core_reg(core, RegisterId(Self::REGSEL_MSPLIM_S), 0)?;
-        core.flush()?;
+        core.write_core_reg(XPSR.id, 0x0100_0000)?;
+        core.write_core_reg(RegisterId(Self::REGSEL_MSPLIM_S), 0)?;
+        core.memory().flush()?;
 
         tracing::trace!("RT7xx halted after reset");
 
@@ -654,10 +656,11 @@ impl ArmDebugSequence for MIMXRT7xx {
 
     fn reset_system(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let memory = core.memory();
         tracing::trace!("RT7xx reset system");
 
         // `SYSRESETREQ` resets the whole chip and puts this core back under the boot ROM,
@@ -668,18 +671,18 @@ impl ArmDebugSequence for MIMXRT7xx {
         //
         // Parking the core on the landing zone instead would be worse than halting: that
         // table is three words long, so the first enabled interrupt vectors into SRAM.
-        if core.fully_qualified_address().ap() == &ApAddress::V1(Self::CORE1_AP) {
+        if memory.fully_qualified_address().ap() == &ApAddress::V1(Self::CORE1_AP) {
             tracing::warn!(
                 "cm33_core1 cannot be reset on this part, so it was only halted -- its \
                  state carries over, including a latched fault. Reset cm33_core0 to \
                  reset the chip, which is the only way to give this core a clean start."
             );
 
-            Self::halt(core)?;
-            return core.flush();
+            Self::halt(memory)?;
+            return memory.flush();
         }
 
-        Self::halt(core)?;
+        Self::halt(memory)?;
 
         // Execution restarts in the boot ROM, so a reset vector catch would fire there
         // rather than in the application -- and the ROM disables debug access while it
@@ -687,27 +690,27 @@ impl ArmDebugSequence for MIMXRT7xx {
         // read right after SYSRESETREQ. Drop the vector catch that `reset_catch_set`
         // installed, set TRCENA, and watch for the ROM's read of SYSTEM_STICK_CALIB
         // instead; that happens once the ROM is nearly done.
-        let mut demcr: Demcr = core.read_word_32(Demcr::get_mmio_address())?.into();
+        let mut demcr: Demcr = memory.read_word_32(Demcr::get_mmio_address())?.into();
         demcr.set_trcena(true);
         demcr.set_vc_corereset(false);
-        core.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
+        memory.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
 
-        core.write_word_32(Self::DWT_COMP0, Self::SYSTEM_STICK_CALIB_ADDR)?;
+        memory.write_word_32(Self::DWT_COMP0, Self::SYSTEM_STICK_CALIB_ADDR)?;
 
         let mut function = DwtFunction(0);
         function.set_datavsize(0b10);
         function.set_action(0b01);
         function.set_match(0b0100);
-        core.write_word_32(Self::DWT_FUNCTION0, function.0)?;
-        core.flush()?;
+        memory.write_word_32(Self::DWT_FUNCTION0, function.0)?;
+        memory.flush()?;
 
         // Execute SYSRESETREQ. The reset tears the connection down mid-transaction, so
         // the write and flush are expected to look like they failed.
         let mut aircr = Aircr(0);
         aircr.set_sysresetreq(true);
         aircr.vectkey();
-        let _ = core.write_word_32(Aircr::get_mmio_address(), aircr.into());
-        let _ = core.flush();
+        let _ = memory.write_word_32(Aircr::get_mmio_address(), aircr.into());
+        let _ = memory.flush();
 
         thread::sleep(Self::BOOT_TIME);
 

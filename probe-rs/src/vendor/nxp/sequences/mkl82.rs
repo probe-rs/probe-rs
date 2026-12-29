@@ -1,12 +1,13 @@
 //! Debug sequences for the NXP Kinetis MKL82 family.
 
 use crate::architecture::arm::armv6m::{Aircr, Demcr, Dhcsr};
-use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{
     ArmDebugSequence, ArmDebugSequenceError, DebugEraseSequence, DefaultArmSequence,
     cortex_m_core_start, cortex_m_wait_for_reset,
 };
-use crate::architecture::arm::{ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress};
+use crate::architecture::arm::{
+    ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+};
 use crate::core::MemoryMappedRegister;
 use crate::session::MissingPermissions;
 use std::sync::Arc;
@@ -475,10 +476,11 @@ impl ArmDebugSequence for MKL82 {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: crate::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         // Restore the flash boot configuration. A failed write should not
         // prevent resetting a sleeping target through the MDM-AP.
         if let Err(e) = interface.write_word_8(Self::RCM_FM, 0) {
@@ -504,7 +506,7 @@ impl ArmDebugSequence for MKL82 {
 
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: crate::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
@@ -512,7 +514,7 @@ impl ArmDebugSequence for MKL82 {
             // While nRESET is asserted (connect under reset) the debug
             // registers may be unreachable. `reset_hardware_deassert` arms
             // the catch itself once the pin is released.
-            Err(e) if Self::system_in_reset(core.get_arm_debug_interface()?) => {
+            Err(e) if Self::system_in_reset(core.memory().get_arm_debug_interface()?) => {
                 tracing::debug!("Cannot arm the reset catch while the system is in reset: {e}");
                 Ok(())
             }

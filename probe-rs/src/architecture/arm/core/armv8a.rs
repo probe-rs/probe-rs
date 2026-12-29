@@ -10,6 +10,7 @@ use super::{
     registers::{aarch32::AARCH32_WITH_FP_32_CORE_REGISTERS, aarch64::AARCH64_CORE_REGISTERS},
     thumb_byte_address_select, thumb_pc,
 };
+use crate::architecture::arm::ArmCoreInterface;
 use crate::core::{BreakpointCause, CommonCoreState, CoreDriver};
 use crate::{
     Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, HaltReason, InstructionSet,
@@ -1474,7 +1475,7 @@ impl CoreDriver for Armv8a<'_> {
 
     fn reset(&mut self) -> Result<(), Error> {
         self.sequence.reset_system(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             crate::CoreType::Armv8a,
             Some(self.base_address),
         )?;
@@ -1491,19 +1492,19 @@ impl CoreDriver for Armv8a<'_> {
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.sequence.reset_catch_set(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             crate::CoreType::Armv8a,
             Some(self.base_address),
         )?;
         self.sequence.reset_system(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             crate::CoreType::Armv8a,
             Some(self.base_address),
         )?;
 
         // Release from reset
         self.sequence.reset_catch_clear(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             crate::CoreType::Armv8a,
             Some(self.base_address),
         )?;
@@ -1660,7 +1661,7 @@ impl CoreDriver for Armv8a<'_> {
     #[tracing::instrument(skip(self))]
     fn reset_catch_set(&mut self) -> Result<(), Error> {
         self.sequence.reset_catch_set(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             CoreType::Armv8a,
             Some(self.base_address),
         )?;
@@ -1671,7 +1672,7 @@ impl CoreDriver for Armv8a<'_> {
     #[tracing::instrument(skip(self))]
     fn reset_catch_clear(&mut self) -> Result<(), Error> {
         self.sequence.reset_catch_clear(
-            &mut *self.memory,
+            &mut ArmCoreInterface::new(&mut *self.memory, self.common),
             CoreType::Armv8a,
             Some(self.base_address),
         )?;

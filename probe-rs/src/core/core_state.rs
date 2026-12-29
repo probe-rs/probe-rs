@@ -8,7 +8,7 @@ use crate::{
     Core, CoreType, Error, Target,
     architecture::{
         arm::{
-            ApV2Address, ArmDebugInterface, FullyQualifiedApAddress,
+            ApV2Address, ArmCoreInterface, ArmDebugInterface, FullyQualifiedApAddress,
             armv6m::Armv6m,
             armv7ar::Armv7ar,
             armv7m::Armv7m,
@@ -365,15 +365,16 @@ impl CombinedCoreState {
     }
 
     pub(crate) fn arm_reset_catch_set(
-        &self,
+        &mut self,
         interface: &mut dyn ArmDebugInterface,
     ) -> Result<(), Error> {
+        let mut memory = interface.memory_interface(&self.arm_memory_ap())?;
+        let core_type = self.core_type();
         let (sequence, options) = self.arch.arm();
 
-        let mut memory_interface = interface.memory_interface(&self.arm_memory_ap())?;
-
         let reset_catch_span = tracing::debug_span!("reset_catch_set", id = self.id()).entered();
-        sequence.reset_catch_set(&mut *memory_interface, self.core_type(), options.debug_base)?;
+        let mut core = ArmCoreInterface::new(&mut *memory, &mut self.common);
+        sequence.reset_catch_set(&mut core, core_type, options.debug_base)?;
 
         drop(reset_catch_span);
 

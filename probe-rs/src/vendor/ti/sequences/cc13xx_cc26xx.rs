@@ -7,7 +7,7 @@ use crate::architecture::arm::armv7m::{Demcr, Dhcsr};
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{ArmDebugSequence, ArmDebugSequenceError};
 use crate::architecture::arm::traits::DebugPortWire;
-use crate::architecture::arm::{ArmError, dp::DpAddress};
+use crate::architecture::arm::{ArmCoreInterface, ArmError, dp::DpAddress};
 use crate::probe::{BitSequence, WireProtocol};
 
 use super::icepick::{DefaultProtocol, Icepick};
@@ -61,10 +61,11 @@ fn reset_chip(chip: &str, probe: &mut dyn ArmMemoryInterface) {
 impl ArmDebugSequence for CC13xxCC26xx {
     fn reset_system(
         &self,
-        probe: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: probe_rs_target::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let probe = core.memory();
         // Check if the previous code requested a halt before reset
         let demcr = Demcr(probe.read_word_32(Demcr::get_mmio_address())?);
 

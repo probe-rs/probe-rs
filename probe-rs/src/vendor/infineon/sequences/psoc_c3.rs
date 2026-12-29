@@ -20,7 +20,7 @@ use probe_rs_target::Chip;
 use crate::{
     Permissions,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         dp::DpAddress,
         memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, DebugEraseSequence, DefaultArmSequence},
@@ -135,10 +135,11 @@ impl ArmDebugSequence for PsocC3 {
     /// with "Target device did not respond to request".
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         psoc_c3_common::halt_and_soft_reset(interface, Duration::from_millis(RESET_DELAY_MS))?;
 
         let cm33_ap = interface.fully_qualified_address();

@@ -13,17 +13,17 @@
 use crate::{
     MemoryMappedRegister, Permissions,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
         communication_interface::SwdSequence,
         core::{
             armv6m::{BpCompx, BpCtrl, Dhcsr},
-            cortex_m,
             registers::cortex_m::{CORTEX_M_CORE_REGISTERS, PC},
         },
         memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, ArmDebugSequenceError, DebugEraseSequence},
         traits::DebugPortWire,
     },
+    core::CommonCoreState,
     session::MissingPermissions,
     vendor::microchip::sequences::atsam::SwdSequenceShim,
 };
@@ -345,7 +345,8 @@ impl Pic32cmPl10 {
     /// releasing BREXT0 without an application makes the device reset in a loop, where the core
     /// cannot be accessed either. The idle loop keeps the core accessible, also when it is
     /// resumed.
-    fn idle_in_sram(memory: &mut dyn ArmMemoryInterface) -> Result<(), ArmError> {
+    fn idle_in_sram(core: &mut ArmCoreInterface<'_>) -> Result<(), ArmError> {
+        let memory = core.memory();
         let reset_vector = memory.read_word_32(RESET_VECTOR)?;
         if reset_vector != 0xFFFF_FFFF {
             tracing::warn!(
@@ -357,11 +358,11 @@ impl Pic32cmPl10 {
         memory.write_word_32(IDLE_LOOP as u64, IDLE_LOOP_CODE)?;
         // CONTROL and PRIMASK: mask interrupts.
         let extra = CORTEX_M_CORE_REGISTERS.other_by_name("EXTRA").unwrap();
-        cortex_m::write_core_reg(memory, extra.into(), 1)?;
-        cortex_m::write_core_reg(memory, PC.into(), IDLE_LOOP)?;
+        core.write_core_reg(extra.into(), 1)?;
+        core.write_core_reg(PC.into(), IDLE_LOOP)?;
         // If the device resets later, for example after an application was flashed, the Boot
         // ROM starts the application instead of waiting for the debugger.
-        Self::release_brext(memory)
+        Self::release_brext(core.memory())
     }
 
     /// Run the core.
@@ -438,7 +439,9 @@ impl Pic32cmPl10 {
             if was_inaccessible {
                 tracing::debug!("PIC32CM PL10: restored debug access, there is no application");
             }
-            Self::idle_in_sram(&mut *memory)?;
+            let mut state = CommonCoreState::new(0);
+            let mut core = ArmCoreInterface::new(&mut *memory, &mut state);
+            Self::idle_in_sram(&mut core)?;
         } else {
             if was_inaccessible {
                 tracing::warn!(
@@ -461,9 +464,10 @@ impl Pic32cmPl10 {
     /// If there is no application that can be started, stay halted at the idle loop in SRAM
     /// instead. The breakpoint could not stop an invalid reset handler either, as breakpoints
     /// only match in the code region.
-    fn halt_in_flash(memory: &mut dyn ArmMemoryInterface) -> Result<(), ArmError> {
+    fn halt_in_flash(core: &mut ArmCoreInterface<'_>) -> Result<(), ArmError> {
+        let memory = core.memory();
         let Some(reset_handler) = Self::application_reset_handler(memory)? else {
-            return Self::idle_in_sram(memory);
+            return Self::idle_in_sram(core);
         };
         tracing::debug!("PIC32CM PL10: reset handler at {reset_handler:#010x}");
 
@@ -511,10 +515,8 @@ impl Pic32cmPl10 {
 
     /// Run the Boot ROM handshake on a device in CPU Reset Extension, then either halt at the
     /// reset handler or let the application run.
-    fn boot_from_reset_extension(
-        &self,
-        memory: &mut dyn ArmMemoryInterface,
-    ) -> Result<(), ArmError> {
+    fn boot_from_reset_extension(&self, core: &mut ArmCoreInterface<'_>) -> Result<(), ArmError> {
+        let memory = core.memory();
         if Self::reset_to_park(memory)? == 0 {
             return Err(sequence_error(
                 "The debug access level is 0, the device is locked. A chip erase unlocks it.",
@@ -522,10 +524,10 @@ impl Pic32cmPl10 {
         }
 
         if self.halt_after_reset.load(Ordering::Relaxed) {
-            Self::halt_in_flash(memory)
+            Self::halt_in_flash(core)
         } else if Self::application_reset_handler(memory)?.is_none() {
-            Self::idle_in_sram(memory)?;
-            Self::run(memory)
+            Self::idle_in_sram(core)?;
+            Self::run(core.memory())
         } else {
             Self::release_brext(memory)?;
             Self::run(memory)
@@ -727,12 +729,14 @@ impl ArmDebugSequence for Pic32cmPl10 {
         // nRESET was already released by `reset_hardware_assert`, the CPU is held in
         // CPU Reset Extension.
         let mut memory = probe.memory_interface(default_ap)?;
-        self.boot_from_reset_extension(&mut *memory)
+        let mut state = CommonCoreState::new(0);
+        let mut core = ArmCoreInterface::new(&mut *memory, &mut state);
+        self.boot_from_reset_extension(&mut core)
     }
 
     fn reset_catch_set(
         &self,
-        _core: &mut dyn ArmMemoryInterface,
+        _core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
@@ -742,10 +746,11 @@ impl ArmDebugSequence for Pic32cmPl10 {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         self.halt_after_reset.store(false, Ordering::Relaxed);
 
         let mut bp_ctrl = BpCtrl(0);
@@ -759,14 +764,15 @@ impl ArmDebugSequence for Pic32cmPl10 {
 
     fn reset_system(
         &self,
-        memory: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let (memory, state) = core.split();
         let ap = memory.fully_qualified_address();
         let interface = memory.get_arm_debug_interface()?;
         let mut memory = Self::reset_and_reconnect(interface, &ap)?;
-        self.boot_from_reset_extension(&mut *memory)
+        self.boot_from_reset_extension(&mut ArmCoreInterface::new(&mut *memory, state))
     }
 }
 

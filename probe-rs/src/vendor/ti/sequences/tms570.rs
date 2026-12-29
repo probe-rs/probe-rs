@@ -14,7 +14,7 @@ use crate::architecture::arm::core::armv7ar_debug_regs::Dbgdscr;
 use crate::architecture::arm::dp::{DebugPortError, DpAddress};
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{ArmDebugSequence, ArmDebugSequenceError};
-use crate::architecture::arm::{ArmError, Pins, traits::DebugPortWire};
+use crate::architecture::arm::{ArmCoreInterface, ArmError, Pins, traits::DebugPortWire};
 use crate::probe::WireProtocol;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -213,10 +213,11 @@ impl ArmDebugSequence for TMS570 {
 
     fn reset_catch_set(
         &self,
-        memory: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let memory = core.memory();
         let base_address = debug_base.ok_or(ArmError::NoArmTarget)?;
 
         TemporaryCore::new(memory, base_address).halted_access(|core| {
@@ -239,10 +240,11 @@ impl ArmDebugSequence for TMS570 {
 
     fn reset_catch_clear(
         &self,
-        memory: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let memory = core.memory();
         self.reset_catch.store(false, Ordering::Release);
         let base_address = debug_base.ok_or(ArmError::NoArmTarget)?;
 
@@ -262,10 +264,11 @@ impl ArmDebugSequence for TMS570 {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let base_address = debug_base.ok_or(ArmError::NoArmTarget)?;
 
         let mut core = TemporaryCore::new(interface, base_address);

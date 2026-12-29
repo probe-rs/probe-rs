@@ -6,9 +6,8 @@ use probe_rs_target::CoreType;
 use crate::{
     MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
         armv7m::Demcr,
-        memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, cortex_m_core_start},
     },
 };
@@ -64,10 +63,11 @@ impl ArmDebugSequence for Va416xx {
     /// the changes the code from the NVM made.
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         use crate::architecture::arm::core::armv7m::{Aircr, Dhcsr};
         // Check if the previous code requested a halt before reset
         let demcr = Demcr(interface.read_word_32(Demcr::get_mmio_address())?);

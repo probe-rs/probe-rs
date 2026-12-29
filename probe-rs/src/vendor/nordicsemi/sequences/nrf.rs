@@ -2,7 +2,7 @@
 
 use crate::{
     architecture::arm::{
-        ApAddress, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+        ApAddress, ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
         core::armv7m::Dhcsr,
         dp::DpAddress,
         memory::ArmMemoryInterface,
@@ -490,10 +490,11 @@ fn initialize_core_access<T: Nrf + ?Sized>(
 impl<T: Nrf> ArmDebugSequence for T {
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: crate::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let reset_result = self.reset_core(interface, core_type, debug_base);
         if let Err(post_reset_error) = self.post_reset(interface) {
             if reset_result.is_ok() {

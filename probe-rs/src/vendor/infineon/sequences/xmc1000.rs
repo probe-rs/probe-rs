@@ -22,9 +22,8 @@ use probe_rs_target::CoreType;
 use crate::{
     MemoryMappedRegister, RegisterId,
     architecture::arm::{
-        ArmError,
+        ArmCoreInterface, ArmError,
         armv6m::{Demcr, Dhcsr},
-        core::cortex_m,
         memory::ArmMemoryInterface,
         sequences::ArmDebugSequence,
     },
@@ -70,7 +69,8 @@ fn set_halted(interface: &mut dyn ArmMemoryInterface, halted: bool) -> Result<()
 
 /// Position the (halted) core at the application entry point without a system
 /// reset: load SP and PC from the application vector table.
-fn position_at_app_entry(interface: &mut dyn ArmMemoryInterface) -> Result<(), ArmError> {
+fn position_at_app_entry(core: &mut ArmCoreInterface<'_>) -> Result<(), ArmError> {
+    let interface = core.memory();
     let initial_sp = interface.read_word_32(APP_VECTOR_TABLE)?;
     let reset_vector = interface.read_word_32(APP_VECTOR_TABLE + 4)?;
 
@@ -80,10 +80,10 @@ fn position_at_app_entry(interface: &mut dyn ArmMemoryInterface) -> Result<(), A
         reset_vector
     );
 
-    cortex_m::write_core_reg(interface, RegisterId(REGSEL_SP), initial_sp)?;
-    cortex_m::write_core_reg(interface, RegisterId(REGSEL_PC), reset_vector)?;
+    core.write_core_reg(RegisterId(REGSEL_SP), initial_sp)?;
+    core.write_core_reg(RegisterId(REGSEL_PC), reset_vector)?;
     // Set the T-bit so the core stays in Thumb state after resuming.
-    cortex_m::write_core_reg(interface, RegisterId(REGSEL_XPSR), 0x0100_0000)?;
+    core.write_core_reg(RegisterId(REGSEL_XPSR), 0x0100_0000)?;
 
     Ok(())
 }
@@ -91,10 +91,11 @@ fn position_at_app_entry(interface: &mut dyn ArmMemoryInterface) -> Result<(), A
 impl ArmDebugSequence for XMC1000 {
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         tracing::trace!("performing XMC1000 ResetCatchSet");
 
         // `reset_system` halts the core without a system reset, so no reset
@@ -110,10 +111,11 @@ impl ArmDebugSequence for XMC1000 {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         tracing::trace!("performing XMC1000 ResetCatchClear");
 
         // No reset vector catch is used; make sure none is left armed.
@@ -128,17 +130,19 @@ impl ArmDebugSequence for XMC1000 {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         tracing::trace!("performing XMC1000 ResetSystem");
 
         let halt_after_reset = self.halt_after_reset.swap(false, Ordering::Relaxed);
 
         // DCRSR/DCRDR transfers require a halted core.
         set_halted(interface, true)?;
-        position_at_app_entry(interface)?;
+        position_at_app_entry(core)?;
+        let interface = core.memory();
 
         if halt_after_reset {
             // Leave the core halted at the application entry; a later resume

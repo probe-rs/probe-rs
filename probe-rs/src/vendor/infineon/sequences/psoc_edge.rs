@@ -9,7 +9,8 @@ use probe_rs_target::{Chip, CoreType};
 
 use crate::{
     architecture::arm::{
-        ApV2Address, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ApV2Address, ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess,
+        FullyQualifiedApAddress,
         armv8m::Dhcsr,
         dp::{Ctrl, DpAddress, DpRegister},
         memory::ArmMemoryInterface,
@@ -331,10 +332,11 @@ impl ArmDebugSequence for PsocEdge {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let ap = interface.fully_qualified_address();
 
         if ap == self.cm55_ap {
@@ -472,10 +474,11 @@ impl ArmDebugSequence for PsocEdge {
 
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         use crate::architecture::arm::armv8m::Demcr;
 
         let ap = core.fully_qualified_address();
@@ -503,10 +506,11 @@ impl ArmDebugSequence for PsocEdge {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         use crate::architecture::arm::armv8m::Demcr;
 
         let ap = core.fully_qualified_address();

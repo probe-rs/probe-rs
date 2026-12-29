@@ -11,7 +11,7 @@ use probe_rs_target::{CoreType, MemoryRegion};
 use crate::{
     Error, MemoryMappedRegister, Session, Target,
     architecture::arm::{
-        ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
+        ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress, Pins,
         core::{armv7m::Demcr, cortex_m::Dhcsr},
         memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, CoreContext, DebugFlashSequence},
@@ -113,10 +113,11 @@ impl Gd32H7Sequence {
 impl ArmDebugSequence for Gd32H7Sequence {
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         if !matches!(
             core_type,
             CoreType::Armv6m | CoreType::Armv7m | CoreType::Armv7em | CoreType::Armv8m

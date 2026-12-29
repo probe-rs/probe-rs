@@ -67,11 +67,10 @@ use probe_rs_target::{Chip, CoreType};
 use crate::{
     MemoryMappedRegister,
     architecture::arm::{
-        ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
+        ArmCoreInterface, ArmDebugInterface, ArmError, DapAccess, FullyQualifiedApAddress,
         ap::{ApRegister, CSW, DRW, IDR, TAR},
         armv7m::{Aircr, Demcr, Dhcsr},
         dp::{Abort, DpAddress, DpRegister},
-        memory::ArmMemoryInterface,
         sequences::{ArmDebugSequence, CoreContext, DefaultArmSequence},
     },
     config::MemoryApExt,
@@ -861,10 +860,11 @@ impl ArmDebugSequence for N32H7xx {
 
     fn reset_system(
         &self,
-        interface: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let interface = core.memory();
         let ap = interface.fully_qualified_address();
 
         // `reset_and_halt` sets DEMCR.VC_CORERESET, `Core::reset` does not.

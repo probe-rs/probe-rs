@@ -3,7 +3,9 @@
 use crate::architecture::arm::armv7m::{Aircr, Dhcsr, FpCtrl, FpRev1CompX, FpRev2CompX};
 use crate::architecture::arm::memory::ArmMemoryInterface;
 use crate::architecture::arm::sequences::{ArmDebugSequence, ArmDebugSequenceError};
-use crate::architecture::arm::{ArmDebugInterface, ArmError, FullyQualifiedApAddress};
+use crate::architecture::arm::{
+    ArmCoreInterface, ArmDebugInterface, ArmError, FullyQualifiedApAddress,
+};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::thread;
@@ -99,7 +101,7 @@ impl ArmDebugSequence for XMC4000 {
 
     fn reset_catch_set(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         core_type: probe_rs_target::CoreType,
         debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
@@ -127,7 +129,7 @@ impl ArmDebugSequence for XMC4000 {
             }
 
             // See if we halted
-            match spin_until_core_is_halted(core, Duration::from_millis(3)) {
+            match spin_until_core_is_halted(core.memory(), Duration::from_millis(3)) {
                 Err(ArmError::Timeout) => {
                     // We missed the boat
                     tracing::info!("Core did not halt after cold boot; performing a warm reset");
@@ -147,6 +149,8 @@ impl ArmDebugSequence for XMC4000 {
                 }
             }
         }
+
+        let core = core.memory();
 
         // We need to find the "first instruction of the application code". The XMC4xxx system
         // software ("SSW") has a vector table at the start of boot ROM. XMC4700/XMC4800 reference
@@ -238,10 +242,11 @@ impl ArmDebugSequence for XMC4000 {
 
     fn reset_catch_clear(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         tracing::trace!("performing XMC4000 ResetCatchClear");
 
         // Grab the prior breakpoint state
@@ -275,10 +280,11 @@ impl ArmDebugSequence for XMC4000 {
 
     fn reset_system(
         &self,
-        core: &mut dyn ArmMemoryInterface,
+        core: &mut ArmCoreInterface<'_>,
         _core_type: probe_rs_target::CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
+        let core = core.memory();
         // XMC4700/XMC4800 reference manual v1.3 § 27.2.2.2:
         // > Since the Reset Status Information in register SCU.RSTSTAT is the accumulated reset
         // > type, it is necessary to clean the bitfield using the SCU register RSTCLR.RSCLR before
