@@ -703,7 +703,8 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         // Already read, can be accessed from the cache.
         match self.core.registers.get(register.into()) {
             Some(CachedValue::Known(value)) => {
-                return Ok(MaybeDeferredResultIndex::Value(value_to_u32(*value)));
+                let value = value_to_u32(*value);
+                return Ok(MaybeDeferredResultIndex::Value(value));
             }
             Some(CachedValue::Deferred(_)) => {
                 return Ok(MaybeDeferredResultIndex::Deferred(register));
@@ -1196,12 +1197,14 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             .registers
             .resolve(register.into(), |read| -> Result<_, XtensaError> {
                 let result = xdm.read_deferred_result(read)?;
-                Ok(RegisterValue::U32(result.into_u32()))
+                let value = RegisterValue::U32(result.into_u32());
+                Ok(value)
             })
             .unwrap_or_else(|| {
                 panic!("Register {register:?} is not in cache. This is a bug, please report it.")
             })?;
-        Ok(value_to_u32(value))
+        let value = value_to_u32(value);
+        Ok(value)
     }
 }
 

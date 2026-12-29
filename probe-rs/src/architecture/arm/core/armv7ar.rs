@@ -1204,6 +1204,11 @@ impl CoreDriver for Armv7ar<'_> {
         Ok(())
     }
 
+    fn write_is_exact(&self, address: RegisterId) -> bool {
+        // SP and LR are banked, and a CPSR write can switch the bank.
+        address.0 <= 12
+    }
+
     fn registers(&self) -> &'static CoreRegisters {
         match self.state.fp_reg_count {
             16 => &AARCH32_WITH_FP_16_CORE_REGISTERS,

@@ -1033,7 +1033,10 @@ impl<'state> RiscvCommunicationInterface<'state> {
             return Ok(None);
         }
         match self.core.registers.known(regno) {
-            Some(RegisterValue::U32(value)) if !is_64_bit => Ok(Some(u64::from(value))),
+            Some(RegisterValue::U32(value)) if !is_64_bit => {
+                let value = u64::from(value);
+                Ok(Some(value))
+            }
             Some(RegisterValue::U64(value)) if is_64_bit => Ok(Some(value)),
             _ => {
                 self.write_back_gpr(regno)?;

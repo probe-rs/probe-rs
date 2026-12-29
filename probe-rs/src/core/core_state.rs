@@ -417,7 +417,8 @@ impl CombinedCoreState {
 
         interface.attach_core(&mut self.common);
 
-        Ok(Core::new(target, Xtensa::new(interface, state, sequence)?))
+        let driver = Xtensa::new(interface, state, sequence)?;
+        Ok(Core::new(target, driver))
     }
 
     /// Get the memory AP for this core.

@@ -122,9 +122,7 @@ pub(crate) trait CoreDriver: MemoryInterface {
     }
 
     /// Whether the register reads back as it was written, and a write changes no other register.
-    fn write_is_exact(&self, _address: RegisterId) -> bool {
-        false
-    }
+    fn write_is_exact(&self, address: RegisterId) -> bool;
 
     /// Returns the state of the core that is the same for every architecture.
     fn common_state(&self) -> &CommonCoreState;
@@ -307,8 +305,11 @@ impl<'probe> Core<'probe> {
     /// Check if the core is halted. If the core does not halt on its own,
     /// a [`DebugProbeError::Timeout`](crate::probe::DebugProbeError::Timeout) error will be returned.
     pub fn core_halted(&mut self) -> Result<bool, Error> {
-        let halted = self.inner.core_halted()?;
-        Ok(halted && !self.resume_from_false_halt()?)
+        if !self.inner.core_halted()? {
+            return Ok(false);
+        }
+        let resumed = self.resume_from_false_halt()?;
+        Ok(!resumed)
     }
 
     /// Resumes the core if it halted on an instruction that no breakpoint is set on. Returns
@@ -813,14 +814,10 @@ impl<'probe> Core<'probe> {
     }
 
     pub(crate) fn reset_catch_clear(&mut self) -> Result<(), Error> {
-        // The debug sequence can write registers.
-        self.inner.common_state_mut().registers.forget_clean();
         self.inner.reset_catch_clear()
     }
 
     pub(crate) fn debug_core_stop(&mut self) -> Result<(), Error> {
-        // The debug sequence can write registers.
-        self.inner.common_state_mut().registers.forget_clean();
         self.inner.debug_core_stop()
     }
 
@@ -841,7 +838,6 @@ impl<'probe> Core<'probe> {
 
     /// Spill registers into memory.
     pub fn spill_registers(&mut self) -> Result<(), Error> {
-        self.inner.common_state_mut().registers.forget_clean();
         self.inner.spill_registers()
     }
 }

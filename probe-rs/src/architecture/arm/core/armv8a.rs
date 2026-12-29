@@ -1229,6 +1229,12 @@ impl CoreDriver for Armv8a<'_> {
         Ok(())
     }
 
+    fn write_is_exact(&self, address: RegisterId) -> bool {
+        // X0 to X30, or R0 to R12: SP and LR are banked in the 32-bit state.
+        let last_register = if self.state.is_64_bit { 30 } else { 12 };
+        address.0 <= last_register
+    }
+
     fn registers(&self) -> &'static CoreRegisters {
         if self.state.is_64_bit {
             &AARCH64_CORE_REGISTERS
