@@ -247,6 +247,11 @@ impl CombinedCoreState {
         self.arch.jtag_tap_index()
     }
 
+    /// The state that a debug interface of this core works with.
+    pub(crate) fn common_mut(&mut self) -> &mut CommonCoreState {
+        &mut self.common
+    }
+
     pub(crate) fn is_arm_core(&self) -> bool {
         matches!(self.arch, ArchCoreState::Arm { .. })
     }
@@ -262,6 +267,17 @@ impl CombinedCoreState {
             XtensaDebugInterfaceState::new((&options.core_properties).try_into()?)
                 .with_skip_bulk_write_status(options.skip_bulk_write_status),
         )
+    }
+
+    /// Forgets the register values that were read from `cores`, because the caller can change them.
+    /// The core with the index `except` keeps its values, and every core keeps the values that were
+    /// not written back.
+    pub(crate) fn forget_registers(cores: &mut [Self], except: Option<usize>) {
+        for (index, core) in cores.iter_mut().enumerate() {
+            if Some(index) != except {
+                core.common.registers.forget_clean();
+            }
+        }
     }
 
     pub(crate) fn attach_arm<'probe>(
@@ -377,19 +393,19 @@ impl CombinedCoreState {
         interface
             .memory_access_config()
             .set_target_overrides(&options.memory_access);
+        interface.attach_core(&mut self.common);
 
-        let common = &mut self.common;
         Ok(if *is_64_bit {
-            Core::new(target, Riscv64::new(interface, state, common, sequence)?)
+            Core::new(target, Riscv64::new(interface, state, sequence)?)
         } else {
-            Core::new(target, Riscv32::new(interface, state, common, sequence)?)
+            Core::new(target, Riscv32::new(interface, state, sequence)?)
         })
     }
 
     pub(crate) fn attach_xtensa<'probe>(
         &'probe mut self,
         target: &'probe Target,
-        interface: XtensaCommunicationInterface<'probe>,
+        mut interface: XtensaCommunicationInterface<'probe>,
     ) -> Result<Core<'probe>, Error> {
         let ArchCoreState::Xtensa {
             sequence, state, ..
@@ -399,11 +415,9 @@ impl CombinedCoreState {
         };
         let sequence = sequence.clone();
 
-        let common = &mut self.common;
-        Ok(Core::new(
-            target,
-            Xtensa::new(interface, state, common, sequence)?,
-        ))
+        interface.attach_core(&mut self.common);
+
+        Ok(Core::new(target, Xtensa::new(interface, state, sequence)?))
     }
 
     /// Get the memory AP for this core.

@@ -408,22 +408,20 @@ impl<'probe> Armv7ar<'probe> {
 
     fn reset_register_cache(&mut self) {
         self.state.stepped_thumb_address = None;
-        self.state.register_cache = vec![None; 51];
+        self.common.registers.discard();
     }
 
     /// Saves the registers that a write-back overwrites, and returns the order to write the
     /// registers in.
     fn prepare_writeback(&mut self) -> Result<impl Iterator<Item = u16> + use<>, Error> {
         // A CPSR write leaves the restart address undefined until the PC is written.
-        if matches!(self.state.register_cache[16], Some((_, true)))
-            && let Some(pc) = &mut self.state.register_cache[15]
-        {
-            pc.1 = true;
+        if self.common.registers.is_dirty(XPSR.id()) {
+            self.prepare_for_clobber(PC.id().0)?;
         }
 
-        let is_dirty = |reg: &Option<(RegisterValue, bool)>| matches!(reg, Some((_, true)));
-        let through_r0 = self.state.register_cache[15..=50].iter().any(is_dirty);
-        let through_r1 = self.state.register_cache[17..=48].iter().any(is_dirty);
+        let is_dirty = |reg: u16| self.common.registers.is_dirty(RegisterId(reg));
+        let through_r0 = (15..=50).any(is_dirty);
+        let through_r1 = (17..=48).any(is_dirty);
         if through_r0 {
             self.prepare_for_clobber(0)?;
         }
@@ -432,8 +430,8 @@ impl<'probe> Armv7ar<'probe> {
         }
 
         // The floating point registers are only accessible while FPEXC.EN is set.
-        let enables_fpu = match self.state.register_cache[50] {
-            Some((RegisterValue::U32(fpexc), _)) => fpexc & (1 << 30) != 0,
+        let enables_fpu = match self.common.registers.known(RegisterId(50)) {
+            Some(RegisterValue::U32(fpexc)) => fpexc & (1 << 30) != 0,
             _ => false,
         };
         let (fpexc_first, fpexc_last) = if enables_fpu {
@@ -517,8 +515,9 @@ impl<'probe> Armv7ar<'probe> {
         let writeback_iter = self.prepare_writeback()?;
 
         for i in writeback_iter {
-            if let Some((val, writeback)) = self.state.register_cache[i as usize]
-                && writeback
+            let register = RegisterId(i);
+            if self.common.registers.is_dirty(register)
+                && let Some(val) = self.common.registers.known(register)
             {
                 match i {
                     0..=14 => {
@@ -572,17 +571,10 @@ impl<'probe> Armv7ar<'probe> {
     }
 
     /// Save `r<n>` if needed before it gets clobbered by instruction execution
-    fn prepare_for_clobber(&mut self, reg: usize) -> Result<(), Error> {
-        if let Some(val) = &mut self.state.register_cache[reg] {
-            // Mark cached reg as needing writeback before clobbering it
-            val.1 = true;
-        } else {
-            // cache reg since we're going to clobber it
-            let val: u32 = self.read_core_reg(RegisterId(reg as u16))?.try_into()?;
-
-            // Mark reg as needing writeback
-            self.state.register_cache[reg] = Some((val.into(), true));
-        }
+    fn prepare_for_clobber(&mut self, reg: u16) -> Result<(), Error> {
+        let register = RegisterId(reg);
+        self.read_core_reg(register)?;
+        self.common.registers.mark_dirty(register);
 
         Ok(())
     }
@@ -1082,10 +1074,8 @@ impl CoreDriver for Armv7ar<'_> {
         let reg_num = address.0;
 
         // check cache
-        if (reg_num as usize) < self.state.register_cache.len()
-            && let Some(cached_result) = self.state.register_cache[reg_num as usize]
-        {
-            return Ok(cached_result.0);
+        if let Some(value) = self.common.registers.known(address) {
+            return Ok(value);
         }
 
         // Generate instruction to extract register
@@ -1184,7 +1174,7 @@ impl CoreDriver for Armv7ar<'_> {
         };
 
         if let Ok(value) = result {
-            self.state.register_cache[reg_num as usize] = Some((value, false));
+            self.common.registers.store(address, value);
 
             Ok(value)
         } else {
@@ -1195,16 +1185,18 @@ impl CoreDriver for Armv7ar<'_> {
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
         let reg_num = address.0;
 
-        if (reg_num as usize) >= self.state.register_cache.len() {
+        if reg_num > 50 {
             return Err(Error::Arm(
                 Armv7arError::InvalidRegisterNumber(reg_num).into(),
             ));
         }
         if address == XPSR.id() && self.common.status.is_halted() {
-            // Cache the PC, it can not be read after CPSR is written.
-            self.read_core_reg(self.program_counter().id())?;
+            // The PC can not be read after CPSR is written.
+            let pc = self.program_counter().id();
+            self.read_core_reg(pc)?;
+            self.common.registers.mark_dirty(pc);
         }
-        self.state.register_cache[reg_num as usize] = Some((value, true));
+        self.common.registers.store_dirty(address, value);
         if address == self.program_counter().id() && self.common.status.is_halted() {
             self.common.pc_written = true;
         }
@@ -1295,7 +1287,7 @@ impl CoreDriver for Armv7ar<'_> {
     fn core_halted(&mut self) -> Result<bool, Error> {
         let halted = core_halted(&mut *self.memory, self.base_address)?;
         if !halted {
-            self.common.end_halt();
+            self.common.set_not_halted();
             self.state.at_semihosting_call = false;
             self.reset_register_cache();
         }
@@ -1372,7 +1364,7 @@ impl CoreDriver for Armv7ar<'_> {
 
             // Write r0 to CPSR: msr cpsr_fsxc, r0
             self.write_cpsr_from_r0()?;
-            self.state.register_cache[16] = None;
+            self.common.registers.discard_register(XPSR.id());
 
             // Set PC to LR (return address)
             self.write_core_reg(self.program_counter().into(), lr.into())?;
@@ -1455,7 +1447,6 @@ impl CoreDriver for Armv7ar<'_> {
         self.wait_for_core_halted(timeout)?;
 
         self.reset_register_cache();
-        self.common.end_halt();
 
         self.state.at_semihosting_call = false;
 
@@ -2628,11 +2619,12 @@ mod test {
         )
         .unwrap();
 
-        armv7ar.state.register_cache[14] = Some((0x1234_u32.into(), true));
+        let lr = RegisterId(14);
+        armv7ar.common.registers.store_dirty(lr, 0x1234_u32.into());
 
         assert_eq!(CoreStatus::Running, armv7ar.status().unwrap());
         // The core left the halt without the debugger, so its registers changed.
-        assert!(armv7ar.state.register_cache[14].is_none());
+        assert!(armv7ar.common.registers.get(lr).is_none());
     }
 
     #[test]
@@ -2835,6 +2827,40 @@ mod test {
             RegisterValue::from(REG_VALUE),
             armv7ar.read_core_reg(XPSR.id()).unwrap()
         );
+    }
+
+    #[test]
+    fn armv7a_cpsr_write_keeps_the_pc() {
+        const PC_VALUE: u32 = 0x1000;
+
+        let mut probe = MockProbe::new(TEST_BASE_ADDRESS);
+        let mut state = CortexARState::new();
+        let mut common = CommonCoreState::for_test(CoreStatus::Unknown);
+
+        add_status_expectations(&mut probe, true);
+        add_vector_catch_expectations(&mut probe);
+        add_enable_itr_expectations(&mut probe);
+        add_read_reg_expectations(&mut probe, 0, 0);
+        add_read_fp_count_expectations(&mut probe);
+        add_read_pc_expectations(&mut probe, PC_VALUE);
+
+        let mut armv7ar = Armv7ar::new(
+            Box::new(probe),
+            &mut state,
+            &mut common,
+            TEST_BASE_ADDRESS,
+            DefaultArmSequence::create(),
+            CoreType::Armv7a,
+        )
+        .unwrap();
+
+        let thumb_state = RegisterValue::U32(1 << 5);
+        armv7ar.write_core_reg(XPSR.id(), thumb_state).unwrap();
+        armv7ar.common.registers.forget_clean();
+
+        // The core reports another PC once CPSR changed, so this must not read it again.
+        let pc = armv7ar.read_core_reg(PC.id()).unwrap();
+        assert_eq!(pc, RegisterValue::U32(PC_VALUE));
     }
 
     #[test]

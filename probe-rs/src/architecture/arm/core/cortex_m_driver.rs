@@ -254,6 +254,11 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         }
     }
 
+    fn write_is_exact(&self, address: RegisterId) -> bool {
+        // SP is MSP or PSP, and CONTROL selects which. The special registers have reserved bits.
+        matches!(address.0, 0..=12 | 14 | 64..=95)
+    }
+
     fn registers(&self) -> &'static CoreRegisters {
         V::registers(self.state.fp_present, self.security)
     }
@@ -370,7 +375,6 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     fn reset(&mut self) -> Result<(), Error> {
         self.state.clear_pending_step();
-        self.common.end_halt();
 
         clear_step_before_reset(&mut *self.memory, false)?;
 
@@ -389,7 +393,6 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         // This will halt the core after reset.
         self.reset_catch_set()?;
         self.state.clear_pending_step();
-        self.common.end_halt();
 
         clear_step_before_reset(&mut *self.memory, true)?;
 
@@ -457,8 +460,6 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         }
 
         let pc = self.read_core_reg(self.program_counter().into())?;
-
-        self.common.end_halt();
 
         Ok(CoreInformation { pc: pc.try_into()? })
     }

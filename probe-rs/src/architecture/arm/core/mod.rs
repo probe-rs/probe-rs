@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CoreStatus, Error, HaltReason, InstructionSet,
-    core::{BreakpointCause, CommonCoreState, CoreDriver, RegisterValue},
+    core::{BreakpointCause, CommonCoreState, CoreDriver},
     memory_mapped_bitfield_register,
 };
 
@@ -174,8 +174,6 @@ impl CortexMState {
     fn forget_debug_state(&mut self, common: &mut CommonCoreState) {
         self.hw_breakpoints_enabled = false;
         common.set_status(CoreStatus::Unknown);
-        // The core was reset, so its program counter no longer holds the written value.
-        common.end_halt();
         self.pending_step = false;
     }
 
@@ -221,8 +219,6 @@ pub struct CortexARState {
     // Is the core currently in a 64-bit mode?
     is_64_bit: bool,
 
-    register_cache: Vec<Option<(RegisterValue, bool)>>,
-
     // Number of floating point registers
     fp_reg_count: usize,
 
@@ -243,7 +239,6 @@ impl CortexARState {
         Self {
             initialized: false,
             is_64_bit: false,
-            register_cache: vec![],
             fp_reg_count: 0,
             stepped_thumb_address: None,
             at_semihosting_call: false,

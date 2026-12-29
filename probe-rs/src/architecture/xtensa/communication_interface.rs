@@ -15,9 +15,9 @@ use crate::{
             CpuRegister, FpRegister, Register, SpecialRegister, UserRegister,
             instruction::Instruction,
         },
-        register_cache::RegisterCache,
         xdm::{DebugStatus, XdmState},
     },
+    core::{CommonCoreState, CoreStateRef, RegisterValue, register_cache::CachedValue},
     memory::{Operation, OperationKind},
     probe::{CommandResult, DebugProbeError, Handle},
 };
@@ -127,15 +127,9 @@ impl DebugLevel {
 /// Xtensa interface state.
 #[derive(Default)]
 pub(super) struct XtensaInterfaceState {
-    /// The register cache.
-    pub(super) register_cache: RegisterCache,
-
     /// Whether the core is halted.
     // This roughly relates to Core Debug States (true = Running, false = [Stopped, Stepping])
     pub(super) is_halted: bool,
-
-    /// Whether `CPENABLE` was overwritten to allow access to coprocessor registers.
-    coprocessors_enabled: bool,
 }
 
 /// Properties of a memory region.
@@ -323,6 +317,25 @@ pub struct XtensaCommunicationInterface<'probe> {
     pub xdm: Xdm<'probe>,
     pub(super) state: &'probe mut XtensaInterfaceState,
     core_properties: &'probe mut XtensaCoreProperties,
+
+    /// The state of the core. A dirty register is one that debug access overwrote.
+    pub(super) core: CoreStateRef<'probe>,
+}
+
+impl Drop for XtensaCommunicationInterface<'_> {
+    fn drop(&mut self) {
+        // A core of the session keeps its saved registers until it resumes.
+        let CoreStateRef::Detached(core) = &self.core else {
+            return;
+        };
+        if core.registers.dirty_registers().next().is_none() {
+            return;
+        }
+        let restored = self.restore_registers().and_then(|()| self.xdm.execute());
+        if let Err(error) = restored {
+            tracing::warn!("Failed to restore the registers of the core: {error}");
+        }
+    }
 }
 
 impl<'probe> XtensaCommunicationInterface<'probe> {
@@ -342,7 +355,13 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             xdm,
             state: interface_state,
             core_properties,
+            core: CoreStateRef::detached(),
         }
+    }
+
+    /// Uses the state of `core` from now on.
+    pub(crate) fn attach_core(&mut self, core: &'probe mut CommonCoreState) {
+        self.core = CoreStateRef::Core(core);
     }
 
     /// Access the properties of the CPU core.
@@ -362,7 +381,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
 
     /// Enter debug mode.
     pub fn enter_debug_mode(&mut self) -> Result<(), XtensaError> {
-        self.clear_register_cache();
+        self.core.registers.discard();
         self.xdm.enter_debug_mode()?;
 
         self.state.is_halted = self.xdm.status()?.stopped();
@@ -555,7 +574,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         // doesn't crash.
         self.restore_registers()?;
         // We also need to clear the register cache, as the CPU will likely change the registers.
-        self.clear_register_cache();
+        self.core.registers.discard();
 
         tracing::debug!("Resuming core");
         self.state.is_halted = false;
@@ -574,7 +593,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         const SCRATCH_REGISTER: CpuRegister = CpuRegister::A3;
 
         self.ensure_register_saved(SCRATCH_REGISTER)?;
-        self.state.register_cache.mark_dirty(SCRATCH_REGISTER);
+        self.core.registers.mark_dirty(SCRATCH_REGISTER);
 
         self.schedule_write_cpu_register(SCRATCH_REGISTER, value)?;
 
@@ -621,15 +640,13 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         if !self.has_fpu() {
             return Err(XtensaError::RegisterNotAvailable);
         }
-        if self.state.coprocessors_enabled {
+        // A dirty CPENABLE is overwritten.
+        if self.core.registers.is_dirty(SpecialRegister::CpEnable) {
             return Ok(());
         }
 
         self.ensure_register_saved(SpecialRegister::CpEnable)?;
-        self.state
-            .register_cache
-            .mark_dirty(SpecialRegister::CpEnable);
-        self.state.coprocessors_enabled = true;
+        self.core.registers.mark_dirty(SpecialRegister::CpEnable);
 
         self.schedule_write_via_scratch(u32::MAX, |scratch| {
             Instruction::Wsr(SpecialRegister::CpEnable, scratch)
@@ -683,14 +700,20 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         register: impl Into<Register>,
     ) -> Result<MaybeDeferredResultIndex, XtensaError> {
         let register = register.into();
-        if let Some(value) = self.state.register_cache.original_value_of(register) {
-            // Already read, can be accessed from the cache.
-            return Ok(value);
+        // Already read, can be accessed from the cache.
+        match self.core.registers.get(register.into()) {
+            Some(CachedValue::Known(value)) => {
+                return Ok(MaybeDeferredResultIndex::Value(value_to_u32(*value)));
+            }
+            Some(CachedValue::Deferred(_)) => {
+                return Ok(MaybeDeferredResultIndex::Deferred(register));
+            }
+            None => {}
         }
 
         let reader = self.schedule_read_register_uncached(register)?;
 
-        self.state.register_cache.store_deferred(register, reader);
+        self.core.registers.store_deferred(register.into(), reader);
         Ok(MaybeDeferredResultIndex::Deferred(register))
     }
 
@@ -728,7 +751,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             }
 
             self.ensure_register_saved(cpu_register)?;
-            self.state.register_cache.mark_dirty(cpu_register);
+            self.core.registers.mark_dirty(cpu_register);
 
             self.xdm.schedule_execute_instruction(read_instruction);
         }
@@ -763,7 +786,9 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             self.enable_coprocessors()?;
         }
 
-        self.state.register_cache.store(register, value);
+        self.core
+            .registers
+            .store(register.into(), RegisterValue::U32(value));
 
         match register {
             Register::Cpu(register) => self.schedule_write_cpu_register(register, value),
@@ -816,29 +841,22 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             |r: &Register| r.is_cpu_register(),
         ];
         for filter in filters {
-            // Clone the list of saved registers so we can iterate over it, but code may still save
-            // new registers. We can't take it otherwise the restore loop would unnecessarily save
-            // registers.
-            let dirty_regs = self
-                .state
-                .register_cache
-                .iter()
-                .filter(|(r, entry)| entry.is_dirty() && filter(r))
-                .map(|(r, _)| r)
-                .collect::<Vec<_>>();
+            // Restoring a register can save a scratch register, so look for dirty registers again
+            // for each filter.
+            let mut dirty_regs = self
+                .core
+                .registers
+                .dirty_registers()
+                .map(Register::try_from)
+                .collect::<Result<Vec<_>, _>>()?;
+            dirty_regs.retain(filter);
 
             for register in dirty_regs {
-                let restore_value = self
-                    .state
-                    .register_cache
-                    .resolved_original_value_of(register, &mut self.xdm)
-                    .unwrap_or_else(|| panic!("Saved register {register:?} is not in the cache. This is a bug, please report it."))?;
+                let restore_value = self.cached_register(register)?;
 
                 self.schedule_write_register_untyped(register, restore_value)?;
             }
         }
-
-        self.state.coprocessors_enabled = false;
 
         Ok(())
     }
@@ -1143,7 +1161,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
 
     /// Reset and halt the target.
     pub fn reset_and_halt(&mut self, timeout: Duration) -> Result<(), XtensaError> {
-        self.clear_register_cache();
+        self.core.registers.discard();
         self.xdm.reset_and_halt()?;
         self.wait_for_core_halted(timeout)?;
 
@@ -1160,17 +1178,39 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         Ok(())
     }
 
-    pub(crate) fn clear_register_cache(&mut self) {
-        self.state.register_cache = RegisterCache::new();
-        self.state.coprocessors_enabled = false;
-    }
-
     pub(crate) fn read_deferred_result(
         &mut self,
         result: MaybeDeferredResultIndex,
     ) -> Result<u32, XtensaError> {
-        self.state.register_cache.resolve(result, &mut self.xdm)
+        match result {
+            MaybeDeferredResultIndex::Value(value) => Ok(value),
+            MaybeDeferredResultIndex::Deferred(register) => self.cached_register(register),
+        }
     }
+
+    /// Returns the value of a register that is in the cache.
+    fn cached_register(&mut self, register: Register) -> Result<u32, XtensaError> {
+        let xdm = &mut self.xdm;
+        let value = self
+            .core
+            .registers
+            .resolve(register.into(), |read| -> Result<_, XtensaError> {
+                let result = xdm.read_deferred_result(read)?;
+                Ok(RegisterValue::U32(result.into_u32()))
+            })
+            .unwrap_or_else(|| {
+                panic!("Register {register:?} is not in cache. This is a bug, please report it.")
+            })?;
+        Ok(value_to_u32(value))
+    }
+}
+
+/// Unwraps a value that this module put in the register cache.
+fn value_to_u32(value: RegisterValue) -> u32 {
+    let RegisterValue::U32(value) = value else {
+        unreachable!("Xtensa registers are 32 bits wide");
+    };
+    value
 }
 
 impl MemoryInterface for XtensaCommunicationInterface<'_> {
@@ -1535,7 +1575,7 @@ impl MemoryAccess for FastMemoryAccess {
     ) -> Result<(), XtensaError> {
         // Write aligned address to the scratch register
         interface.schedule_write_cpu_register(CpuRegister::A3, address)?;
-        interface.state.register_cache.mark_dirty(CpuRegister::A3);
+        interface.core.registers.mark_dirty(CpuRegister::A3);
 
         // Read from address in the scratch register
         interface
@@ -1551,7 +1591,7 @@ impl MemoryAccess for FastMemoryAccess {
         address: u32,
     ) -> Result<(), XtensaError> {
         interface.schedule_write_cpu_register(CpuRegister::A3, address)?;
-        interface.state.register_cache.mark_dirty(CpuRegister::A3);
+        interface.core.registers.mark_dirty(CpuRegister::A3);
 
         interface
             .xdm
@@ -1647,7 +1687,7 @@ impl MemoryAccess for SlowMemoryAccess {
     ) -> Result<Handle<CommandResult>, XtensaError> {
         if !self.address_written {
             interface.schedule_write_cpu_register(CpuRegister::A3, self.current_address)?;
-            interface.state.register_cache.mark_dirty(CpuRegister::A3);
+            interface.core.registers.mark_dirty(CpuRegister::A3);
             self.current_offset = 0;
             self.address_written = true;
         }
@@ -1661,7 +1701,7 @@ impl MemoryAccess for SlowMemoryAccess {
             ));
         self.current_offset += 4;
 
-        interface.state.register_cache.mark_dirty(CpuRegister::A4);
+        interface.core.registers.mark_dirty(CpuRegister::A4);
 
         if self.current_offset == 1024 {
             // The maximum offset for L32I is 1020, so we need to
@@ -1688,10 +1728,10 @@ impl MemoryAccess for SlowMemoryAccess {
     ) -> Result<(), XtensaError> {
         // Store address and data
         interface.schedule_write_cpu_register(CpuRegister::A3, self.current_address)?;
-        interface.state.register_cache.mark_dirty(CpuRegister::A3);
+        interface.core.registers.mark_dirty(CpuRegister::A3);
 
         interface.schedule_write_cpu_register(CpuRegister::A4, data)?;
-        interface.state.register_cache.mark_dirty(CpuRegister::A4);
+        interface.core.registers.mark_dirty(CpuRegister::A4);
 
         // Increment address
         self.current_address += 4;
