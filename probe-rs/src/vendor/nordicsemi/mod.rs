@@ -15,7 +15,9 @@ use crate::{
     config::{DebugSequence, Registry},
     vendor::{
         Vendor,
-        nordicsemi::sequences::{nrf52::Nrf52, nrf53::Nrf5340, nrf91::Nrf9120, nrf91::Nrf9160},
+        nordicsemi::sequences::{
+            nrf51::Nrf51, nrf52::Nrf52, nrf53::Nrf5340, nrf91::Nrf9120, nrf91::Nrf9160,
+        },
     },
 };
 
@@ -31,6 +33,8 @@ impl Vendor for NordicSemi {
     fn try_create_debug_sequence(&self, chip: &Chip) -> Option<DebugSequence> {
         let sequence = if chip.name.starts_with("nRF5340") {
             DebugSequence::Arm(Nrf5340::create_for_chip(chip))
+        } else if chip.name.starts_with("nRF51") {
+            DebugSequence::Arm(Nrf51::create())
         } else if chip.name.starts_with("nRF52") {
             DebugSequence::Arm(Nrf52::create())
         } else if chip.name.starts_with("nRF9160") {
