@@ -1,6 +1,9 @@
 use probe_rs::{CoreType, InstructionSet};
 
-use super::TargetDescription;
+use probe_rs_rpc::chip::{GenericRegion, MemoryRegion, RamRegion};
+use probe_rs_rpc::info::WireFlashSector;
+
+use super::{TargetDescription, gdb_memory_map_from_wire};
 
 #[test]
 fn test_target_description_microbit() {
@@ -27,4 +30,29 @@ fn test_target_with_features() {
     let description = target_desc.get_target_xml();
 
     insta::assert_snapshot!(description);
+}
+
+#[test]
+fn test_memory_map_covers_all_addresses() {
+    let ram = MemoryRegion::Ram(RamRegion {
+        name: None,
+        range: (0x2000_0000, 0x2001_0000),
+        cores: vec![],
+        access: None,
+    });
+    let peripheral_rom = MemoryRegion::Generic(GenericRegion {
+        name: None,
+        range: (0x4010_0000, 0x4011_0000),
+        cores: vec![],
+        access: None,
+    });
+    let flash = WireFlashSector {
+        start: 0x0800_0000,
+        length: 0x4_0000,
+        blocksize: 0x800,
+    };
+
+    let map = gdb_memory_map_from_wire(&[ram, peripheral_rom], &[flash], CoreType::Armv7em, 32);
+
+    insta::assert_snapshot!(map);
 }

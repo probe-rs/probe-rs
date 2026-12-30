@@ -4,6 +4,8 @@ pub(crate) use data::{GdbRegisterSource, TargetDescription, build_target_descrip
 #[cfg(test)]
 mod test;
 
+use std::ops::Range;
+
 use super::RuntimeTarget;
 use super::utils::copy_range_to_buf;
 use probe_rs::CoreType;
@@ -98,11 +100,16 @@ impl MemoryMap for RuntimeTarget {
     }
 }
 
-fn full_ram_memory_map(address_size: usize) -> String {
-    let length = match address_size {
+/// The size of the address space. The 64-bit size does not fit, so its last address is left out.
+fn address_space_size(address_size: usize) -> u64 {
+    match address_size {
         64 => u64::MAX,
-        _ => u32::MAX as u64,
-    };
+        _ => 1 << 32,
+    }
+}
+
+fn full_ram_memory_map(address_size: usize) -> String {
+    let length = address_space_size(address_size);
 
     format!(
         r#"<?xml version="1.0"?>
@@ -111,6 +118,26 @@ fn full_ram_memory_map(address_size: usize) -> String {
 <memory type="ram" start="0x0" length="{length:#x}"/>
 </memory-map>"#
     )
+}
+
+/// Adds an entry of the given kind for every part of `range` that has no entry yet.
+fn fill_gaps(entries: &mut Vec<(Range<u64>, String)>, range: Range<u64>, kind: &str) {
+    entries.sort_by_key(|(range, _)| range.start);
+
+    let mut gaps = Vec::new();
+    let mut start = range.start;
+    for (entry, _) in entries.iter() {
+        gaps.push(start..entry.start.min(range.end));
+        start = start.max(entry.end);
+    }
+    gaps.push(start..range.end);
+
+    for gap in gaps.into_iter().filter(|gap| !gap.is_empty()) {
+        let start = gap.start;
+        let length = gap.end - gap.start;
+        let entry = format!(r#"<memory type="{kind}" start="{start:#x}" length="{length:#x}"/>\n"#);
+        entries.push((gap, entry));
+    }
 }
 
 fn gdb_memory_map_from_wire(
@@ -134,34 +161,38 @@ fn gdb_memory_map_from_wire(
 "#
     .to_owned();
 
-    let has_flash = !flash_sectors.is_empty();
-    for region in memory_map {
-        let region_kind = match region {
-            MemoryRegion::Ram(_) => "ram",
-            MemoryRegion::Generic(_) => "rom",
-            MemoryRegion::Nvm(_) => {
-                if has_flash {
-                    continue;
-                } else {
-                    "rom"
-                }
-            }
-        };
-        let range = region.address_range();
-        let start = range.start;
-        let length = range.end - range.start;
-        xml_map.push_str(&format!(
-            r#"<memory type="{region_kind}" start="{start:#x}" length="{length:#x}"/>\n"#
-        ));
-    }
-
+    let mut entries = Vec::new();
     for sector in flash_sectors {
-        xml_map.push_str(&format!(
+        let entry = format!(
             r#"<memory type="flash" start="{start:#x}" length="{length:#x}"><property name="blocksize">{blocksize:#x}</property></memory>\n"#,
             start = sector.start,
             length = sector.length,
             blocksize = sector.blocksize,
-        ));
+        );
+        entries.push((sector.start..sector.start + sector.length, entry));
+    }
+
+    for region in memory_map {
+        let kind = match region {
+            MemoryRegion::Ram(_) => "ram",
+            MemoryRegion::Generic(_) | MemoryRegion::Nvm(_) => "rom",
+        };
+        fill_gaps(&mut entries, region.address_range(), kind);
+    }
+
+    // GDB refuses to access addresses that are not in the map, and writes software breakpoints into
+    // `ram`. Only the Cortex-M ranges that are not executable by default become `ram`: peripherals,
+    // external devices and the system area.
+    if primary_core_type.is_cortex_m() {
+        fill_gaps(&mut entries, 0x4000_0000..0x6000_0000, "ram");
+        fill_gaps(&mut entries, 0xA000_0000..0x1_0000_0000, "ram");
+    }
+    // GDB can read `rom`, and uses hardware breakpoints there.
+    fill_gaps(&mut entries, 0..address_space_size(address_size), "rom");
+
+    entries.sort_by_key(|(range, _)| range.start);
+    for (_, entry) in entries {
+        xml_map.push_str(&entry);
     }
 
     xml_map.push_str(r#"</memory-map>"#);

@@ -1,0 +1,8 @@
+---
+source: probe-rs-tools/src/bin/probe-rs/cmd/gdb_server/target/desc/test.rs
+expression: map
+---
+<?xml version="1.0"?>
+<!DOCTYPE memory-map PUBLIC "+//IDN gnu.org//DTD GDB Memory Map V1.0//EN" "http://sourceware.org/gdb/gdb-memory-map.dtd">
+<memory-map>
+<memory type="rom" start="0x0" length="0x8000000"/>\n<memory type="flash" start="0x8000000" length="0x40000"><property name="blocksize">0x800</property></memory>\n<memory type="rom" start="0x8040000" length="0x17fc0000"/>\n<memory type="ram" start="0x20000000" length="0x10000"/>\n<memory type="rom" start="0x20010000" length="0x1fff0000"/>\n<memory type="ram" start="0x40000000" length="0x100000"/>\n<memory type="rom" start="0x40100000" length="0x10000"/>\n<memory type="ram" start="0x40110000" length="0x1fef0000"/>\n<memory type="rom" start="0x60000000" length="0x40000000"/>\n<memory type="ram" start="0xa0000000" length="0x60000000"/>\n</memory-map>
