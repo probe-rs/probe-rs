@@ -9,7 +9,7 @@ use super::receive_buffer::ReceiveBuffer;
 use super::{IcdiError, IcdiFactory, decode_hex};
 
 use crate::probe::{
-    DebugProbeError, DebugProbeInfo, DebugProbeSelector, ProbeCreationError,
+    DebugProbeError, DebugProbeInfo, DebugProbeSelector, ProbeCreationError, UsbLocation,
     list::{ProbeListItem, usb_probe_accessibility},
     usb_util::InterfaceExt,
 };
@@ -44,7 +44,8 @@ pub fn list_icdi_devices() -> Vec<ProbeListItem> {
                 &IcdiFactory,
                 Some(INTERFACE_NR),
                 false,
-            );
+            )
+            .with_usb_location(UsbLocation::of(&device));
             ProbeListItem {
                 info,
                 accessibility: usb_probe_accessibility(&device),

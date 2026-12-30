@@ -192,10 +192,30 @@ pub struct UsbSelector {
     pub interface: Option<u8>,
     /// The serial number of the debug probe to be used.
     pub serial_number: Option<String>,
-    /// USB bus ID and device address, if known. Parsing a string never sets it.
+    /// The USB port that the probe is plugged into, if known. Parsing a string never sets it.
     ///
     /// See [`UsbProbeInfo::usb_location`](crate::probe::UsbProbeInfo::usb_location).
-    pub usb_location: Option<(String, u8)>,
+    pub usb_location: Option<UsbLocation>,
+}
+
+/// A physical USB port of the host. A device keeps it when it resets or is plugged in again.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UsbLocation {
+    /// The bus, as the operating system names it.
+    pub bus: String,
+    /// The port on the root hub, followed by the port on each hub on the way to the device.
+    pub ports: Vec<u8>,
+}
+
+impl UsbLocation {
+    /// Returns the USB port of `device`. Windows does not know the port of every device.
+    pub fn of(device: &DeviceInfo) -> Option<Self> {
+        let ports = device.port_chain().to_vec();
+        (!ports.is_empty()).then(|| UsbLocation {
+            bus: device.bus_id().to_string(),
+            ports,
+        })
+    }
 }
 
 impl UsbSelector {
@@ -214,8 +234,9 @@ impl UsbSelector {
             )
         }
 
-        if let Some((bus_id, device_address)) = &self.usb_location
-            && (bus_id.as_str(), *device_address) != (info.bus_id(), info.device_address())
+        if let Some(location) = &self.usb_location
+            && (location.bus.as_str(), location.ports.as_slice())
+                != (info.bus_id(), info.port_chain())
         {
             return false;
         }
