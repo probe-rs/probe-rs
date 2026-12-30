@@ -31,6 +31,7 @@ fn full(word: u32, address: u64) -> Flow {
     const JALR: u32 = 0x67;
     const JAL: u32 = 0x6f;
     const SYSTEM: u32 = 0x73;
+    const ECALL: u32 = 0x0000_0073;
     // The custom opcodes, which hold vendor extensions such as hardware loops.
     const CUSTOM: [u32; 4] = [0x0b, 0x2b, 0x5b, 0x7b];
 
@@ -54,8 +55,11 @@ fn full(word: u32, address: u64) -> Flow {
         }
         // A call, a return or an indirect jump.
         JAL | JALR => Flow::Other,
-        // `ecall`, `ebreak`, `mret`, `wfi` and the other privileged instructions. The other
-        // `funct3` values are CSR accesses.
+        // The trap handler returns to the next instruction. The debugger can't unwind out of the
+        // trap vector, so a step must not single-step into it.
+        SYSTEM if word == ECALL => Flow::Next,
+        // `ebreak`, `mret`, `wfi` and the other privileged instructions. The other `funct3` values
+        // are CSR accesses.
         SYSTEM if funct3 == 0 => Flow::Other,
         _ if CUSTOM.contains(&opcode) => Flow::Other,
         _ => Flow::Next,
@@ -163,6 +167,15 @@ mod test {
         assert_eq!(flow(&[0x82, 0x80], 0x40800814), (2, Flow::Other));
         // `ebreak` (`c.ebreak`)
         assert_eq!(flow(&[0x02, 0x90], 0x42012376), (2, Flow::Other));
+        // `ebreak`
+        assert_eq!(flow(&[0x73, 0x00, 0x10, 0x00], 0), (4, Flow::Other));
+        // `mret`
+        assert_eq!(flow(&[0x73, 0x00, 0x20, 0x30], 0), (4, Flow::Other));
+    }
+
+    #[test]
+    fn ecall_goes_on() {
+        assert_eq!(flow(&[0x73, 0x00, 0x00, 0x00], 0), (4, Flow::Next));
     }
 
     #[test]
