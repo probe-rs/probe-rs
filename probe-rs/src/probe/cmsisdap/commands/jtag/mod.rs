@@ -143,6 +143,7 @@ impl BufferedJtagSequence {
 
 struct JtagBuffer {
     packet_size: usize,
+    complete_bytes: usize,
     current_sequence: Option<BufferedJtagSequence>,
     complete_sequences: Vec<BufferedJtagSequence>,
 }
@@ -151,12 +152,14 @@ impl JtagBuffer {
     fn new(packet_size: u16) -> Self {
         Self {
             packet_size: packet_size as usize,
+            complete_bytes: 0,
             current_sequence: None,
-            complete_sequences: Vec::with_capacity(packet_size as usize),
+            complete_sequences: Vec::with_capacity((packet_size as usize).min(MAX_SEQUENCES)),
         }
     }
 
-    /// Pushes a sequence, and moves the buffer into `requests` when it is full.
+    /// Pushes bits, coalescing into the open sequence when it fits and flushing into `requests`
+    /// before exceeding `self.packet_size` bytes or `MAX_SEQUENCES` sequences.
     fn push_into(
         &mut self,
         tms: bool,
@@ -164,9 +167,49 @@ impl JtagBuffer {
         tdo_capture: bool,
         requests: &mut Vec<SequenceRequest>,
     ) -> Result<(), DebugProbeError> {
-        self.push_sequence(tms, data, tdo_capture)?;
-        if self.should_flush() {
-            requests.extend(self.take_request()?);
+        let mut remaining = data;
+        while !remaining.is_empty() {
+            if let Some(seq) = &mut self.current_sequence
+                && seq.tms == tms
+                && seq.tdo_capture == tdo_capture
+                && seq.data.len() < MAX_SEQUENCE_BITS
+            {
+                let take = remaining.len().min(MAX_SEQUENCE_BITS - seq.data.len());
+                let grown_size = 1 + (seq.data.len() + take).div_ceil(8);
+                if 1 + self.complete_bytes + grown_size <= self.packet_size {
+                    seq.data.extend_from_bitslice(&remaining[..take]);
+                    remaining = &remaining[take..];
+                    continue;
+                }
+            }
+
+            let take = remaining.len().min(MAX_SEQUENCE_BITS);
+            let added_size = 1 + take.div_ceil(8);
+            let current_bytes = self
+                .current_sequence
+                .as_ref()
+                .map_or(0, BufferedJtagSequence::size);
+            let sequences =
+                self.complete_sequences.len() + usize::from(self.current_sequence.is_some());
+
+            if sequences > 0
+                && (sequences >= MAX_SEQUENCES
+                    || 1 + self.complete_bytes + current_bytes + added_size > self.packet_size)
+            {
+                requests.extend(self.take_request()?);
+            }
+
+            if let Some(complete) = self.current_sequence.take() {
+                self.complete_bytes += complete.size();
+                self.complete_sequences.push(complete);
+            }
+
+            self.current_sequence = Some(BufferedJtagSequence {
+                tdo_capture,
+                tms,
+                data: remaining[..take].to_bitvec(),
+            });
+            remaining = &remaining[take..];
         }
         Ok(())
     }
@@ -178,6 +221,7 @@ impl JtagBuffer {
         {
             self.complete_sequences.push(seq);
         }
+        self.complete_bytes = 0;
 
         if self.complete_sequences.is_empty() {
             return Ok(None);
@@ -196,54 +240,6 @@ impl JtagBuffer {
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(Some(SequenceRequest::new(sequences)?))
-    }
-
-    fn total_buffer_bytes(&self) -> usize {
-        1 + 1
-            + self
-                .complete_sequences
-                .iter()
-                .map(|s| s.size())
-                .sum::<usize>()
-            + self.current_sequence.as_ref().map_or(0, |s| s.size())
-    }
-
-    fn push_sequence(
-        &mut self,
-        tms: bool,
-        data: &BitSlice,
-        tdo_capture: bool,
-    ) -> Result<(), DebugProbeError> {
-        if data.is_empty() {
-            return Ok(());
-        }
-
-        if let Some(seq) = &mut self.current_sequence {
-            if seq.tms == tms
-                && seq.tdo_capture == tdo_capture
-                && seq.data.len() + data.len() <= MAX_SEQUENCE_BITS
-            {
-                seq.data.extend_from_bitslice(data);
-                return Ok(());
-            }
-            let complete = self.current_sequence.take().expect("sequence present");
-            self.complete_sequences.push(complete);
-        }
-
-        self.current_sequence = Some(BufferedJtagSequence {
-            tdo_capture,
-            tms,
-            data: data.to_bitvec(),
-        });
-        Ok(())
-    }
-
-    fn should_flush(&self) -> bool {
-        // Checked after each push, so leave room for one more full sequence.
-        let sequences =
-            self.complete_sequences.len() + usize::from(self.current_sequence.is_some());
-        self.total_buffer_bytes() + MAX_SEQUENCE_BITS.div_ceil(8) > self.packet_size
-            || sequences >= MAX_SEQUENCES
     }
 }
 
@@ -283,52 +279,98 @@ pub(crate) mod decoder {
 
 #[cfg(test)]
 mod tests {
-    use super::{JtagBuffer, MAX_SEQUENCE_BITS};
+    use super::{JtagBuffer, MAX_SEQUENCE_BITS, MAX_SEQUENCES};
     use crate::probe::cmsisdap::commands::Request;
     use bitvec::vec::BitVec;
 
-    /// Takes the buffered request, serializes it into `packet_size` bytes, and returns the
-    /// number of bytes written. Building the request checks the sequence count.
-    fn flush(buffer: &mut JtagBuffer, packet_size: usize) -> usize {
-        buffer.take_request().unwrap().map_or(0, |request| {
-            request.to_bytes(&mut vec![0u8; packet_size]).unwrap()
-        })
-    }
-
-    /// `should_flush` is checked after each push, so it must trigger while one
-    /// more full sequence still fits, and before the request holds more
-    /// sequences than its count byte can describe. Mixed widths matter: uniform
-    /// widths pass at some packet sizes by luck.
+    /// Mixed sequence widths must never overflow `packet_size` or `MAX_SEQUENCES`.
     #[test]
     fn flushed_buffer_fits_packet() {
-        for packet_size in [64u16, 128, 256, 512, 1024] {
+        for packet_size in [63u16, 64, 128, 256, 512, 1023, 1024] {
             for widths in [
                 [MAX_SEQUENCE_BITS, MAX_SEQUENCE_BITS],
                 [1, 1],
                 [1, MAX_SEQUENCE_BITS],
                 [32, MAX_SEQUENCE_BITS],
+                [7, 13],
             ] {
                 let mut buffer = JtagBuffer::new(packet_size);
-                for i in 0..400 {
+                let mut requests = Vec::new();
+                for i in 0..600 {
                     // Alternating TMS keeps each push a separate sequence.
                     let tms = i % 2 == 0;
                     let data = BitVec::repeat(tms, widths[i % 2]);
-                    buffer.push_sequence(tms, &data, false).unwrap();
-                    if buffer.should_flush() {
-                        let written = flush(&mut buffer, packet_size as usize);
-                        assert!(
-                            written <= packet_size as usize,
-                            "{packet_size}-byte packet, widths {widths:?}: wrote {written}"
-                        );
-                    }
+                    buffer
+                        .push_into(tms, &data, i % 3 != 0, &mut requests)
+                        .unwrap();
                 }
-                let written = flush(&mut buffer, packet_size as usize);
-                assert!(
-                    written <= packet_size as usize,
-                    "{packet_size}-byte packet, widths {widths:?}: wrote {written} at the end"
-                );
+                requests.extend(buffer.take_request().unwrap());
+
+                for request in &requests {
+                    let mut raw = vec![0u8; usize::from(packet_size)];
+                    let written = request.to_bytes(&mut raw).unwrap();
+                    assert!(
+                        written <= usize::from(packet_size),
+                        "{packet_size}-byte packet, widths {widths:?}: wrote {written}"
+                    );
+                    assert!((1..=MAX_SEQUENCES).contains(&usize::from(raw[0])));
+                }
             }
         }
+    }
+
+    #[test]
+    fn packs_tail_sequences_in_64_byte_hid_packet() {
+        // 64-byte HID packet -> 63-byte JTAG payload: 1 count byte + 31 * 2 B = 63 B.
+        let mut buffer = JtagBuffer::new(63);
+        let mut requests = Vec::new();
+        for i in 0..32 {
+            let tms = i % 2 == 0;
+            buffer
+                .push_into(tms, &BitVec::repeat(tms, 1), false, &mut requests)
+                .unwrap();
+        }
+        requests.extend(buffer.take_request().unwrap());
+
+        assert_eq!(requests.len(), 2);
+        let mut raw = [0u8; 63];
+        assert_eq!(requests[0].to_bytes(&mut raw).unwrap(), 63);
+        assert_eq!(raw[0], 31);
+        assert_eq!(requests[1].to_bytes(&mut raw).unwrap(), 3);
+        assert_eq!(raw[0], 1);
+    }
+
+    #[test]
+    fn coalesces_255th_sequence_before_splitting() {
+        let mut buffer = JtagBuffer::new(1023);
+        let mut requests = Vec::new();
+        for i in 0..254 {
+            let tms = i % 2 == 0;
+            buffer
+                .push_into(tms, &BitVec::repeat(tms, 1), true, &mut requests)
+                .unwrap();
+        }
+        for _ in 0..4 {
+            buffer
+                .push_into(true, &BitVec::repeat(true, 16), true, &mut requests)
+                .unwrap();
+        }
+        assert!(requests.is_empty());
+
+        buffer
+            .push_into(false, &BitVec::repeat(false, 1), true, &mut requests)
+            .unwrap();
+        assert_eq!(requests.len(), 1);
+
+        let mut raw = vec![0u8; 1023];
+        assert_eq!(requests[0].to_bytes(&mut raw).unwrap(), 518);
+        assert_eq!(usize::from(raw[0]), MAX_SEQUENCES);
+        assert_eq!(raw[509], 0xC0);
+        assert_eq!(&raw[510..518], &[0xFF; 8]);
+
+        let second = buffer.take_request().unwrap().unwrap();
+        assert_eq!(second.to_bytes(&mut raw).unwrap(), 3);
+        assert_eq!(raw[0], 1);
     }
 }
 
