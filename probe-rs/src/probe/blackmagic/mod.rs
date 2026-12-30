@@ -1658,6 +1658,14 @@ impl ProbeFactory for BlackMagicProbeFactory {
         }
         probes
     }
+
+    fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
+        let DebugProbeSelector::Tcp(address) = selector else {
+            return None;
+        };
+        let normalized = DebugProbeSelector::Tcp(address.normalized(None));
+        (address.driver == DRIVER).then_some(normalized)
+    }
 }
 
 /// The listing of the probe at `address`, a TCP probe that cannot be enumerated.

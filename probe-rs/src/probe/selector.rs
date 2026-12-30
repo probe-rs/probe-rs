@@ -1,11 +1,8 @@
-use std::{
-    fmt,
-    hash::{Hash, Hasher},
-};
+use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::probe::{DebugProbeInfo, ProbeTransport, cmsisdap, usb_util::to_hex, xvc};
+use crate::probe::{DRIVERS, DebugProbeInfo, ProbeTransport, usb_util::to_hex};
 
 use nusb::DeviceInfo;
 
@@ -66,43 +63,34 @@ pub enum DebugProbeSelector {
 impl DebugProbeSelector {
     /// Check if the given probe info matches this selector.
     pub fn matches_probe(&self, info: &DebugProbeInfo) -> bool {
-        match self {
+        match self.normalized() {
             DebugProbeSelector::Usb(selector) => selector.matches_probe(info),
-            DebugProbeSelector::Tcp(address) => {
-                matches!(&info.transport, ProbeTransport::Tcp(info) if info == address)
-            }
-            DebugProbeSelector::Unix(address) => {
-                matches!(&info.transport, ProbeTransport::Unix(info) if info == address)
-            }
-            DebugProbeSelector::Device(address) => {
-                matches!(&info.transport, ProbeTransport::Device(info) if info == address)
-            }
+            selector => selector == DebugProbeSelector::from(info).normalized(),
         }
     }
 
     /// Returns whether every probe that `probe` selects matches this selector.
     pub fn matches_selector(&self, probe: &DebugProbeSelector) -> bool {
-        match (self, probe) {
+        match (self.normalized(), probe.normalized()) {
             (DebugProbeSelector::Usb(selector), DebugProbeSelector::Usb(probe)) => {
-                selector.matches_selector(probe)
+                selector.matches_selector(&probe)
             }
-            (DebugProbeSelector::Tcp(address), DebugProbeSelector::Tcp(probe)) => address == probe,
-            (DebugProbeSelector::Unix(address), DebugProbeSelector::Unix(probe)) => {
-                address == probe
-            }
-            (DebugProbeSelector::Device(address), DebugProbeSelector::Device(probe)) => {
-                address == probe
-            }
-            _ => false,
+            (selector, probe) => selector == probe,
         }
+    }
+
+    /// Returns the spelling that the driver of this selector compares.
+    fn normalized(&self) -> DebugProbeSelector {
+        DRIVERS
+            .read()
+            .iter()
+            .find_map(|driver| driver.normalize_selector(self))
+            .unwrap_or_else(|| self.clone())
     }
 }
 
 /// A probe reached over TCP: the driver that speaks its protocol, and its address.
-///
-/// Two addresses are equal if they have the same driver, host and port, also if only one of them
-/// names the default port of the driver. Host names are not looked up.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TcpAddress {
     /// The name of the driver, as in `cmsis-dap`.
     pub driver: String,
@@ -126,49 +114,22 @@ impl TcpAddress {
         })
     }
 
-    fn endpoint(&self) -> TcpEndpoint<'_> {
-        let split = self.address.rsplit_once(':');
-        let split = split.and_then(|(host, port)| port.parse().ok().map(|port| (host, port)));
-        let (host, port) = match split {
-            Some((host, port)) => (host, Some(port)),
-            None => (self.address.as_str(), default_tcp_port(&self.driver)),
-        };
-        TcpEndpoint {
-            driver: &self.driver,
-            host: host.to_ascii_lowercase(),
-            port,
+    /// Returns this address with the host in lower case, and with `default_port` if it names no
+    /// port. For the [`normalize_selector`] of a driver whose addresses are `host` or `host:port`.
+    ///
+    /// [`normalize_selector`]: crate::probe::ProbeFactory::normalize_selector
+    pub fn normalized(&self, default_port: Option<u16>) -> TcpAddress {
+        let mut address = self.address.to_ascii_lowercase();
+        let has_port = address
+            .rsplit_once(':')
+            .is_some_and(|(_, port)| port.parse::<u16>().is_ok());
+        if !has_port && let Some(port) = default_port {
+            address = format!("{address}:{port}");
         }
-    }
-}
-
-impl PartialEq for TcpAddress {
-    fn eq(&self, other: &Self) -> bool {
-        self.endpoint() == other.endpoint()
-    }
-}
-
-impl Eq for TcpAddress {}
-
-impl Hash for TcpAddress {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.endpoint().hash(state);
-    }
-}
-
-/// A [`TcpAddress`] with one spelling for each host and port.
-#[derive(PartialEq, Eq, Hash)]
-struct TcpEndpoint<'a> {
-    driver: &'a str,
-    host: String,
-    /// `None` if the address has no port and the driver has no default.
-    port: Option<u16>,
-}
-
-fn default_tcp_port(driver: &str) -> Option<u16> {
-    match driver {
-        cmsisdap::tcp::DRIVER => Some(cmsisdap::tcp::DEFAULT_PORT),
-        xvc::DRIVER => Some(xvc::DEFAULT_PORT),
-        _ => None,
+        TcpAddress {
+            driver: self.driver.clone(),
+            address,
+        }
     }
 }
 
@@ -651,23 +612,26 @@ mod test {
     }
 
     #[test]
-    fn spellings_of_one_tcp_endpoint_are_equal() {
+    fn spellings_of_one_tcp_address_match() {
         let selector = |s: &str| s.parse::<DebugProbeSelector>().unwrap();
         for (a, b) in [
             ("tcp://cmsis-dap@Host", "tcp://cmsis-dap@host:4441"),
             ("tcp://xvc@host", "tcp://xvc@host:2542"),
             ("tcp://cmsis-dap@[::1]", "tcp://cmsis-dap@[::1]:4441"),
             ("tcp://blackmagic@HOST:2022", "tcp://blackmagic@host:2022"),
+            ("tcp://glasgow@HOST:2022", "tcp://glasgow@host:2022"),
         ] {
-            assert_eq!(selector(a), selector(b));
+            assert!(selector(a).matches_selector(&selector(b)), "{a} and {b}");
         }
         for (a, b) in [
             ("tcp://cmsis-dap@host", "tcp://cmsis-dap@host:2542"),
             ("tcp://cmsis-dap@host:4441", "tcp://xvc@host:4441"),
             ("tcp://cmsis-dap@host", "tcp://cmsis-dap@other"),
             ("tcp://blackmagic@host", "tcp://blackmagic@host:2022"),
+            // Only the driver knows which spellings are the same.
+            ("tcp://unknown@Host", "tcp://unknown@host"),
         ] {
-            assert_ne!(selector(a), selector(b));
+            assert!(!selector(a).matches_selector(&selector(b)), "{a} and {b}");
         }
     }
 

@@ -14,8 +14,6 @@
 
 mod protocol;
 
-pub(super) use protocol::DEFAULT_PORT;
-
 use std::sync::Arc;
 
 use protocol::XvcDevice;
@@ -42,7 +40,7 @@ use crate::{
 };
 
 /// The driver name in a `tcp://` selector.
-pub(super) const DRIVER: &str = "xvc";
+const DRIVER: &str = "xvc";
 
 /// A factory for creating [`XvcProbe`] instances.
 #[derive(Debug)]
@@ -86,6 +84,14 @@ impl ProbeFactory for XvcFactory {
         }
 
         Vec::new()
+    }
+
+    fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
+        let DebugProbeSelector::Tcp(address) = selector else {
+            return None;
+        };
+        let normalized = DebugProbeSelector::Tcp(address.normalized(Some(protocol::DEFAULT_PORT)));
+        (address.driver == DRIVER).then_some(normalized)
     }
 }
 

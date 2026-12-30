@@ -2,7 +2,7 @@
 mod arm;
 mod cmsis_swd;
 mod commands;
-pub(super) mod tcp;
+mod tcp;
 mod tools;
 
 pub use commands::{VendorCommandId, general::info::Capabilities};
@@ -149,6 +149,14 @@ impl ProbeFactory for CmsisDapFactory {
             .into_iter()
             .filter(|probe| selector.is_none_or(|s| s.matches_probe(&probe.info)))
             .collect()
+    }
+
+    fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
+        let DebugProbeSelector::Tcp(address) = selector else {
+            return None;
+        };
+        let normalized = DebugProbeSelector::Tcp(address.normalized(Some(tcp::DEFAULT_PORT)));
+        (address.driver == tcp::DRIVER).then_some(normalized)
     }
 }
 

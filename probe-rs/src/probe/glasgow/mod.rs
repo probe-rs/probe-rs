@@ -87,6 +87,14 @@ impl ProbeFactory for GlasgowFactory {
 
         vec![]
     }
+
+    fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
+        let DebugProbeSelector::Tcp(address) = selector else {
+            return None;
+        };
+        let normalized = DebugProbeSelector::Tcp(address.normalized(None));
+        (address.driver == DRIVER).then_some(normalized)
+    }
 }
 
 /// The driver name in a `tcp://` or `unix://` selector.
