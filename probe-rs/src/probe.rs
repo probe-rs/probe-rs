@@ -41,7 +41,7 @@ use crate::config::registry::Registry;
 use crate::{Error, Permissions, Session};
 use bitvec::slice::BitSlice;
 use common::ScanChainError;
-use parking_lot::RwLock;
+use parking_lot::RecursiveRwLock;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::fmt;
@@ -73,7 +73,8 @@ pub use swd::{
 /// lower than 1.4V, if at all measurable.
 const LOW_TARGET_VOLTAGE_WARNING_THRESHOLD: f32 = 1.4;
 
-static DRIVERS: LazyLock<RwLock<Vec<&'static dyn ProbeFactory>>> = LazyLock::new(|| {
+// Recursive: a driver compares selectors, which needs all drivers, while a lister holds the lock.
+static DRIVERS: LazyLock<RecursiveRwLock<Vec<&'static dyn ProbeFactory>>> = LazyLock::new(|| {
     let probes: Vec<&'static dyn ProbeFactory> = vec![
         &blackmagic::BlackMagicProbeFactory,
         // Before CMSIS-DAP, which also opens the XDS110.
@@ -90,7 +91,7 @@ static DRIVERS: LazyLock<RwLock<Vec<&'static dyn ProbeFactory>>> = LazyLock::new
         &ti_icdi::IcdiFactory,
     ];
 
-    RwLock::new(probes)
+    RecursiveRwLock::new(probes)
 });
 
 pub(crate) fn register_probe_factory(factory: &'static dyn ProbeFactory) {
@@ -822,6 +823,19 @@ pub trait ProbeFactory: std::any::Any + std::fmt::Display + std::fmt::Debug + Sy
                     .is_none_or(|s| s.matches_probe(&probe.info))
             })
             .collect()
+    }
+
+    /// Returns the one spelling that stands for all spellings of `selector`, for example with the
+    /// default port of a TCP address. Returns `None` if the selector is for another driver, or if
+    /// it has only one spelling.
+    ///
+    /// The result leaves out the parts that a USB `selector` leaves out. The other parts are as the
+    /// driver lists them.
+    ///
+    /// probe-rs compares selectors with this spelling, but opens a probe with the original one.
+    /// This does not access the probe or the network.
+    fn normalize_selector(&self, _selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
+        None
     }
 }
 

@@ -85,6 +85,16 @@ impl ProbeFactory for XvcFactory {
 
         Vec::new()
     }
+
+    fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
+        match selector {
+            DebugProbeSelector::Tcp(address) if address.driver == DRIVER => {
+                let address = address.normalized(Some(protocol::DEFAULT_PORT));
+                Some(DebugProbeSelector::Tcp(address))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The address of the XVC server a selector names (`tcp://xvc@ADDRESS`), if it names one.

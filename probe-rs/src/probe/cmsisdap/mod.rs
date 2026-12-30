@@ -154,6 +154,16 @@ impl ProbeFactory for CmsisDapFactory {
             .filter(|probe| selector.is_none_or(|s| s.matches_probe(&probe.info)))
             .collect()
     }
+
+    fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
+        match selector {
+            DebugProbeSelector::Tcp(address) if address.driver == tcp::DRIVER => {
+                let address = address.normalized(Some(tcp::DEFAULT_PORT));
+                Some(DebugProbeSelector::Tcp(address))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The address of the TCP probe a selector names (`tcp://cmsis-dap@ADDRESS`), if it names one.

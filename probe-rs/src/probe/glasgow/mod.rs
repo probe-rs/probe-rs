@@ -84,6 +84,16 @@ impl ProbeFactory for GlasgowFactory {
             accessibility: usb_probe_accessibility(&device),
         }]
     }
+
+    fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
+        match selector {
+            DebugProbeSelector::Tcp(address) if address.driver == DRIVER => {
+                let address = address.normalized(None);
+                Some(DebugProbeSelector::Tcp(address))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The driver name in a `tcp://` or `unix://` selector.

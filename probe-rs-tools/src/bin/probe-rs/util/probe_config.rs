@@ -61,7 +61,7 @@ impl<'de> Deserialize<'de> for ProbeConfigs {
                     "Invalid probe selector `{key}` in `probes`: {error}"
                 ))
             })?;
-            if let Some(other) = keys.insert(selector.clone(), key.clone()) {
+            if let Some(other) = keys.insert(selector.normalized(), key.clone()) {
                 return Err(serde::de::Error::custom(format!(
                     "`probes` has two entries for the same probes: `{other}` and `{key}`. Use the same spelling in all configuration files."
                 )));
@@ -451,6 +451,15 @@ mod tests {
             speed = 1
 
             ["1A86:55DD"]
+            speed = 2
+            "#
+        ));
+        assert!(is_rejected(
+            r#"
+            ["tcp://cmsis-dap@host"]
+            speed = 1
+
+            ["tcp://cmsis-dap@HOST:4441"]
             speed = 2
             "#
         ));

@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::probe::{DebugProbeInfo, ProbeTransport, usb_util::to_hex};
+use crate::probe::{DRIVERS, DebugProbeInfo, ProbeTransport, usb_util::to_hex};
 
 use nusb::DeviceInfo;
 
@@ -63,35 +63,30 @@ pub enum DebugProbeSelector {
 impl DebugProbeSelector {
     /// Check if the given probe info matches this selector.
     pub fn matches_probe(&self, info: &DebugProbeInfo) -> bool {
-        match self {
+        match self.normalized() {
             DebugProbeSelector::Usb(selector) => selector.matches_probe(info),
-            DebugProbeSelector::Tcp(address) => {
-                matches!(&info.transport, ProbeTransport::Tcp(info) if info == address)
-            }
-            DebugProbeSelector::Unix(address) => {
-                matches!(&info.transport, ProbeTransport::Unix(info) if info == address)
-            }
-            DebugProbeSelector::Device(address) => {
-                matches!(&info.transport, ProbeTransport::Device(info) if info == address)
-            }
+            selector => selector == DebugProbeSelector::from(info).normalized(),
         }
     }
 
     /// Returns whether every probe that `probe` selects matches this selector.
     pub fn matches_selector(&self, probe: &DebugProbeSelector) -> bool {
-        match (self, probe) {
+        match (self.normalized(), probe.normalized()) {
             (DebugProbeSelector::Usb(selector), DebugProbeSelector::Usb(probe)) => {
-                selector.matches_selector(probe)
+                selector.matches_selector(&probe)
             }
-            (DebugProbeSelector::Tcp(address), DebugProbeSelector::Tcp(probe)) => address == probe,
-            (DebugProbeSelector::Unix(address), DebugProbeSelector::Unix(probe)) => {
-                address == probe
-            }
-            (DebugProbeSelector::Device(address), DebugProbeSelector::Device(probe)) => {
-                address == probe
-            }
-            _ => false,
+            (selector, probe) => selector == probe,
         }
+    }
+
+    /// Returns the one spelling that stands for all spellings of this selector. Its driver defines
+    /// it, see [`ProbeFactory::normalize_selector`](crate::probe::ProbeFactory::normalize_selector).
+    pub fn normalized(&self) -> DebugProbeSelector {
+        DRIVERS
+            .read()
+            .iter()
+            .find_map(|driver| driver.normalize_selector(self))
+            .unwrap_or_else(|| self.clone())
     }
 }
 
@@ -118,6 +113,24 @@ impl TcpAddress {
             driver: driver.to_string(),
             address: address.to_string(),
         })
+    }
+
+    /// Returns this address with the host in lower case, and with `default_port` if it names no
+    /// port. For the [`normalize_selector`] of a driver whose addresses are `host` or `host:port`.
+    ///
+    /// [`normalize_selector`]: crate::probe::ProbeFactory::normalize_selector
+    pub fn normalized(&self, default_port: Option<u16>) -> TcpAddress {
+        let mut address = self.address.to_ascii_lowercase();
+        let has_port = address
+            .rsplit_once(':')
+            .is_some_and(|(_, port)| port.parse::<u16>().is_ok());
+        if !has_port && let Some(port) = default_port {
+            address = format!("{address}:{port}");
+        }
+        TcpAddress {
+            driver: self.driver.clone(),
+            address,
+        }
     }
 }
 
@@ -475,7 +488,10 @@ pub enum DebugProbeSelectorParseError {
 
 #[cfg(test)]
 mod test {
-    use crate::probe::{DebugProbeSelector, DeviceAddress, TcpAddress, UnixAddress, UsbSelector};
+    use crate::probe::{
+        DebugProbeInfo, DebugProbeSelector, DeviceAddress, ProbeTransport, TcpAddress, UnixAddress,
+        UsbSelector, fake_probe::FakeProbeFactory,
+    };
 
     fn usb(selector: &str) -> UsbSelector {
         let Ok(DebugProbeSelector::Usb(selector)) = selector.parse() else {
@@ -597,6 +613,39 @@ mod test {
         assert_eq!(reparsed.product_id, selector.product_id);
         assert_eq!(reparsed.interface, selector.interface);
         assert_eq!(reparsed.serial_number, selector.serial_number);
+    }
+
+    #[test]
+    fn spellings_of_one_tcp_address_match() {
+        let selector = |s: &str| s.parse::<DebugProbeSelector>().unwrap();
+        let probe = |s: &str| {
+            let DebugProbeSelector::Tcp(address) = selector(s) else {
+                unreachable!()
+            };
+            DebugProbeInfo::with_transport("", ProbeTransport::Tcp(address), &FakeProbeFactory)
+        };
+        for (a, b) in [
+            ("tcp://cmsis-dap@Host", "tcp://cmsis-dap@host:4441"),
+            ("tcp://xvc@host", "tcp://xvc@host:2542"),
+            ("tcp://cmsis-dap@[::1]", "tcp://cmsis-dap@[::1]:4441"),
+            ("tcp://blackmagic@HOST:2022", "tcp://blackmagic@host:2022"),
+            ("tcp://glasgow@HOST:2022", "tcp://glasgow@host:2022"),
+        ] {
+            assert!(selector(a).matches_selector(&selector(b)), "{a} and {b}");
+            assert!(selector(a).matches_probe(&probe(b)), "{a} and {b}");
+            assert!(selector(b).matches_probe(&probe(a)), "{b} and {a}");
+        }
+        for (a, b) in [
+            ("tcp://cmsis-dap@host", "tcp://cmsis-dap@host:2542"),
+            ("tcp://cmsis-dap@host:4441", "tcp://xvc@host:4441"),
+            ("tcp://cmsis-dap@host", "tcp://cmsis-dap@other"),
+            ("tcp://blackmagic@host", "tcp://blackmagic@host:2022"),
+            // Only the driver knows which spellings are the same.
+            ("tcp://unknown@Host", "tcp://unknown@host"),
+        ] {
+            assert!(!selector(a).matches_selector(&selector(b)), "{a} and {b}");
+            assert!(!selector(a).matches_probe(&probe(b)), "{a} and {b}");
+        }
     }
 
     #[test]
