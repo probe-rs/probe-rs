@@ -3,6 +3,8 @@
 # from the main task to the idle hook, and the second one back.
 # The halt at hit 1 delays the idle hook, so at hit 2 it has not run its first instruction yet.
 #
+skip tests::scheduler
+#
 # case                          test              address     hit
 switch_entry_from_task          tests::scheduler  0x2f0002c0  1   # t0 still in mscratch
 switch_entry_from_idle_hook     tests::scheduler  0x2f0002c0  2

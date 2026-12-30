@@ -3,11 +3,12 @@ use std::{cell::RefCell, ops::ControlFlow};
 use crate::{
     DebugError, DebugInfo, DebugRegisters, StackFrame,
     exception_handling::{ExceptionInfo, ExceptionInterface, ReturnAddressRecovery},
-    get_object_reference, unwind_pc_without_debuginfo,
+    get_object_reference, unwind_pc_without_debuginfo, unwind_program_counter_register,
 };
 
 use probe_rs::{
-    CoreRegister, InstructionSet, MemoryInterface, RegisterRole, RegisterValue, UnwindRule,
+    CoreRegister, InstructionSet, MemoryInterface, RegisterId, RegisterRole, RegisterValue,
+    UnwindRule,
 };
 
 /// Word offsets into the block that [`XtensaExceptionHandler::read_context_frame`] reads. It
@@ -415,6 +416,56 @@ impl ExceptionInterface for XtensaExceptionHandler {
         // [`Self::unwind_undefined_register`] recovers `a0` from the register window, which is
         // the return address of the calling frame, not the return address into it.
         ReturnAddressRecovery::CalledFrameRegister
+    }
+
+    /// `call4`, `call8` and `call12` leave the return address in `a4`, `a8` or `a12`. Only the
+    /// `entry` instruction of the called function rotates the register window, which makes that
+    /// register its `a0`. Until then, all registers but the program counter are the caller's.
+    fn calling_frame_at_function_entry(
+        &self,
+        memory: &mut dyn MemoryInterface,
+        stackframe_registers: &DebugRegisters,
+        debug_info: &DebugInfo,
+    ) -> Option<DebugRegisters> {
+        /// The low byte of `entry as, imm`.
+        const ENTRY: u8 = 0x36;
+
+        let value = |role| stackframe_registers.get_register_value_by_role(&role).ok();
+
+        // `PS.CALLINC`, which the call sets for `entry`.
+        let call_increment = (value(RegisterRole::ProcessorStatus)? >> 16) & 0b11;
+        if call_increment == 0 {
+            return None;
+        }
+
+        // The call also writes the increment to the top two bits of the return address.
+        let return_address = stackframe_registers
+            .get_register(RegisterId(call_increment as u16 * 4))?
+            .value?;
+        let address: u64 = return_address.try_into().ok()?;
+        if address >> 30 != call_increment {
+            return None;
+        }
+
+        // A coredump often holds no code, and the ELF file has none for the ROM.
+        let pc = value(RegisterRole::ProgramCounter)?;
+        let mut opcode = [0];
+        match debug_info.code(pc..pc + 1) {
+            Some(code) => opcode.copy_from_slice(code),
+            None => memory.read_8(pc, &mut opcode).ok()?,
+        }
+        if opcode != [ENTRY] {
+            return None;
+        }
+
+        let mut registers = stackframe_registers.clone();
+        registers.get_program_counter_mut()?.value = unwind_program_counter_register(
+            return_address,
+            pc,
+            Some(InstructionSet::Xtensa),
+            false,
+        );
+        Some(registers)
     }
 
     fn unwind_without_debuginfo(

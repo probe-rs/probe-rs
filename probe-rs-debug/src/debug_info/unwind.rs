@@ -191,6 +191,10 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
         // PART 1-a: Prepare the `StackFrame`s that holds the current frame information.
         self.push_stack_frames(&frame)?;
 
+        if self.unwind_function_entry(&frame) {
+            return ControlFlow::Continue(());
+        }
+
         // PART 2: Setup the registers for the next iteration (a.k.a. unwind previous frame, a.k.a. "callee", in the call stack).
         tracing::trace!("UNWIND - Preparing to unwind the registers for the previous frame.");
 
@@ -237,6 +241,21 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
         }
 
         self.unwind_program_counter(&frame, unwind_info, cie_return_address)
+    }
+
+    /// Unwinds `frame` if it is at a function entry that the unwind information does not describe.
+    /// Returns whether it did.
+    fn unwind_function_entry(&mut self, frame: &CalleeFrame) -> bool {
+        let calling_frame = self.exception_handler.calling_frame_at_function_entry(
+            self.memory,
+            &frame.registers,
+            self.debug_info,
+        );
+        let Some(registers) = calling_frame else {
+            return false;
+        };
+        self.registers = registers;
+        true
     }
 
     /// Adds the stack frames of `frame`, the innermost inlined function first.

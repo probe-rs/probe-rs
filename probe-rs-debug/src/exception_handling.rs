@@ -125,6 +125,17 @@ pub trait ExceptionInterface {
         ReturnAddressRecovery::UnwindInfo
     }
 
+    /// The registers of the calling frame, if the frame in `stackframe_registers` is at a function
+    /// entry that the unwind information does not describe.
+    fn calling_frame_at_function_entry(
+        &self,
+        _memory: &mut dyn MemoryInterface,
+        _stackframe_registers: &DebugRegisters,
+        _debug_info: &DebugInfo,
+    ) -> Option<DebugRegisters> {
+        None
+    }
+
     /// Unwind the stack without debug info.
     ///
     /// This method can be implemented to provide a stack trace using frame pointers, for example.

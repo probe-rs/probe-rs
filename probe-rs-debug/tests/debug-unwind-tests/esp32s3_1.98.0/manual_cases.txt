@@ -1,0 +1,5 @@
+# The `entry` instruction of `read_volatile`, for this folder's firmware.elf. The halt loop in
+# `interrupt_handler_inner` calls it. The register window is still the caller's.
+#
+# case          test                            address     hit
+function_entry  tests::interrupt_in_call_chain  0x420138b8  1
