@@ -137,10 +137,18 @@ impl Request for SequenceRequest {
     }
 
     fn parse_response(&self, buffer: &[u8]) -> Result<Self::Response, SendError> {
-        let mut received_len_bytes = 1;
-        let status = Status::from_byte(buffer[0])?;
+        let Some(&status) = buffer.first() else {
+            return Err(SendError::NotEnoughData);
+        };
+        let status = Status::from_byte(status)?;
 
         let mut bits = BitVec::new();
+        // An error reply carries no TDO data, even when capture was requested.
+        if status != Status::DapOk {
+            return Ok(SequenceResponse(status, bits));
+        }
+
+        let mut received_len_bytes = 1;
 
         for sequence in self
             .sequences
@@ -167,3 +175,57 @@ impl Request for SequenceRequest {
 
 #[derive(Debug)]
 pub struct SequenceResponse(pub(crate) Status, pub(crate) BitVec);
+
+#[cfg(test)]
+mod tests {
+    use super::{Sequence, SequenceRequest};
+    use crate::probe::cmsisdap::{
+        CmsisDap,
+        commands::{
+            CmsisDapDevice, CmsisDapError, CommandId, Request, RequestError, SendError, Status,
+            fake::{FakeProbe, Reply, standard_reply},
+            jtag::configure::ConfigureRequest,
+        },
+    };
+    use bitvec::bits;
+
+    #[test]
+    fn error_reply_without_tdo_data_is_reported_as_dap_error() {
+        let probe = FakeProbe::shared(64, |command| {
+            if command[0] == CommandId::JtagSequence.id() {
+                Reply::Now(vec![CommandId::JtagSequence.id(), Status::DapError as u8])
+            } else {
+                standard_reply(command, 64, 4)
+            }
+        });
+        let mut dap = CmsisDap::new_from_device(CmsisDapDevice::Fake(probe.clone())).unwrap();
+        let sent_before = probe.lock().unwrap().sent.len();
+
+        let seq = Sequence::capture(false, bits![1; 16]).unwrap();
+        let request = SequenceRequest::new(vec![seq]).unwrap();
+        let err = dap.send_jtag_sequences(request).unwrap_err();
+
+        assert!(matches!(
+            err,
+            CmsisDapError::ErrorResponse(RequestError::JtagSequence { .. })
+        ));
+        // A clean DAP_ERROR must not trigger resynchronisation rounds.
+        assert_eq!(probe.lock().unwrap().sent.len(), sent_before + 1);
+    }
+
+    #[test]
+    fn empty_reply_payload_returns_not_enough_data() {
+        let seq = Sequence::capture(false, bits![0; 8]).unwrap();
+        let seq_req = SequenceRequest::new(vec![seq]).unwrap();
+        assert!(matches!(
+            seq_req.parse_response(&[]),
+            Err(SendError::NotEnoughData)
+        ));
+
+        let cfg_req = ConfigureRequest::new(vec![5]).unwrap();
+        assert!(matches!(
+            cfg_req.parse_response(&[]),
+            Err(SendError::NotEnoughData)
+        ));
+    }
+}
