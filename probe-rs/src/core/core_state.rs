@@ -517,4 +517,18 @@ mod tests {
             },
         );
     }
+
+    #[test]
+    fn a_cleared_reset_catch_forgets_registers() {
+        let prepare = |_: &mut CommonCoreState| {};
+        with_core(prepare, |mut core| {
+            let registers = &mut core.inner.common_state_mut().registers;
+            registers.store(R0, RegisterValue::U32(1));
+
+            core.reset_catch_clear().unwrap();
+
+            let registers = &core.inner.common_state().registers;
+            assert!(registers.known(R0).is_none());
+        });
+    }
 }
