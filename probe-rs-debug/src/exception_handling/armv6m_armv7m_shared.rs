@@ -167,6 +167,19 @@ pub(crate) fn exception_details(
     }))
 }
 
+/// Points the PC of the frame that an SVC interrupted into the `svc`, so that the frame keeps the
+/// name of its function when the `svc` is its last instruction.
+pub(crate) fn point_into_svc(registers: &mut DebugRegisters) -> Result<(), DebugError> {
+    let pc = registers.get_register_mut_by_role(&RegisterRole::ProgramCounter)?;
+    if let Some(value) = pc.value.as_mut()
+        && value.decrement_address(1).is_err()
+    {
+        // Better to continue in the unlikely case that we encounter PC = 0x0.
+        tracing::debug!("UNWIND: Failed to reproduce caller program counter, using PC unchanged.");
+    }
+    Ok(())
+}
+
 fn get_stack_frame_return_address(stackframe_registers: &DebugRegisters) -> Result<u32, Error> {
     let frame_return_address: u32 = stackframe_registers
         .get_return_address()

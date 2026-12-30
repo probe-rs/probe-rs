@@ -952,7 +952,8 @@ mod test {
 
         let next_frame = &frames[1];
         assert_eq!(next_frame.function_name, "SVC");
-        assert_eq!(next_frame.pc, RegisterValue::U32(0x0000017f));
+        // The handler frame keeps the stacked PC, the instruction after the `svc`.
+        assert_eq!(next_frame.pc, RegisterValue::U32(0x00000180));
 
         // Expected stack frame(s):
         // Frame 0: __cortex_m_rt_SVCall_trampoline @ 0x00000182
@@ -1231,6 +1232,7 @@ mod test {
         let frames =
             unwind_exceptions_firmware(&ArmV7MExceptionHandler, exception, stacked_pc, hfsr, cfsr);
 
+        assert_eq!(frames[INTERRUPTED - 1].pc, RegisterValue::U32(stacked_pc));
         assert_eq!(frames[INTERRUPTED].pc, RegisterValue::U32(pc));
         assert_eq!(frames[INTERRUPTED].function_name, function_name);
     }
