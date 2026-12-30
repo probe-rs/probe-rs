@@ -7,8 +7,8 @@ use probe_rs_target::CoreType;
 
 use crate::unwind_pc_without_debuginfo;
 use probe_rs::{
-    CoreRegister, InstructionSet, MemoryInterface, RegisterDataType, RegisterRole, RegisterValue,
-    UnwindRule,
+    CoreRegister, InstructionSet, MemoryInterface, RegisterDataType, RegisterId, RegisterRole,
+    RegisterValue, UnwindRule,
 };
 
 use super::{DebugError, DebugInfo, DebugRegisters, StackFrame};
@@ -64,12 +64,12 @@ pub enum ReturnAddressRecovery {
     /// The call frame information restores it, as [DWARF](https://dwarfstd.org) 6.4.4 describes.
     /// An `Undefined` rule then means the frame has no caller.
     UnwindInfo,
-    /// The return address register of the called frame already holds it.
+    /// This register of the called frame already holds it, usually the return address register.
     ///
     /// Xtensa keeps the return address of a frame in its own `a0`, so a compiler emits no rule to
     /// restore what it never saved. The register window unwind recovers the `a0` of the calling
     /// frame instead, which is the return address of that frame, one step too far.
-    CalledFrameRegister,
+    CalledFrameRegister(RegisterId),
 }
 
 /// A generic interface to identify and decode exceptions during unwind processing.
@@ -120,8 +120,13 @@ pub trait ExceptionInterface {
         Err(DebugError::NotImplemented("exception description"))
     }
 
-    /// How to find the return address that gives the program counter of the calling frame.
-    fn return_address_recovery(&self) -> ReturnAddressRecovery {
+    /// How to find the return address that gives the program counter of the frame that called the
+    /// frame in `stackframe_registers`.
+    fn return_address_recovery(
+        &self,
+        _memory: &mut dyn MemoryInterface,
+        _stackframe_registers: &DebugRegisters,
+    ) -> ReturnAddressRecovery {
         ReturnAddressRecovery::UnwindInfo
     }
 

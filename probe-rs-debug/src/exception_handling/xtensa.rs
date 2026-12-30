@@ -3,11 +3,12 @@ use std::{cell::RefCell, ops::ControlFlow};
 use crate::{
     DebugError, DebugInfo, DebugRegisters, StackFrame,
     exception_handling::{ExceptionInfo, ExceptionInterface, ReturnAddressRecovery},
-    get_object_reference, unwind_pc_without_debuginfo,
+    get_object_reference, unwind_pc_without_debuginfo, unwind_program_counter_register,
 };
 
 use probe_rs::{
-    CoreRegister, InstructionSet, MemoryInterface, RegisterRole, RegisterValue, UnwindRule,
+    CoreRegister, InstructionSet, MemoryInterface, RegisterId, RegisterRole, RegisterValue,
+    UnwindRule, architecture::xtensa::registers::RA,
 };
 
 /// Word offsets into the block that [`XtensaExceptionHandler::read_context_frame`] reads. It
@@ -131,15 +132,54 @@ fn exception_cause(exccause: u32) -> String {
     cause.to_string()
 }
 
+/// The register that holds the return address of a windowed function that is about to execute its
+/// `entry` instruction, or `None` anywhere else.
+///
+/// `call4`, `call8` and `call12` leave the return address in `a4`, `a8` or `a12`. Only `entry`
+/// rotates the register window, which makes that register the `a0` of the function. Until then all
+/// address registers are those of the caller.
+fn return_register_at_entry(
+    memory: &mut dyn MemoryInterface,
+    registers: &DebugRegisters,
+) -> Option<RegisterId> {
+    /// The low byte of `entry as, imm`.
+    const ENTRY: u8 = 0x36;
+
+    let ps = registers
+        .get_register_value_by_role(&RegisterRole::ProcessorStatus)
+        .ok()?;
+    // `PS.CALLINC`, which the call sets for `entry`.
+    let call_increment = (ps >> 16) & 0b11;
+    if call_increment == 0 {
+        return None;
+    }
+
+    // The call also writes the increment to the top two bits of the return address.
+    let register = registers.get_register(RegisterId(call_increment as u16 * 4))?;
+    let return_address: u64 = register.value?.try_into().ok()?;
+    if return_address >> 30 != call_increment {
+        return None;
+    }
+
+    let pc = registers
+        .get_register_value_by_role(&RegisterRole::ProgramCounter)
+        .ok()?;
+    let mut opcode = [0];
+    memory.read_8(pc, &mut opcode).ok()?;
+    (opcode == [ENTRY]).then_some(register.core_register.id)
+}
+
 #[derive(Default)]
 pub struct XtensaExceptionHandler {
-    /// Single-entry cache of the most recent windowed-ABI unwind, keyed by the callee's stack
-    /// pointer. Avoids re-reading the spill area for each register when
+    /// Single-entry cache of the most recent windowed-ABI unwind, keyed by the callee's program
+    /// counter and stack pointer. A callee at its `entry` instruction still has the stack pointer
+    /// of its caller. Avoids re-reading the spill area for each register when
     /// [`Self::unwind_undefined_register`] is invoked repeatedly for the same frame.
     cache: RefCell<Option<UnwindCache>>,
 }
 
 struct UnwindCache {
+    pc: u64,
     sp: u64,
     unwound: DebugRegisters,
     /// The number of address registers, from `a0` up, that the unwind restored.
@@ -148,21 +188,29 @@ struct UnwindCache {
 
 impl XtensaExceptionHandler {
     /// Populate [`Self::cache`] with the windowed-ABI unwind result for `callee_frame_registers`,
-    /// reusing the previous result if the callee SP matches.
+    /// reusing the previous result if the callee PC and SP match.
     fn ensure_cached_unwind(
         &self,
         memory: &mut dyn MemoryInterface,
         callee_frame_registers: &DebugRegisters,
     ) -> Result<(), DebugError> {
+        let pc =
+            callee_frame_registers.get_register_value_by_role(&RegisterRole::ProgramCounter)?;
         let sp = callee_frame_registers.get_register_value_by_role(&RegisterRole::StackPointer)?;
 
-        if matches!(self.cache.borrow().as_ref(), Some(c) if c.sp == sp) {
+        if matches!(self.cache.borrow().as_ref(), Some(c) if c.pc == pc && c.sp == sp) {
             return Ok(());
         }
 
         let mut scratch = callee_frame_registers.clone();
-        let restored = self.unwind_registers(memory, &mut scratch)?;
+        let restored = if return_register_at_entry(memory, callee_frame_registers).is_some() {
+            // The address registers are still those of the caller.
+            16
+        } else {
+            self.unwind_registers(memory, &mut scratch)?
+        };
         *self.cache.borrow_mut() = Some(UnwindCache {
+            pc,
             sp,
             unwound: scratch,
             restored,
@@ -411,10 +459,15 @@ impl ExceptionInterface for XtensaExceptionHandler {
         Ok(exception_cause(raw_exception))
     }
 
-    fn return_address_recovery(&self) -> ReturnAddressRecovery {
+    fn return_address_recovery(
+        &self,
+        memory: &mut dyn MemoryInterface,
+        stackframe_registers: &DebugRegisters,
+    ) -> ReturnAddressRecovery {
         // [`Self::unwind_undefined_register`] recovers `a0` from the register window, which is
         // the return address of the calling frame, not the return address into it.
-        ReturnAddressRecovery::CalledFrameRegister
+        let register = return_register_at_entry(memory, stackframe_registers).unwrap_or(RA.id);
+        ReturnAddressRecovery::CalledFrameRegister(register)
     }
 
     fn unwind_without_debuginfo(
@@ -425,6 +478,24 @@ impl ExceptionInterface for XtensaExceptionHandler {
         instruction_set: Option<InstructionSet>,
         memory: &mut dyn MemoryInterface,
     ) -> ControlFlow<Option<DebugError>> {
+        if let Some(register) = return_register_at_entry(memory, unwind_registers) {
+            // The caller has the same registers, except for the program counter.
+            let return_address = unwind_registers
+                .get_register(register)
+                .and_then(|register| register.value);
+            if let Some(pc) = unwind_registers.get_program_counter_mut() {
+                pc.value = return_address.and_then(|return_address| {
+                    unwind_program_counter_register(
+                        return_address,
+                        frame_pc,
+                        instruction_set,
+                        false,
+                    )
+                });
+            }
+            return ControlFlow::Continue(());
+        }
+
         // Use the default method to unwind PC.
         unwind_pc_without_debuginfo(unwind_registers, frame_pc, instruction_set)?;
 
@@ -490,12 +561,12 @@ mod test {
     use std::path::PathBuf;
 
     use probe_rs::{
-        MemoryInterface, RegisterRole, RegisterValue,
+        InstructionSet, MemoryInterface, RegisterRole, RegisterValue,
         architecture::xtensa::registers::XTENSA_CORE_REGISTERS, test::MockMemory,
     };
 
     use super::{ExceptionEntry, XtensaExceptionHandler, context};
-    use crate::{DebugInfo, DebugRegisters, exception_handling::ExceptionInterface};
+    use crate::{DebugInfo, DebugRegisters, StackFrame, exception_handling::ExceptionInterface};
 
     #[test]
     fn exception_stubs_are_recognised() {
@@ -648,5 +719,89 @@ mod test {
                 "a frame with a broken {name} should be rejected"
             );
         }
+    }
+
+    /// The first instruction, an `entry`, of `panic_in_call_chain` in the ESP32-S3 firmware.
+    const CALLEE_ENTRY: u32 = 0x4201_41e8;
+    /// The `callx8` to it in `___panic_in_call_chain_entrypoint`.
+    const CALL: u32 = 0x4201_42cc;
+    /// A call in another function, as the caller of `___panic_in_call_chain_entrypoint`.
+    const OUTER_CALL: u32 = 0x4201_42e4;
+    const CALLER_SP: u32 = 0x3fca_0000;
+
+    /// The registers after a `callx8`, before the `entry` of the callee.
+    fn registers_at_entry() -> DebugRegisters {
+        let return_address = |call: u32| (call + 3) & 0x3fff_ffff | 0x8000_0000;
+        let mut registers = DebugRegisters::from_core_registers(&XTENSA_CORE_REGISTERS, |_| None);
+        for (role, value) in [
+            (RegisterRole::ProgramCounter, CALLEE_ENTRY),
+            // `CALLINC` = 2, `WOE` = 1
+            (RegisterRole::ProcessorStatus, 0x0006_0020),
+            (RegisterRole::ReturnAddress, return_address(OUTER_CALL)),
+            (RegisterRole::StackPointer, CALLER_SP),
+            (RegisterRole::Core("a2"), 0x1234),
+            (RegisterRole::Core("a8"), return_address(CALL)),
+        ] {
+            registers.get_register_mut_by_role(&role).unwrap().value =
+                Some(RegisterValue::U32(value));
+        }
+        registers
+    }
+
+    fn memory_at_entry() -> MockMemory {
+        let mut memory = MockMemory::new();
+        // `entry a1, 48`
+        memory.add_range(CALLEE_ENTRY as u64, vec![0x36, 0x61, 0x00, 0x00]);
+        // The caller of the caller has no return address, which ends the unwind.
+        let mut stack = [0; 64];
+        stack[32 - 4..32].copy_from_slice(&[0, CALLER_SP + 64, 0, 0]);
+        stack[32 + 16 - 3] = CALLER_SP + 96;
+        memory.add_word_range(CALLER_SP as u64 - 32 * 4, &stack);
+        memory
+    }
+
+    #[test]
+    fn unwind_at_entry_finds_the_direct_caller() {
+        let frames = debug_info()
+            .unwind(
+                &mut memory_at_entry(),
+                registers_at_entry(),
+                &XtensaExceptionHandler::default(),
+                Some(InstructionSet::Xtensa),
+                10,
+            )
+            .unwrap();
+
+        let pcs: Vec<_> = frames.iter().map(|frame| frame.pc).collect();
+        assert_eq!(
+            pcs,
+            [CALLEE_ENTRY, CALL, OUTER_CALL].map(RegisterValue::U32)
+        );
+        let a2 = |frame: &StackFrame| {
+            frame
+                .registers
+                .get_register_value_by_role(&RegisterRole::Core("a2"))
+                .unwrap()
+        };
+        assert_eq!(a2(&frames[1]), 0x1234);
+        assert_eq!(a2(&frames[2]), 0);
+    }
+
+    #[test]
+    fn unwind_at_entry_without_debug_info_keeps_the_registers_of_the_caller() {
+        let mut registers = registers_at_entry();
+        let mut expected = registers.clone();
+        expected.get_program_counter_mut().unwrap().value = Some(RegisterValue::U32(CALL));
+
+        let flow = XtensaExceptionHandler::default().unwind_without_debuginfo(
+            &mut registers,
+            CALLEE_ENTRY as u64,
+            &[],
+            Some(InstructionSet::Xtensa),
+            &mut memory_at_entry(),
+        );
+
+        assert!(flow.is_continue());
+        assert!(registers == expected);
     }
 }

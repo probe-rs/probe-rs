@@ -477,12 +477,15 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
         unwind_info: &UnwindTableRow<GimliReaderOffset>,
         cie_return_address: gimli::Register,
     ) -> ControlFlow<()> {
+        let recovery = self
+            .exception_handler
+            .return_address_recovery(self.memory, &frame.registers);
         let (unwound_return_address, return_address_source) = caller_return_address(
             &frame.registers,
             &self.registers,
             unwind_info,
             cie_return_address,
-            self.exception_handler.return_address_recovery(),
+            recovery,
         );
 
         // DWARF 6.4.4: no rule for the return address means the frame has no caller. The
@@ -1026,11 +1029,11 @@ fn caller_return_address(
     cie_return_address: gimli::Register,
     recovery: ReturnAddressRecovery,
 ) -> (Option<RegisterValue>, ReturnAddressSource) {
-    if recovery == ReturnAddressRecovery::CalledFrameRegister {
+    if let ReturnAddressRecovery::CalledFrameRegister(register) = recovery {
         // `unwind_registers` already holds the return address of the calling frame, which belongs
         // to the frame above the one whose program counter is wanted here.
         let ra = callee_frame_registers
-            .get_return_address()
+            .get_register(register)
             .and_then(|ra| ra.value);
         return (ra, ReturnAddressSource::Register);
     }
