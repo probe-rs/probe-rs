@@ -458,6 +458,9 @@ impl<'probe> Armv7ar<'probe> {
     /// Without this, a breakpoint on the lower halfword also halts the core on the upper one, and
     /// the core can not leave the upper one.
     fn narrow_breakpoints_at_pc(&mut self) -> Result<bool, Error> {
+        if !self.state.hw_breakpoint_set {
+            return Ok(false);
+        }
         let Some(pc) = thumb_pc(self)? else {
             return Ok(false);
         };
@@ -1570,6 +1573,7 @@ impl CoreDriver for Armv7ar<'_> {
     }
 
     fn set_hw_breakpoint(&mut self, bp_unit_index: usize, addr: u64) -> Result<(), Error> {
+        self.state.hw_breakpoint_set = true;
         let addr = valid_32bit_address(addr)?;
         if self.state.stepped_thumb_address == Some(addr) {
             // Do not widen a breakpoint that was removed for the step.
@@ -2901,7 +2905,6 @@ mod test {
         add_read_reg_expectations(&mut probe, 0, 0);
         add_read_fp_count_expectations(&mut probe);
 
-        add_read_cpsr_expectations(&mut probe, 0);
         add_resume_expectations(&mut probe);
 
         let mock_mem = Box::new(probe) as _;

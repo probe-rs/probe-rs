@@ -407,6 +407,9 @@ impl<'probe> Armv8a<'probe> {
     /// Without this, a breakpoint on the lower halfword can also halt the core on the upper one,
     /// and the core can not leave the upper one.
     fn narrow_breakpoints_at_pc(&mut self) -> Result<bool, Error> {
+        if !self.state.hw_breakpoint_set {
+            return Ok(false);
+        }
         let Some(pc) = thumb_pc(self)? else {
             return Ok(false);
         };
@@ -1611,6 +1614,7 @@ impl CoreDriver for Armv8a<'_> {
     }
 
     fn set_hw_breakpoint(&mut self, bp_unit_index: usize, addr: u64) -> Result<(), Error> {
+        self.state.hw_breakpoint_set = true;
         let bp_value_addr =
             Dbgbvr::get_mmio_address_from_base(self.base_address)? + (bp_unit_index * 16) as u64;
         let bp_control_addr =
@@ -2657,11 +2661,6 @@ mod test {
 
         // Add expectations
         add_status_expectations(&mut probe, true);
-
-        // Read the instruction set state
-        add_read_reg_expectations(&mut probe, 0, 0);
-        add_read_cpsr_expectations(&mut probe, 0);
-        add_set_r0_expectation(&mut probe, 0);
 
         // Write resume request
         add_resume_expectations(&mut probe);

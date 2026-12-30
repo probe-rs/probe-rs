@@ -233,6 +233,9 @@ pub struct CortexARState {
     /// resumes or resets.
     stepped_thumb_address: Option<u32>,
 
+    /// Whether a hardware breakpoint was set in this session. Attaching clears all of them.
+    hw_breakpoint_set: bool,
+
     // Enabled vector catches that use the Undefined Instruction vector catch
     pub(crate) catch_hardfault: bool,
     pub(crate) catch_hlt: bool,
@@ -246,6 +249,7 @@ impl CortexARState {
             register_cache: vec![],
             fp_reg_count: 0,
             stepped_thumb_address: None,
+            hw_breakpoint_set: false,
             at_semihosting_call: false,
             catch_hardfault: false,
             catch_hlt: false,
