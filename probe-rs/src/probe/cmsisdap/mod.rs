@@ -2,7 +2,7 @@
 mod arm;
 mod cmsis_swd;
 mod commands;
-mod tcp;
+pub(super) mod tcp;
 mod tools;
 
 pub use commands::{VendorCommandId, general::info::Capabilities};

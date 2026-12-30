@@ -1,8 +1,11 @@
-use std::fmt;
+use std::{
+    fmt,
+    hash::{Hash, Hasher},
+};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::probe::{DebugProbeInfo, ProbeTransport, usb_util::to_hex};
+use crate::probe::{DebugProbeInfo, ProbeTransport, cmsisdap, usb_util::to_hex, xvc};
 
 use nusb::DeviceInfo;
 
@@ -96,7 +99,10 @@ impl DebugProbeSelector {
 }
 
 /// A probe reached over TCP: the driver that speaks its protocol, and its address.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+///
+/// Two addresses are equal if they have the same driver, host and port, also if only one of them
+/// names the default port of the driver. Host names are not looked up.
+#[derive(Debug, Clone)]
 pub struct TcpAddress {
     /// The name of the driver, as in `cmsis-dap`.
     pub driver: String,
@@ -118,6 +124,51 @@ impl TcpAddress {
             driver: driver.to_string(),
             address: address.to_string(),
         })
+    }
+
+    fn endpoint(&self) -> TcpEndpoint<'_> {
+        let split = self.address.rsplit_once(':');
+        let split = split.and_then(|(host, port)| port.parse().ok().map(|port| (host, port)));
+        let (host, port) = match split {
+            Some((host, port)) => (host, Some(port)),
+            None => (self.address.as_str(), default_tcp_port(&self.driver)),
+        };
+        TcpEndpoint {
+            driver: &self.driver,
+            host: host.to_ascii_lowercase(),
+            port,
+        }
+    }
+}
+
+impl PartialEq for TcpAddress {
+    fn eq(&self, other: &Self) -> bool {
+        self.endpoint() == other.endpoint()
+    }
+}
+
+impl Eq for TcpAddress {}
+
+impl Hash for TcpAddress {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.endpoint().hash(state);
+    }
+}
+
+/// A [`TcpAddress`] with one spelling for each host and port.
+#[derive(PartialEq, Eq, Hash)]
+struct TcpEndpoint<'a> {
+    driver: &'a str,
+    host: String,
+    /// `None` if the address has no port and the driver has no default.
+    port: Option<u16>,
+}
+
+fn default_tcp_port(driver: &str) -> Option<u16> {
+    match driver {
+        cmsisdap::tcp::DRIVER => Some(cmsisdap::tcp::DEFAULT_PORT),
+        xvc::DRIVER => Some(xvc::DEFAULT_PORT),
+        _ => None,
     }
 }
 
@@ -597,6 +648,27 @@ mod test {
         assert_eq!(reparsed.product_id, selector.product_id);
         assert_eq!(reparsed.interface, selector.interface);
         assert_eq!(reparsed.serial_number, selector.serial_number);
+    }
+
+    #[test]
+    fn spellings_of_one_tcp_endpoint_are_equal() {
+        let selector = |s: &str| s.parse::<DebugProbeSelector>().unwrap();
+        for (a, b) in [
+            ("tcp://cmsis-dap@Host", "tcp://cmsis-dap@host:4441"),
+            ("tcp://xvc@host", "tcp://xvc@host:2542"),
+            ("tcp://cmsis-dap@[::1]", "tcp://cmsis-dap@[::1]:4441"),
+            ("tcp://blackmagic@HOST:2022", "tcp://blackmagic@host:2022"),
+        ] {
+            assert_eq!(selector(a), selector(b));
+        }
+        for (a, b) in [
+            ("tcp://cmsis-dap@host", "tcp://cmsis-dap@host:2542"),
+            ("tcp://cmsis-dap@host:4441", "tcp://xvc@host:4441"),
+            ("tcp://cmsis-dap@host", "tcp://cmsis-dap@other"),
+            ("tcp://blackmagic@host", "tcp://blackmagic@host:2022"),
+        ] {
+            assert_ne!(selector(a), selector(b));
+        }
     }
 
     #[test]
