@@ -191,6 +191,15 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
         // PART 1-a: Prepare the `StackFrame`s that holds the current frame information.
         self.push_stack_frames(&frame)?;
 
+        if let Some(registers) = self.exception_handler.calling_frame_at_function_entry(
+            self.memory,
+            &frame.registers,
+            self.debug_info,
+        ) {
+            self.registers = registers;
+            return ControlFlow::Continue(());
+        }
+
         // PART 2: Setup the registers for the next iteration (a.k.a. unwind previous frame, a.k.a. "callee", in the call stack).
         tracing::trace!("UNWIND - Preparing to unwind the registers for the previous frame.");
 
@@ -477,15 +486,12 @@ impl<M: MemoryInterface> Unwinder<'_, M> {
         unwind_info: &UnwindTableRow<GimliReaderOffset>,
         cie_return_address: gimli::Register,
     ) -> ControlFlow<()> {
-        let recovery = self
-            .exception_handler
-            .return_address_recovery(self.memory, &frame.registers);
         let (unwound_return_address, return_address_source) = caller_return_address(
             &frame.registers,
             &self.registers,
             unwind_info,
             cie_return_address,
-            recovery,
+            self.exception_handler.return_address_recovery(),
         );
 
         // DWARF 6.4.4: no rule for the return address means the frame has no caller. The
@@ -1029,11 +1035,11 @@ fn caller_return_address(
     cie_return_address: gimli::Register,
     recovery: ReturnAddressRecovery,
 ) -> (Option<RegisterValue>, ReturnAddressSource) {
-    if let ReturnAddressRecovery::CalledFrameRegister(register) = recovery {
+    if recovery == ReturnAddressRecovery::CalledFrameRegister {
         // `unwind_registers` already holds the return address of the calling frame, which belongs
         // to the frame above the one whose program counter is wanted here.
         let ra = callee_frame_registers
-            .get_register(register)
+            .get_return_address()
             .and_then(|ra| ra.value);
         return (ra, ReturnAddressSource::Register);
     }

@@ -129,8 +129,10 @@ def select_tests(args, tests, firmware):
             "manual_cases.txt for the new build, copy it to firmware.elf and capture them with "
             "--manual, then capture the other cases."
         )
-    # A test of a manual case halts only at the breakpoint that its manual capture sets.
-    manual_tests = {test for _, test, _, _ in manual}
+    # A test of a manual case is no case itself, unless the folder has a coredump of it.
+    manual_tests = {
+        test for _, test, _, _ in manual if not (args.out / f"{case_name(test)}.coredump").exists()
+    }
     tests = [t for t in tests if t not in manual_tests]
     if not args.cases:
         keep = {f"{case}.coredump" for case, _, _, _ in manual}

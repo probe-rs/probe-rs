@@ -1549,6 +1549,7 @@ mod test {
     #[test_case("esp32s3_1.98.0", "semihosting_exit", CallFrameInfo::Keep; "semihosting_exit Xtensa using ESP32-S3 and rustc 1.98.0")]
     #[test_case("esp32s3_1.98.0", "semihosting_exit_extended", CallFrameInfo::Keep; "semihosting_exit_extended Xtensa using ESP32-S3 and rustc 1.98.0")]
     #[test_case("esp32s3_1.98.0", "window_spill", CallFrameInfo::Keep; "window_spill Xtensa using ESP32-S3 and rustc 1.98.0")]
+    #[test_case("esp32s3_1.98.0", "function_entry", CallFrameInfo::Keep; "function_entry Xtensa using ESP32-S3 and rustc 1.98.0")]
     #[test_case("esp32s3_1.86.0", "full_unwind", CallFrameInfo::Keep; "full_unwind Xtensa using ESP32-S3 and rustc 1.86.0")]
     #[test_case("esp32s3_1.86.0", "panic_in_call_chain", CallFrameInfo::Keep; "panic_in_call_chain Xtensa using ESP32-S3 and rustc 1.86.0")]
     #[test_case("esp32s3_1.86.0", "exception_in_call_chain", CallFrameInfo::Keep; "exception_in_call_chain Xtensa using ESP32-S3 and rustc 1.86.0")]
