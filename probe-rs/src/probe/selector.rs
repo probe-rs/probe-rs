@@ -79,8 +79,9 @@ impl DebugProbeSelector {
         }
     }
 
-    /// Returns the spelling that the driver of this selector compares.
-    fn normalized(&self) -> DebugProbeSelector {
+    /// Returns the one spelling that stands for all spellings of this selector. Its driver defines
+    /// it, see [`ProbeFactory::normalize_selector`](crate::probe::ProbeFactory::normalize_selector).
+    pub fn normalized(&self) -> DebugProbeSelector {
         DRIVERS
             .read()
             .iter()
@@ -487,7 +488,10 @@ pub enum DebugProbeSelectorParseError {
 
 #[cfg(test)]
 mod test {
-    use crate::probe::{DebugProbeSelector, DeviceAddress, TcpAddress, UnixAddress, UsbSelector};
+    use crate::probe::{
+        DebugProbeInfo, DebugProbeSelector, DeviceAddress, ProbeTransport, TcpAddress, UnixAddress,
+        UsbSelector, fake_probe::FakeProbeFactory,
+    };
 
     fn usb(selector: &str) -> UsbSelector {
         let Ok(DebugProbeSelector::Usb(selector)) = selector.parse() else {
@@ -614,6 +618,12 @@ mod test {
     #[test]
     fn spellings_of_one_tcp_address_match() {
         let selector = |s: &str| s.parse::<DebugProbeSelector>().unwrap();
+        let probe = |s: &str| {
+            let DebugProbeSelector::Tcp(address) = selector(s) else {
+                unreachable!()
+            };
+            DebugProbeInfo::with_transport("", ProbeTransport::Tcp(address), &FakeProbeFactory)
+        };
         for (a, b) in [
             ("tcp://cmsis-dap@Host", "tcp://cmsis-dap@host:4441"),
             ("tcp://xvc@host", "tcp://xvc@host:2542"),
@@ -622,6 +632,8 @@ mod test {
             ("tcp://glasgow@HOST:2022", "tcp://glasgow@host:2022"),
         ] {
             assert!(selector(a).matches_selector(&selector(b)), "{a} and {b}");
+            assert!(selector(a).matches_probe(&probe(b)), "{a} and {b}");
+            assert!(selector(b).matches_probe(&probe(a)), "{b} and {a}");
         }
         for (a, b) in [
             ("tcp://cmsis-dap@host", "tcp://cmsis-dap@host:2542"),
@@ -632,6 +644,7 @@ mod test {
             ("tcp://unknown@Host", "tcp://unknown@host"),
         ] {
             assert!(!selector(a).matches_selector(&selector(b)), "{a} and {b}");
+            assert!(!selector(a).matches_probe(&probe(b)), "{a} and {b}");
         }
     }
 

@@ -72,6 +72,7 @@ impl ProbeBroker {
     ///
     /// Drop the future to leave the queue.
     pub async fn acquire(self: &Arc<Self>, selector: DebugProbeSelector) -> ProbeLease {
+        let selector = selector.normalized();
         let (ticket, granted) = {
             let mut inner = self.inner.lock();
             let lane = inner.lanes.entry(selector.clone()).or_default();
@@ -226,6 +227,17 @@ mod tests {
         let _lease = broker.acquire(selector("a")).await;
 
         let denied = timeout(Duration::ZERO, broker.acquire(selector("a"))).await;
+        assert!(denied.is_err());
+    }
+
+    #[tokio::test]
+    async fn spellings_of_one_address_share_a_queue() {
+        let broker = Arc::new(ProbeBroker::new());
+        let first = "tcp://cmsis-dap@host".parse().unwrap();
+        let _lease = broker.acquire(first).await;
+
+        let second = "tcp://cmsis-dap@HOST:4441".parse().unwrap();
+        let denied = timeout(Duration::ZERO, broker.acquire(second)).await;
         assert!(denied.is_err());
     }
 
