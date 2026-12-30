@@ -305,15 +305,20 @@ fn try_detect_riscv_chip(registry: &Registry, probe: &mut Probe) -> Result<Optio
             match interface.read_idcode() {
                 Ok(Some(idcode)) => {
                     tracing::debug!("ID code read over JTAG: {idcode:#x}");
-                    let vendors = vendors();
-                    for vendor in vendors.iter() {
-                        // TODO: only consider families with matching JEP106.
-                        if let Some(target_name) =
-                            vendor.try_detect_riscv_chip(registry, &mut interface, idcode)?
-                        {
-                            found_target = Some(registry.get_target_by_name(target_name)?);
-                            break;
-                        }
+                    // TODO: only consider families with matching JEP106.
+                    let detected = vendors().iter().find_map(|vendor| {
+                        vendor
+                            .try_detect_riscv_chip(registry, &mut interface, idcode)
+                            .transpose()
+                    });
+
+                    // The state goes away, and it holds the registers that the detection overwrote.
+                    if let Err(error) = interface.release_registers() {
+                        tracing::debug!("Failed to restore registers after detection: {error}");
+                    }
+
+                    if let Some(target_name) = detected {
+                        found_target = Some(registry.get_target_by_name(target_name?)?);
                     }
                 }
                 Ok(_) => tracing::debug!("No RISC-V ID code returned."),
