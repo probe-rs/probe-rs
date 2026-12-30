@@ -89,11 +89,13 @@ impl ProbeFactory for GlasgowFactory {
     }
 
     fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
-        let DebugProbeSelector::Tcp(address) = selector else {
-            return None;
-        };
-        let normalized = DebugProbeSelector::Tcp(address.normalized(None));
-        (address.driver == DRIVER).then_some(normalized)
+        match selector {
+            DebugProbeSelector::Tcp(address) if address.driver == DRIVER => {
+                let address = address.normalized(None);
+                Some(DebugProbeSelector::Tcp(address))
+            }
+            _ => None,
+        }
     }
 }
 

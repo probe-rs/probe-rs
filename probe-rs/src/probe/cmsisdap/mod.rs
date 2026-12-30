@@ -152,11 +152,13 @@ impl ProbeFactory for CmsisDapFactory {
     }
 
     fn normalize_selector(&self, selector: &DebugProbeSelector) -> Option<DebugProbeSelector> {
-        let DebugProbeSelector::Tcp(address) = selector else {
-            return None;
-        };
-        let normalized = DebugProbeSelector::Tcp(address.normalized(Some(tcp::DEFAULT_PORT)));
-        (address.driver == tcp::DRIVER).then_some(normalized)
+        match selector {
+            DebugProbeSelector::Tcp(address) if address.driver == tcp::DRIVER => {
+                let address = address.normalized(Some(tcp::DEFAULT_PORT));
+                Some(DebugProbeSelector::Tcp(address))
+            }
+            _ => None,
+        }
     }
 }
 
