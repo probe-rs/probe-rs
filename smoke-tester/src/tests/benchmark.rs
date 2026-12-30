@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use linkme::distributed_slice;
-use probe_rs::{Architecture, Core, MemoryInterface, Session, config::MemoryRegion};
+use probe_rs::{Architecture, Core, MemoryInterface, RegisterId, Session, config::MemoryRegion};
 
 use crate::{
     SESSION_TESTS, TestResult, bench::Recorder, dut_definition::DutDefinition, skip_test,
@@ -53,15 +53,17 @@ fn latency(recorder: &mut Recorder, core: &mut Core, address: u64) -> anyhow::Re
     })?;
     recorder.record("read_word_32", 4, "us", to_micros(samples))?;
 
-    // The Xtensa driver caches register values, so the reads do not access the probe.
-    if core.architecture() == Architecture::Xtensa {
-        return Ok(());
-    }
-
-    let pc = core.program_counter();
+    // Each read must access the probe, so the register must not be one that the driver caches.
+    let register = match core.architecture() {
+        Architecture::Arm => core.program_counter().id(),
+        // x0, the only GPR that is not cached.
+        Architecture::Riscv => RegisterId(0x1000),
+        // Every register is cached.
+        Architecture::Xtensa => return Ok(()),
+    };
     let samples = sample(recorder, || {
         let start = Instant::now();
-        core.read_core_reg::<u64>(pc)?;
+        core.read_core_reg::<u64>(register)?;
         Ok(start.elapsed())
     })?;
     recorder.record("read_core_reg", 0, "us", to_micros(samples))
