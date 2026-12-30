@@ -13,6 +13,7 @@ use crate::architecture::riscv::communication_interface::{
     RiscvCommunicationInterface, RiscvDebugInterfaceState, RiscvError, RiscvInterfaceBuilder,
 };
 use crate::architecture::riscv::dtm::DtmAccess;
+use crate::core::CommonCoreState;
 use crate::probe::DebugProbeError;
 use crate::probe::common::valid_idcode;
 use crate::probe::jtag::chain::JtagChain;
@@ -57,6 +58,7 @@ impl<'probe> RiscvInterfaceBuilder<'probe> for JtagDtmBuilder<'probe> {
     fn attach<'state>(
         self: Box<Self>,
         state: &'state mut RiscvDebugInterfaceState,
+        core: &'state mut CommonCoreState,
     ) -> Result<RiscvCommunicationInterface<'state>, DebugProbeError>
     where
         'probe: 'state,
@@ -66,6 +68,7 @@ impl<'probe> RiscvInterfaceBuilder<'probe> for JtagDtmBuilder<'probe> {
         Ok(RiscvCommunicationInterface::new(
             Box::new(JtagDtm::new(self.chain, dtm_state)),
             &mut state.interface_state,
+            core,
         ))
     }
 
@@ -74,6 +77,7 @@ impl<'probe> RiscvInterfaceBuilder<'probe> for JtagDtmBuilder<'probe> {
         tunnel_ir_id: u32,
         tunnel_ir_width: u32,
         state: &'state mut RiscvDebugInterfaceState,
+        core: &'state mut CommonCoreState,
     ) -> Result<RiscvCommunicationInterface<'state>, DebugProbeError>
     where
         'probe: 'state,
@@ -88,6 +92,7 @@ impl<'probe> RiscvInterfaceBuilder<'probe> for JtagDtmBuilder<'probe> {
                 dtm_state,
             )),
             &mut state.interface_state,
+            core,
         ))
     }
 }

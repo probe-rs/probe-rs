@@ -22,7 +22,7 @@ use nusb::{
 };
 
 use crate::{
-    Error,
+    CommonCoreState, Error,
     architecture::{
         arm::{
             ArmCommunicationInterface, ArmDebugInterface, ArmError, sequences::ArmDebugSequence,
@@ -642,8 +642,9 @@ impl DebugProbe for Xds110 {
     fn try_get_xtensa_interface<'probe>(
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
+        core: &'probe mut CommonCoreState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
-        Ok(XtensaCommunicationInterface::new(self, state))
+        Ok(XtensaCommunicationInterface::new(self, state, core))
     }
 
     fn into_probe(self: Box<Self>) -> Box<dyn DebugProbe> {

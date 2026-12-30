@@ -7,6 +7,7 @@ use crate::architecture::riscv::dtm::DtmAccess;
 use crate::architecture::riscv::dtm::jtag_dtm::{
     DmiOperation, DmiOperationError, DmiOperationStatus,
 };
+use crate::core::CommonCoreState;
 use crate::probe::queue::{Handle, HandleId, Results};
 use crate::probe::wlink::WchLink;
 use crate::probe::{CommandResult, DebugProbe, DebugProbeError};
@@ -50,6 +51,7 @@ impl<'probe> RiscvInterfaceBuilder<'probe> for WchLinkDtmBuilder<'probe> {
     fn attach<'state>(
         self: Box<Self>,
         state: &'state mut RiscvDebugInterfaceState,
+        core: &'state mut CommonCoreState,
     ) -> Result<RiscvCommunicationInterface<'state>, DebugProbeError>
     where
         'probe: 'state,
@@ -59,6 +61,7 @@ impl<'probe> RiscvInterfaceBuilder<'probe> for WchLinkDtmBuilder<'probe> {
         Ok(RiscvCommunicationInterface::new(
             Box::new(WchLinkDtm::new(self.0, dtm_state)),
             &mut state.interface_state,
+            core,
         ))
     }
 }

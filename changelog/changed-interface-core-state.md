@@ -1,0 +1,1 @@
+The constructors of the RISC-V and Xtensa communication interfaces, `Probe::try_get_xtensa_interface` and the `attach` methods of `RiscvInterfaceBuilder` now take a `CommonCoreState`, which keeps the registers that debug access overwrites.

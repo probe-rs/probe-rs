@@ -17,7 +17,7 @@ use crate::{
         },
         xdm::{DebugStatus, XdmState},
     },
-    core::{CommonCoreState, CoreStateRef, RegisterValue, register_cache::CachedValue},
+    core::{CommonCoreState, RegisterValue, register_cache::CachedValue},
     memory::{Operation, OperationKind},
     probe::{CommandResult, DebugProbeError, Handle},
 };
@@ -319,30 +319,17 @@ pub struct XtensaCommunicationInterface<'probe> {
     core_properties: &'probe mut XtensaCoreProperties,
 
     /// The state of the core. A dirty register is one that debug access overwrote.
-    pub(super) core: CoreStateRef<'probe>,
-}
-
-impl Drop for XtensaCommunicationInterface<'_> {
-    fn drop(&mut self) {
-        // A core of the session keeps its saved registers until it resumes.
-        let CoreStateRef::Detached(core) = &self.core else {
-            return;
-        };
-        if core.registers.dirty_registers().next().is_none() {
-            return;
-        }
-        let restored = self.restore_registers().and_then(|()| self.xdm.execute());
-        if let Err(error) = restored {
-            tracing::warn!("Failed to restore the registers of the core: {error}");
-        }
-    }
+    pub(super) core: &'probe mut CommonCoreState,
 }
 
 impl<'probe> XtensaCommunicationInterface<'probe> {
-    /// Create the Xtensa communication interface using the underlying probe driver
+    /// Create the Xtensa communication interface using the underlying probe driver.
+    ///
+    /// `core` keeps the registers that debug access overwrites until the core resumes.
     pub fn new(
         probe: &'probe mut dyn crate::probe::JtagChainAccess,
         state: &'probe mut XtensaDebugInterfaceState,
+        core: &'probe mut CommonCoreState,
     ) -> Self {
         let XtensaDebugInterfaceState {
             interface_state,
@@ -355,13 +342,8 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             xdm,
             state: interface_state,
             core_properties,
-            core: CoreStateRef::detached(),
+            core: core.begin_access(),
         }
-    }
-
-    /// Uses the state of `core` from now on.
-    pub(crate) fn attach_core(&mut self, core: &'probe mut CommonCoreState) {
-        self.core = CoreStateRef::Core(core);
     }
 
     /// Access the properties of the CPU core.

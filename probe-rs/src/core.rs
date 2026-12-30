@@ -5,7 +5,7 @@ use crate::{
     memory::CoreMemoryInterface,
     semihosting::{SemihostingCommand, decode_semihosting_syscall},
 };
-pub(crate) use common_state::{CommonCoreState, CoreStateRef};
+pub use common_state::CommonCoreState;
 pub use probe_rs_target::Architecture;
 use probe_rs_target::MemoryRegion;
 use std::time::{Duration, Instant};

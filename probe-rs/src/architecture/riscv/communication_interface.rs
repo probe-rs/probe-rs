@@ -5,7 +5,7 @@
 //! specification v0.13 and v1.0.
 
 use crate::architecture::riscv::dtm::DtmAccess;
-use crate::core::{CommonCoreState, CoreStateRef, RegisterValue};
+use crate::core::{CommonCoreState, RegisterValue};
 use crate::memory::{MemoryNotAlignedError, valid_32bit_address};
 use crate::probe::{CommandResult, queue::Handle};
 use crate::{
@@ -723,10 +723,11 @@ pub trait RiscvInterfaceBuilder<'probe> {
     fn create_state(&self) -> RiscvDebugInterfaceState;
 
     /// Consumes the factory and creates a communication interface
-    /// object initialised with the given state.
+    /// object initialised with the given state. `core` is the state of the selected hart.
     fn attach<'state>(
         self: Box<Self>,
         state: &'state mut RiscvDebugInterfaceState,
+        core: &'state mut CommonCoreState,
     ) -> Result<RiscvCommunicationInterface<'state>, DebugProbeError>
     where
         'probe: 'state;
@@ -738,6 +739,7 @@ pub trait RiscvInterfaceBuilder<'probe> {
         _tunnel_ir_id: u32,
         _tunnel_ir_width: u32,
         _state: &'state mut RiscvDebugInterfaceState,
+        _core: &'state mut CommonCoreState,
     ) -> Result<RiscvCommunicationInterface<'state>, DebugProbeError>
     where
         'probe: 'state,
@@ -748,22 +750,23 @@ pub trait RiscvInterfaceBuilder<'probe> {
     }
 
     /// Consumes the factory and creates a communication interface
-    /// object initialised with the given state.
+    /// object initialised with the given state. `core` is the state of the selected hart.
     ///
     /// Automatically determines whether to use JTAG tunneling or not from the target.
     fn attach_auto<'state>(
         self: Box<Self>,
         target: &Target,
         state: &'state mut RiscvDebugInterfaceState,
+        core: &'state mut CommonCoreState,
     ) -> Result<RiscvCommunicationInterface<'state>, DebugProbeError>
     where
         'probe: 'state,
     {
         let maybe_tunnel = target.jtag.as_ref().and_then(|j| j.riscv_tunnel.as_ref());
         if let Some(tunnel) = maybe_tunnel {
-            self.attach_tunneled(tunnel.ir_id, tunnel.ir_width, state)
+            self.attach_tunneled(tunnel.ir_id, tunnel.ir_width, state, core)
         } else {
-            self.attach(state)
+            self.attach(state, core)
         }
     }
 }
@@ -776,8 +779,8 @@ pub struct RiscvCommunicationInterface<'state> {
     dtm: Box<dyn DtmAccess + 'state>,
     state: &'state mut RiscvCommunicationInterfaceState,
 
-    /// The state of the selected hart. A dirty register is a GPR that debug access overwrote.
-    pub(super) core: CoreStateRef<'state>,
+    /// The state of the hart. A dirty register is a GPR that debug access overwrote.
+    pub(super) core: &'state mut CommonCoreState,
 }
 
 impl Drop for RiscvCommunicationInterface<'_> {
@@ -792,35 +795,59 @@ impl Drop for RiscvCommunicationInterface<'_> {
 
 impl<'state> RiscvCommunicationInterface<'state> {
     /// Creates a new RISC-V communication interface with a given probe driver.
+    ///
+    /// `core` keeps the registers that debug access overwrites until they are written back. It must
+    /// be the state of the hart that is selected.
     pub fn new(
         dtm: Box<dyn DtmAccess + 'state>,
         state: &'state mut RiscvCommunicationInterfaceState,
+        core: &'state mut CommonCoreState,
     ) -> Self {
         Self {
             dtm,
             state,
-            core: CoreStateRef::detached(),
+            core: core.begin_access(),
         }
     }
 
-    /// Uses the state of `core` from now on. Its hart must be selected.
-    pub(crate) fn attach_core(&mut self, core: &'state mut CommonCoreState) {
-        self.core = CoreStateRef::Core(core);
-    }
-
-    /// Select current hart
+    /// Select current hart. The core state of this interface describes the new hart from then on.
     pub fn select_hart(&mut self, hart: u32) -> Result<(), RiscvError> {
-        if self.hart_enabled(hart) && self.state.last_selected_hart == hart {
+        if self.is_hart_selected(hart) {
             return Ok(());
         }
 
-        // The saved registers belong to the hart that is selected now. If it is gone, that must not
-        // keep us from selecting another one.
+        // The registers belong to the hart that is selected now. If it is gone, that must not keep
+        // us from selecting another one.
         if let Err(error) = self.write_back_gprs() {
             tracing::warn!("Failed to restore registers before a hart switch: {error}");
-            self.core.registers.discard();
+        }
+        self.core.registers.discard();
+
+        self.switch_hart(hart)
+    }
+
+    /// Selects the hart that the core state of this interface belongs to.
+    ///
+    /// Registers that are not written back yet stay saved, because they are not from the hart that
+    /// is selected now. They are lost if the selection fails.
+    pub(crate) fn select_own_hart(&mut self, hart: u32) -> Result<(), RiscvError> {
+        if self.is_hart_selected(hart) {
+            return Ok(());
         }
 
+        let result = self.switch_hart(hart);
+        if result.is_err() {
+            // Another hart can still be selected, and must not get these values on drop.
+            self.core.registers.discard();
+        }
+        result
+    }
+
+    fn is_hart_selected(&self, hart: u32) -> bool {
+        self.hart_enabled(hart) && self.state.last_selected_hart == hart
+    }
+
+    fn switch_hart(&mut self, hart: u32) -> Result<(), RiscvError> {
         // Since we changed harts, we don't know the state of the Dmcontrol register anymore.
         let mut control = self.read_dm_register::<Dmcontrol>()?;
         control.set_dmactive(true);
@@ -4639,11 +4666,14 @@ mod tests {
         RiscvCommunicationInterface, RiscvCommunicationInterfaceState,
     };
     use crate::architecture::riscv::dtm::fake_dtm::FakeDebugModule;
+    use crate::core::CommonCoreState;
     use probe_rs_target::{RiscvMemoryAccessMethod, RiscvMemoryAccessOverride};
 
     fn count_harts(debug_module: FakeDebugModule) -> u32 {
         let mut state = RiscvCommunicationInterfaceState::new();
-        let mut interface = RiscvCommunicationInterface::new(Box::new(debug_module), &mut state);
+        let mut core = CommonCoreState::default();
+        let mut interface =
+            RiscvCommunicationInterface::new(Box::new(debug_module), &mut state, &mut core);
         interface.enter_debug_mode().unwrap();
         interface.num_harts()
     }

@@ -1,12 +1,12 @@
-use std::ops::{Deref, DerefMut};
-
 use super::{CoreStatus, register_cache::RegisterCache};
 use crate::semihosting::SemihostingCommand;
 
 /// The state of a core that is the same for every architecture. The session keeps it between
 /// attaches, and the architecture code keeps it up to date.
+///
+/// Debug access that does not go through a core of a session uses a [default](Self::default) state.
 #[derive(Debug)]
-pub(crate) struct CommonCoreState {
+pub struct CommonCoreState {
     pub(crate) id: usize,
 
     /// The status of the core when it was last read or changed.
@@ -28,6 +28,12 @@ pub(crate) struct CommonCoreState {
     /// Whether the core ran since [`Core`](super::Core) last checked a halt with
     /// [`CoreDriver::clear_false_halt`](super::CoreDriver::clear_false_halt).
     pub(super) halt_unchecked: bool,
+}
+
+impl Default for CommonCoreState {
+    fn default() -> Self {
+        Self::new(0)
+    }
 }
 
 impl CommonCoreState {
@@ -111,42 +117,6 @@ impl CommonCoreState {
         Self {
             status,
             ..Self::new(0)
-        }
-    }
-}
-
-/// The core state that a debug interface works with.
-#[derive(Debug)]
-pub(crate) enum CoreStateRef<'state> {
-    /// The state of a core of the session.
-    Core(&'state mut CommonCoreState),
-
-    /// The state for an interface that is not used through a core. It is gone with the interface.
-    Detached(Box<CommonCoreState>),
-}
-
-impl CoreStateRef<'_> {
-    pub(crate) fn detached() -> Self {
-        Self::Detached(Box::new(CommonCoreState::new(0)))
-    }
-}
-
-impl Deref for CoreStateRef<'_> {
-    type Target = CommonCoreState;
-
-    fn deref(&self) -> &CommonCoreState {
-        match self {
-            Self::Core(state) => state,
-            Self::Detached(state) => state,
-        }
-    }
-}
-
-impl DerefMut for CoreStateRef<'_> {
-    fn deref_mut(&mut self) -> &mut CommonCoreState {
-        match self {
-            Self::Core(state) => state,
-            Self::Detached(state) => state,
         }
     }
 }

@@ -247,9 +247,17 @@ impl CombinedCoreState {
         self.arch.jtag_tap_index()
     }
 
-    /// See [`CommonCoreState::begin_access`].
-    pub(crate) fn begin_access(&mut self) -> &mut CommonCoreState {
-        self.common.begin_access()
+    /// Returns the state that is the same for every architecture.
+    pub(crate) fn common_mut(&mut self) -> &mut CommonCoreState {
+        &mut self.common
+    }
+
+    /// Returns the hart of a RISC-V core.
+    pub(crate) fn hart_id(&self) -> Option<u32> {
+        let ArchCoreState::Riscv { options, .. } = &self.arch else {
+            return None;
+        };
+        Some(options.hart_id.unwrap_or_default())
     }
 
     pub(crate) fn is_arm_core(&self) -> bool {
@@ -364,7 +372,9 @@ impl CombinedCoreState {
     pub(crate) fn attach_riscv<'probe>(
         &'probe mut self,
         target: &'probe Target,
-        mut interface: RiscvCommunicationInterface<'probe>,
+        open_interface: impl FnOnce(
+            &'probe mut CommonCoreState,
+        ) -> Result<RiscvCommunicationInterface<'probe>, Error>,
     ) -> Result<Core<'probe>, Error> {
         let ArchCoreState::Riscv {
             sequence,
@@ -378,11 +388,11 @@ impl CombinedCoreState {
         let sequence = sequence.clone();
 
         let hart = options.hart_id.unwrap_or_default();
-        interface.select_hart(hart)?;
+        let mut interface = open_interface(&mut self.common)?;
+        interface.select_own_hart(hart)?;
         interface
             .memory_access_config()
             .set_target_overrides(&options.memory_access);
-        interface.attach_core(self.common.begin_access());
 
         Ok(if *is_64_bit {
             Core::new(target, Riscv64::new(interface, state, sequence)?)
@@ -394,7 +404,9 @@ impl CombinedCoreState {
     pub(crate) fn attach_xtensa<'probe>(
         &'probe mut self,
         target: &'probe Target,
-        mut interface: XtensaCommunicationInterface<'probe>,
+        open_interface: impl FnOnce(
+            &'probe mut CommonCoreState,
+        ) -> Result<XtensaCommunicationInterface<'probe>, Error>,
     ) -> Result<Core<'probe>, Error> {
         let ArchCoreState::Xtensa {
             sequence, state, ..
@@ -404,8 +416,7 @@ impl CombinedCoreState {
         };
         let sequence = sequence.clone();
 
-        interface.attach_core(self.common.begin_access());
-
+        let interface = open_interface(&mut self.common)?;
         let driver = Xtensa::new(interface, state, sequence)?;
         Ok(Core::new(target, driver))
     }

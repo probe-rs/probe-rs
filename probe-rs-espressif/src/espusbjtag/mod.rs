@@ -3,6 +3,7 @@ mod protocol;
 
 use bitvec::prelude::*;
 use probe_rs::{
+    CommonCoreState,
     architecture::{
         riscv::{
             communication_interface::{RiscvError, RiscvInterfaceBuilder},
@@ -171,8 +172,9 @@ impl DebugProbe for EspUsbJtag {
     fn try_get_xtensa_interface<'probe>(
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
+        core: &'probe mut CommonCoreState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
-        Ok(XtensaCommunicationInterface::new(self, state))
+        Ok(XtensaCommunicationInterface::new(self, state, core))
     }
 
     fn has_xtensa_interface(&self) -> bool {

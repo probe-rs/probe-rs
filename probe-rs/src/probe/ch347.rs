@@ -12,6 +12,7 @@ use device::Ch347Device;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
+    CommonCoreState,
     architecture::{
         arm::{
             ArmCommunicationInterface, ArmDebugInterface, ArmError, sequences::ArmDebugSequence,
@@ -291,10 +292,11 @@ impl DebugProbe for Ch347 {
     fn try_get_xtensa_interface<'probe>(
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
+        core: &'probe mut CommonCoreState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
         if !self.jtag() {
             return Err(Self::no_jtag().into());
         }
-        Ok(XtensaCommunicationInterface::new(self, state))
+        Ok(XtensaCommunicationInterface::new(self, state, core))
     }
 }

@@ -9,7 +9,7 @@ use parking_lot::{RecursiveRwLock, RecursiveRwLockReadGuard};
 use probe_rs_target::Chip;
 
 use crate::{
-    Error, Target,
+    CommonCoreState, Error, Target,
     architecture::{
         arm::{
             ArmChipInfo, ArmDebugInterface,
@@ -295,7 +295,8 @@ fn try_detect_riscv_chip(registry: &Registry, probe: &mut Probe) -> Result<Optio
     match probe.try_get_riscv_interface_builder() {
         Ok(factory) => {
             let mut state = factory.create_state();
-            let mut interface = factory.attach(&mut state)?;
+            let mut core = CommonCoreState::default();
+            let mut interface = factory.attach(&mut state, &mut core)?;
 
             if let Err(error) = interface.enter_debug_mode() {
                 tracing::debug!("Failed to enter RISC-V debug mode: {error}");
@@ -344,7 +345,8 @@ fn try_detect_xtensa_chip(registry: &Registry, probe: &mut Probe) -> Result<Opti
     }
 
     let mut state = XtensaDebugInterfaceState::default();
-    match probe.try_get_xtensa_interface(&mut state) {
+    let mut core = CommonCoreState::default();
+    match probe.try_get_xtensa_interface(&mut state, &mut core) {
         Ok(mut interface) => {
             if let Err(error) = interface.enter_debug_mode() {
                 tracing::debug!("Failed to enter Xtensa debug mode: {error}");

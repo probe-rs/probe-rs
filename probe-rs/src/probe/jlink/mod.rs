@@ -38,6 +38,7 @@ use crate::probe::jlink::connection::JlinkConnection;
 use crate::probe::usb_util::InterfaceExt;
 use crate::probe::{BitbangJtag, JtagChain, JtagChainAccess, JtagChainState, TapState};
 use crate::{
+    CommonCoreState,
     architecture::{
         arm::{ArmCommunicationInterface, SwoAccess, swo::SwoConfig},
         riscv::{communication_interface::RiscvInterfaceBuilder, dtm::jtag_dtm::JtagDtmBuilder},
@@ -1315,10 +1316,11 @@ impl DebugProbe for JLink {
     fn try_get_xtensa_interface<'probe>(
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
+        core: &'probe mut CommonCoreState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
         if self.supported_protocols.contains(&WireProtocol::Jtag) {
             self.select_protocol(WireProtocol::Jtag)?;
-            Ok(XtensaCommunicationInterface::new(self, state))
+            Ok(XtensaCommunicationInterface::new(self, state, core))
         } else {
             Err(DebugProbeError::InterfaceNotAvailable {
                 interface_name: "JTAG",

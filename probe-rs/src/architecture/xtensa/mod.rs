@@ -447,11 +447,11 @@ impl CoreDriver for Xtensa<'_> {
     }
 
     fn common_state(&self) -> &CommonCoreState {
-        &self.interface.core
+        self.interface.core
     }
 
     fn common_state_mut(&mut self) -> &mut CommonCoreState {
-        &mut self.interface.core
+        self.interface.core
     }
 
     fn wait_for_core_halted(&mut self, timeout: Duration) -> Result<(), Error> {

@@ -7,7 +7,7 @@ use std::any::Any;
 use jep106::JEP106Code;
 use postcard_rpc::header::{VarHeader, VarSeq};
 use probe_rs::{
-    MemoryMappedRegister as _,
+    CommonCoreState, MemoryMappedRegister as _,
     architecture::{
         arm::{
             self, ApAddress, ApV2Address, ArmDebugInterface, ArmError,
@@ -495,8 +495,9 @@ async fn show_riscv_tap_info(ctx: &mut RpcContext, probe: &mut Probe) -> anyhow:
     let info = match probe.try_get_riscv_interface_builder() {
         Ok(factory) => {
             let mut state = factory.create_state();
+            let mut core = CommonCoreState::default();
             factory
-                .attach(&mut state)
+                .attach(&mut state, &mut core)
                 .map_err(RiscvError::from)
                 .and_then(|mut interface| read_riscv_debug_module(&mut interface))
         }
@@ -633,7 +634,8 @@ async fn try_read_riscv_info(
         let idcode = {
             let factory = probe.try_get_riscv_interface_builder()?;
             let mut state = factory.create_state();
-            let mut interface = factory.attach(&mut state)?;
+            let mut core = CommonCoreState::default();
+            let mut interface = factory.attach(&mut state, &mut core)?;
             interface.read_idcode()?
         };
         show_riscv_info(ctx, idcode).await?;
@@ -668,7 +670,8 @@ async fn try_read_xtensa_info(
     if probe.has_xtensa_interface() && protocol == WireProtocol::Jtag {
         tracing::debug!("Trying to show Xtensa chip information");
         let mut state = XtensaDebugInterfaceState::default();
-        let mut interface = probe.try_get_xtensa_interface(&mut state)?;
+        let mut core = CommonCoreState::default();
+        let mut interface = probe.try_get_xtensa_interface(&mut state, &mut core)?;
 
         show_xtensa_info(ctx, &mut interface).await?;
     } else if protocol == WireProtocol::Swd {

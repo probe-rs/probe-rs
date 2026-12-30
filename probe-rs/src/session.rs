@@ -24,7 +24,7 @@ use crate::{
     config::{
         DebugSequence, MemoryApExt, RegistryError, Target, TargetSelector, registry::Registry,
     },
-    core::{Architecture, CombinedCoreState},
+    core::{Architecture, CombinedCoreState, CommonCoreState},
     flashing::FlashError,
     memory_port::MemoryAccessPort,
     probe::{
@@ -150,10 +150,12 @@ impl ArchitectureInterface {
                 let core_id = combined_state.id();
                 if let Some(Some((ap, state))) = riscv_mem_ap_cores.get_mut(core_id) {
                     let memory = arm.memory_interface(ap).map_err(Error::Arm)?;
-                    let dtm = MemApDtm::new(memory);
-                    let iface =
-                        RiscvCommunicationInterface::new(Box::new(dtm), &mut state.interface_state);
-                    combined_state.attach_riscv(target, iface)
+                    let dtm = Box::new(MemApDtm::new(memory));
+                    let state = &mut state.interface_state;
+                    combined_state.attach_riscv(target, |core| {
+                        let interface = RiscvCommunicationInterface::new(dtm, state, core);
+                        Ok(interface)
+                    })
                 } else {
                     combined_state.attach_arm(target, arm)
                 }
@@ -166,12 +168,17 @@ impl ArchitectureInterface {
                 match &mut ifaces[idx] {
                     JtagInterface::Riscv(state) => {
                         let factory = probe.try_get_riscv_interface_builder()?;
-                        let iface = factory.attach_auto(target, state)?;
-                        combined_state.attach_riscv(target, iface)
+                        let target: &Target = target;
+                        combined_state.attach_riscv(target, move |core| {
+                            let interface = factory.attach_auto(target, state, core)?;
+                            Ok(interface)
+                        })
                     }
                     JtagInterface::Xtensa(state) => {
-                        let iface = probe.try_get_xtensa_interface(state)?;
-                        combined_state.attach_xtensa(target, iface)
+                        combined_state.attach_xtensa(target, move |core| {
+                            let interface = probe.try_get_xtensa_interface(state, core)?;
+                            Ok(interface)
+                        })
                     }
                     JtagInterface::Unknown => {
                         unreachable!(
@@ -428,8 +435,12 @@ impl Session {
             for (ap, state) in riscv_mem_ap_cores.iter_mut().flatten() {
                 let memory = arm.memory_interface(ap).map_err(Error::Arm)?;
                 let dtm = MemApDtm::new(memory);
-                let mut iface =
-                    RiscvCommunicationInterface::new(Box::new(dtm), &mut state.interface_state);
+                let mut core = CommonCoreState::default();
+                let mut iface = RiscvCommunicationInterface::new(
+                    Box::new(dtm),
+                    &mut state.interface_state,
+                    &mut core,
+                );
                 iface.enter_debug_mode().map_err(Error::Riscv)?;
             }
             Ok(ArchitectureInterface::ArmWithRiscv {
@@ -575,8 +586,9 @@ impl Session {
         }
         let factory = probe.try_get_riscv_interface_builder()?;
         let mut state = factory.create_state();
+        let mut core = CommonCoreState::default();
         factory
-            .attach_auto(target, &mut state)?
+            .attach_auto(target, &mut state, &mut core)?
             .enter_debug_mode()?;
         Ok(state)
     }
@@ -805,13 +817,19 @@ impl Session {
     }
 
     /// Get the RISC-V probe interface.
+    ///
+    /// Selects the hart of the core. If the hart is not available, access can fail or reach the hart
+    /// that is still selected.
     pub fn get_riscv_interface(
         &mut self,
         core_id: usize,
     ) -> Result<RiscvCommunicationInterface<'_>, Error> {
         // Get tap_idx first so its borrow of self ends before we borrow self.interfaces.
         let tap_idx = self.interface_idx(core_id)?;
-        match &mut self.interfaces {
+        let core = &mut self.cores[core_id];
+        let hart = core.hart_id().ok_or(RiscvError::NoRiscvTarget)?;
+        let core = core.common_mut();
+        let mut interface = match &mut self.interfaces {
             ArchitectureInterface::ArmWithRiscv {
                 arm,
                 riscv_mem_ap_cores,
@@ -819,12 +837,10 @@ impl Session {
                 if let Some(Some((ap, state))) = riscv_mem_ap_cores.get_mut(core_id) {
                     let memory = arm.memory_interface(ap).map_err(Error::Arm)?;
                     let dtm = MemApDtm::new(memory);
-                    Ok(RiscvCommunicationInterface::new(
-                        Box::new(dtm),
-                        &mut state.interface_state,
-                    ))
+                    let state = &mut state.interface_state;
+                    RiscvCommunicationInterface::new(Box::new(dtm), state, core)
                 } else {
-                    Err(RiscvError::NoRiscvTarget.into())
+                    return Err(RiscvError::NoRiscvTarget.into());
                 }
             }
             ArchitectureInterface::Jtag(probe, ifaces) => {
@@ -833,13 +849,20 @@ impl Session {
                 }
                 if let JtagInterface::Riscv(state) = &mut ifaces[tap_idx] {
                     let factory = probe.try_get_riscv_interface_builder()?;
-                    Ok(factory.attach_auto(&self.target, state)?)
+                    factory.attach_auto(&self.target, state, core)?
                 } else {
-                    Err(RiscvError::NoRiscvTarget.into())
+                    return Err(RiscvError::NoRiscvTarget.into());
                 }
             }
-            ArchitectureInterface::Arm(_) => Err(RiscvError::NoRiscvTarget.into()),
+            ArchitectureInterface::Arm(_) => return Err(RiscvError::NoRiscvTarget.into()),
+        };
+
+        match interface.select_own_hart(hart) {
+            Ok(()) => {}
+            Err(RiscvError::HartUnavailable) => tracing::debug!("Hart {hart} is not available"),
+            Err(error) => return Err(error.into()),
         }
+        Ok(interface)
     }
 
     /// Get the Xtensa probe interface.
@@ -853,8 +876,8 @@ impl Session {
                 chain.select(tap_idx)?;
             }
             if let JtagInterface::Xtensa(state) = &mut ifaces[tap_idx] {
-                let mut interface = probe.try_get_xtensa_interface(state)?;
-                interface.attach_core(self.cores[core_id].begin_access());
+                let core = self.cores[core_id].common_mut();
+                let interface = probe.try_get_xtensa_interface(state, core)?;
                 return Ok(interface);
             }
         }

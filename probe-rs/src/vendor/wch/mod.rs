@@ -8,7 +8,7 @@ use probe_rs_target::{
 };
 
 use crate::{
-    Error, MemoryInterface,
+    CommonCoreState, Error, MemoryInterface,
     config::{DebugSequence, Registry},
     probe::{Probe, wlink::WchLink},
     vendor::Vendor,
@@ -79,7 +79,8 @@ fn apply_ob_code_ram_split(probe: &mut Probe, base: &str, split: &ObCodeRamSplit
 fn read_ob_byte(probe: &mut Probe, address: u64) -> Result<u8, Error> {
     let factory = probe.try_get_riscv_interface_builder()?;
     let mut state = factory.create_state();
-    let mut interface = factory.attach(&mut state)?;
+    let mut core = CommonCoreState::default();
+    let mut interface = factory.attach(&mut state, &mut core)?;
     interface.enter_debug_mode()?;
     let mut byte = [0u8; 1];
     let result = interface.read_8(address, &mut byte);

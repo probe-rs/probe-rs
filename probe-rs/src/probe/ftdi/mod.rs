@@ -1,5 +1,6 @@
 //! FTDI-based debug probes.
 use crate::{
+    CommonCoreState,
     architecture::{
         arm::{
             ArmCommunicationInterface, ArmDebugInterface, ArmError, sequences::ArmDebugSequence,
@@ -847,9 +848,10 @@ impl DebugProbe for FtdiProbe {
     fn try_get_xtensa_interface<'probe>(
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
+        core: &'probe mut CommonCoreState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
         self.require_jtag()?;
-        Ok(XtensaCommunicationInterface::new(self, state))
+        Ok(XtensaCommunicationInterface::new(self, state, core))
     }
 
     fn has_xtensa_interface(&self) -> bool {

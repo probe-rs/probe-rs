@@ -25,6 +25,7 @@ pub mod wlink;
 pub mod xds110;
 pub mod xvc;
 
+use crate::CommonCoreState;
 use crate::CoreStatus;
 use crate::architecture::arm::sequences::{ArmDebugSequence, DefaultArmSequence};
 use crate::architecture::arm::{
@@ -664,18 +665,19 @@ impl Probe {
     /// can be used to communicate with chips using the Xtensa
     /// architecture.
     ///
-    /// The user is responsible for creating and managing the [`XtensaDebugInterfaceState`] state
-    /// object.
+    /// The user is responsible for creating and managing the [`XtensaDebugInterfaceState`] and
+    /// [`CommonCoreState`] state objects.
     ///
     /// If an error occurs while trying to connect, the probe is returned.
     pub fn try_get_xtensa_interface<'probe>(
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
+        core: &'probe mut CommonCoreState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
         if !self.attached {
             Err(DebugProbeError::NotAttached.into())
         } else {
-            Ok(self.inner.try_get_xtensa_interface(state)?)
+            Ok(self.inner.try_get_xtensa_interface(state, core)?)
         }
     }
 
@@ -944,6 +946,7 @@ pub trait DebugProbe: Any + Send + fmt::Debug {
     fn try_get_xtensa_interface<'probe>(
         &'probe mut self,
         _state: &'probe mut XtensaDebugInterfaceState,
+        _core: &'probe mut CommonCoreState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
         Err(DebugProbeError::InterfaceNotAvailable {
             interface_name: "Xtensa",

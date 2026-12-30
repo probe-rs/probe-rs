@@ -19,6 +19,7 @@ use std::sync::Arc;
 use protocol::XvcDevice;
 
 use crate::{
+    CommonCoreState,
     architecture::{
         arm::{
             ArmCommunicationInterface, ArmDebugInterface, ArmError, sequences::ArmDebugSequence,
@@ -224,8 +225,9 @@ impl DebugProbe for XvcProbe {
     fn try_get_xtensa_interface<'probe>(
         &'probe mut self,
         state: &'probe mut XtensaDebugInterfaceState,
+        core: &'probe mut CommonCoreState,
     ) -> Result<XtensaCommunicationInterface<'probe>, XtensaError> {
-        Ok(XtensaCommunicationInterface::new(self, state))
+        Ok(XtensaCommunicationInterface::new(self, state, core))
     }
 }
 
