@@ -13,7 +13,7 @@ use crate::rpc::RttClient;
 use crate::rpc::functions::probe::convert::{
     from_wire_debug_probe_selector, to_wire_debug_probe_selector, to_wire_protocol,
 };
-use crate::util::pwr::power_reset;
+use crate::util::pwr::power_cycle;
 use crate::util::{
     common_options::{BinaryDownloadOptions, ProbeOptions},
     flash::CliProgressBars,
@@ -125,11 +125,10 @@ pub async fn attach_request(
 
     let mut wait_for_probe = probe_options.attach_timeout;
     if probe_options.cycle_power {
-        power_reset(
-            from_wire_debug_probe_selector(probe.selector()),
-            Duration::from_secs(1),
-        )
-        .await?;
+        let selector = from_wire_debug_probe_selector(probe.selector());
+        let cycled =
+            tokio::task::spawn_blocking(move || power_cycle(selector, Duration::from_secs(1)));
+        cycled.await.unwrap()?;
         // The probe is gone until it enumerates again and udev gives access to it.
         wait_for_probe = wait_for_probe.max(Some(Duration::from_secs(10)));
     }
