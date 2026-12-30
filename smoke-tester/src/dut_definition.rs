@@ -104,7 +104,7 @@ impl DutDefinition {
     /// For TOML files which do not contain a valid DUT definition,
     /// an error is returned. Errors are also returned in case of
     /// IO errors, or if the given path is not a directory.
-    pub fn collect(directory: impl AsRef<Path>) -> Result<Vec<DutDefinition>> {
+    pub fn collect(directory: impl AsRef<Path>, registry: &Registry) -> Result<Vec<DutDefinition>> {
         let directory = directory.as_ref();
 
         anyhow::ensure!(
@@ -127,7 +127,7 @@ impl DutDefinition {
                 continue;
             }
 
-            let definition = DutDefinition::from_file(&file_path)
+            let definition = DutDefinition::from_file(&file_path, registry)
                 .with_context(|| format!("Failed to parse definition '{}'", file_path.display()))?;
 
             definitions.push(definition);
@@ -137,10 +137,10 @@ impl DutDefinition {
     }
 
     /// Try to parse a DUT definition from a file.
-    pub fn from_file(file: &Path) -> Result<Self> {
+    pub fn from_file(file: &Path, registry: &Registry) -> Result<Self> {
         let raw_definition = RawDutDefinition::from_file(file)?;
 
-        DutDefinition::from_raw_definition(raw_definition, file)
+        DutDefinition::from_raw_definition(raw_definition, file, registry)
     }
 
     /// Check that the configured probe shows up when listing probes, and that the
@@ -210,10 +210,14 @@ impl DutDefinition {
         Ok(probe)
     }
 
-    fn from_raw_definition(raw_definition: RawDutDefinition, source_file: &Path) -> Result<Self> {
+    fn from_raw_definition(
+        raw_definition: RawDutDefinition,
+        source_file: &Path,
+        registry: &Registry,
+    ) -> Result<Self> {
         let probe_selector = Some(raw_definition.probe_selector.parse()?);
 
-        let target = lookup_unique_target(&raw_definition.chip)?;
+        let target = lookup_unique_target(registry, &raw_definition.chip)?;
 
         let flash_test_binary = if let Some(path) = &raw_definition.flash_test_binary {
             let mut path = PathBuf::from(path);
@@ -297,8 +301,7 @@ fn open_after_power_cycle(lister: &Lister, selector: &DebugProbeSelector) -> Res
     }
 }
 
-fn lookup_unique_target(chip: &str) -> Result<Target> {
-    let registry = Registry::from_builtin_families();
+fn lookup_unique_target(registry: &Registry, chip: &str) -> Result<Target> {
     let target = registry.get_target_by_name(chip)?;
 
     if !target.name.eq_ignore_ascii_case(chip) {
@@ -314,7 +317,7 @@ fn lookup_unique_target(chip: &str) -> Result<Target> {
 
 #[test]
 fn find_unique_target() {
-    let target = lookup_unique_target("nRF52840_xxAA").unwrap();
+    let target = lookup_unique_target(&Registry::from_builtin_families(), "nRF52840_xxAA").unwrap();
 
     assert_eq!(target.name, "nRF52840_xxAA");
 }
@@ -322,14 +325,14 @@ fn find_unique_target() {
 #[test]
 fn find_unique_target_failure() {
     // this should fail because the full name is nRF52840_xxAA
-    lookup_unique_target("nRF52840_xx").unwrap_err();
+    lookup_unique_target(&Registry::from_builtin_families(), "nRF52840_xx").unwrap_err();
 }
 
 #[test]
 fn find_unique_target_with_non_unique_prefix() {
     // There is also a chip named "esp32c6_lp" in the registry, this ensures
     // that looking up just "esp32c6" still works.
-    let target = lookup_unique_target("esp32c6").unwrap();
+    let target = lookup_unique_target(&Registry::from_builtin_families(), "esp32c6").unwrap();
 
     assert_eq!(target.name, "esp32c6");
 }
