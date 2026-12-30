@@ -72,7 +72,14 @@ impl ExceptionInterface for ArmV6MExceptionHandler {
         stackframe_registers: &DebugRegisters,
         _debug_info: &DebugInfo,
     ) -> Result<Option<ExceptionInfo>, DebugError> {
-        armv6m_armv7m_shared::exception_details(self, memory_interface, stackframe_registers)
+        let mut details =
+            armv6m_armv7m_shared::exception_details(self, memory_interface, stackframe_registers)?;
+        if let Some(info) = &mut details
+            && ExceptionReason::from(info.raw_exception) == ExceptionReason::SVCall
+        {
+            armv6m_armv7m_shared::point_into_svc(&mut info.handler_frame.registers)?;
+        }
+        Ok(details)
     }
 
     fn calling_frame_registers(
@@ -91,29 +98,10 @@ impl ExceptionInterface for ArmV6MExceptionHandler {
             ));
         }
 
-        let mut updated_registers = stackframe_registers.clone();
-
-        updated_registers =
-            armv6m_armv7m_shared::calling_frame_registers(memory_interface, &updated_registers)?;
-
-        if exception_reason == ExceptionReason::SVCall {
-            // PC is always stored on the stack when unwinding an exception,
-            // so we know that it exists, and that it has a value
-            let pc = updated_registers.get_program_counter_mut().unwrap();
-
-            // An SVC stacks the instruction after the `svc`. Subtracting 1 points the PC into the
-            // `svc`, so the frame keeps the name of its function when the `svc` is its last
-            // instruction. Every other exception stacks the instruction to resume, which has not
-            // completed, so its own unwind row describes the stacked registers.
-            if pc.value.as_mut().unwrap().decrement_address(1).is_err() {
-                // Ignore errors here, better to continue in the unlikely case that we encounter PC = 0x0.
-                tracing::debug!(
-                    "UNWIND: Failed to reproduce caller program counter, using PC unchanged."
-                );
-            }
-        }
-
-        Ok(updated_registers)
+        Ok(armv6m_armv7m_shared::calling_frame_registers(
+            memory_interface,
+            stackframe_registers,
+        )?)
     }
 
     fn raw_exception(

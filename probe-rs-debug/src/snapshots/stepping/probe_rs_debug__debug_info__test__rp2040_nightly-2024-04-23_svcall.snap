@@ -23,13 +23,13 @@ expression: report
 #2 __cortex_m_rt_SVCall_trampoline @ 0x10002ed6
      at firmware/rp2040/tests/cases.rs:75:1
           75 | #[exception]
-  out  0x10002df8 firmware/rp2040/tests/cases.rs:38:9
-          38 |         core::arch::asm!("svc 0");
+  out  0x10002dfa firmware/rp2040/tests/cases.rs:40:2
+          40 | }
   into 0x10002ede firmware/debugger-test/src/lib.rs:364:9
          364 |         core::arch::asm!("bkpt");
   over returns to 0x10002ed8
 
-#3 SVC @ 0x10002df9
+#3 SVC @ 0x10002dfa
   exception entry
 
 #4 trigger_supervisor_call @ 0x10002df9

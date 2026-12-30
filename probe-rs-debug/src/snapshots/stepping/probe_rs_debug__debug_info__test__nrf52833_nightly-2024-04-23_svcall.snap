@@ -23,13 +23,13 @@ expression: report
 #2 __cortex_m_rt_SVCall_trampoline @ 0x00003006
      at firmware/nrf52833/tests/cases.rs:69:1
           69 | #[exception]
-  out  0x00002f28 firmware/nrf52833/tests/cases.rs:32:9
-          32 |         core::arch::asm!("svc 0");
+  out  0x00002f2a firmware/nrf52833/tests/cases.rs:34:2
+          34 | }
   into 0x0000300e firmware/debugger-test/src/lib.rs:364:9
          364 |         core::arch::asm!("bkpt");
   over returns to 0x00003008
 
-#3 SVC @ 0x00002f29
+#3 SVC @ 0x00002f2a
   exception entry
 
 #4 trigger_supervisor_call @ 0x00002f29

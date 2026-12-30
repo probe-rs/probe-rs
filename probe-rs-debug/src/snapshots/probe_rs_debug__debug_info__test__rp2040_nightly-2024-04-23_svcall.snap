@@ -829,7 +829,7 @@ expression: stack_frames
       dwarf_id: ~
       value: ~
   pc:
-    U32: 268447225
+    U32: 268447226
   frame_base: ~
   is_inlined: false
   local_variables: ~
