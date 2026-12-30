@@ -9,20 +9,22 @@ use std::{
 use zerocopy::IntoBytes;
 
 use crate::{
-    BreakpointCause, Error as ProbeRsError, HaltReason, MemoryInterface,
+    BreakpointCause, Error as ProbeRsError, HaltReason, MemoryInterface, RegisterId,
     architecture::xtensa::{
         arch::{
             CpuRegister, FpRegister, Register, SpecialRegister, UserRegister,
             instruction::Instruction,
         },
-        register_cache::RegisterCache,
         xdm::{DebugStatus, XdmState},
     },
+    core::register_cache::{CachedRegisters, RegisterCache},
     memory::{Operation, OperationKind},
     probe::{CommandResult, DebugProbeError, Handle},
 };
 
 use super::xdm::{Error as XdmError, Xdm};
+
+const CPENABLE: Register = Register::Special(SpecialRegister::CpEnable);
 
 /// Possible Xtensa errors
 #[derive(thiserror::Error, Debug, docsplay::Display)]
@@ -128,14 +130,14 @@ impl DebugLevel {
 #[derive(Default)]
 pub(super) struct XtensaInterfaceState {
     /// The register cache.
-    pub(super) register_cache: RegisterCache,
+    pub(super) register_cache: RegisterCache<Register, CachedValue>,
+
+    /// Whether `CPENABLE` is overwritten to allow access to coprocessor registers.
+    coprocessors_enabled: bool,
 
     /// Whether the core is halted.
     // This roughly relates to Core Debug States (true = Running, false = [Stopped, Stepping])
     pub(super) is_halted: bool,
-
-    /// Whether `CPENABLE` was overwritten to allow access to coprocessor registers.
-    coprocessors_enabled: bool,
 }
 
 /// Properties of a memory region.
@@ -372,7 +374,6 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
 
     pub(crate) fn leave_debug_mode(&mut self) -> Result<(), XtensaError> {
         if self.xdm.status()?.stopped() {
-            self.restore_registers()?;
             self.resume_core()?;
         }
         self.xdm.leave_ocd_mode()?;
@@ -551,9 +552,12 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
 
     /// Resumes program execution.
     pub fn resume_core(&mut self) -> Result<(), XtensaError> {
+        // Report an error of an earlier access here. The retry below does not repeat that access.
+        self.xdm.execute()?;
+
         // Any time we resume the core, we need to restore the registers so the program
         // doesn't crash.
-        self.restore_registers()?;
+        self.repeat_while_exec_busy(|this| this.write_back_registers())?;
         // We also need to clear the register cache, as the CPU will likely change the registers.
         self.clear_register_cache();
 
@@ -573,8 +577,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
     ) -> Result<(), XtensaError> {
         const SCRATCH_REGISTER: CpuRegister = CpuRegister::A3;
 
-        self.ensure_register_saved(SCRATCH_REGISTER)?;
-        self.state.register_cache.mark_dirty(SCRATCH_REGISTER);
+        self.prepare_for_clobber(SCRATCH_REGISTER.into())?;
 
         self.schedule_write_cpu_register(SCRATCH_REGISTER, value)?;
 
@@ -616,7 +619,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
 
     /// Overwrites `CPENABLE` so that coprocessor registers can be accessed.
     ///
-    /// The original value is written back by [`Self::restore_registers`].
+    /// The original value is written back before the core runs.
     fn enable_coprocessors(&mut self) -> Result<(), XtensaError> {
         if !self.has_fpu() {
             return Err(XtensaError::RegisterNotAvailable);
@@ -625,10 +628,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             return Ok(());
         }
 
-        self.ensure_register_saved(SpecialRegister::CpEnable)?;
-        self.state
-            .register_cache
-            .mark_dirty(SpecialRegister::CpEnable);
+        self.prepare_for_clobber(CPENABLE)?;
         self.state.coprocessors_enabled = true;
 
         self.schedule_write_via_scratch(u32::MAX, |scratch| {
@@ -658,7 +658,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         Ok(R::from_u32(value))
     }
 
-    /// Write a register.
+    /// Write a register. See [`Self::write_register_untyped`].
     pub fn write_register<R: TypedRegister>(&mut self, reg: R) -> Result<(), XtensaError> {
         self.write_register_untyped(R::register(), reg.as_u32())?;
 
@@ -670,35 +670,36 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         &mut self,
         reg: R,
     ) -> Result<(), XtensaError> {
-        self.schedule_write_register_untyped(R::register(), reg.as_u32())?;
-
-        Ok(())
+        self.schedule_write_register_untyped(R::register(), reg.as_u32())
     }
 
     /// Schedules reading a register.
     ///
-    /// If the register is already in the cache, it will return the value from there.
+    /// [`Self::read_deferred_result`] returns the value.
     pub(crate) fn schedule_read_register(
         &mut self,
         register: impl Into<Register>,
-    ) -> Result<MaybeDeferredResultIndex, XtensaError> {
-        let register = register.into();
-        if let Some(value) = self.state.register_cache.original_value_of(register) {
-            // Already read, can be accessed from the cache.
-            return Ok(value);
+    ) -> Result<Register, XtensaError> {
+        let register = self.physical_register(register.into());
+        self.read_cached(register)?;
+        Ok(register)
+    }
+
+    /// Resolves the names that depend on the debug level, so that the cache has one entry for each
+    /// register.
+    fn physical_register(&self, register: Register) -> Register {
+        match register {
+            Register::CurrentPc => self.core_properties.debug_level.pc().into(),
+            Register::CurrentPs => self.core_properties.debug_level.ps().into(),
+            register => register,
         }
-
-        let reader = self.schedule_read_register_uncached(register)?;
-
-        self.state.register_cache.store_deferred(register, reader);
-        Ok(MaybeDeferredResultIndex::Deferred(register))
     }
 
     pub(crate) fn schedule_read_register_uncached(
         &mut self,
         register: impl Into<Register>,
     ) -> Result<Handle<CommandResult>, XtensaError> {
-        let register = register.into();
+        let register = self.physical_register(register.into());
 
         const SCRATCH_REGISTER: CpuRegister = CpuRegister::A3;
         let mut cpu_register = SCRATCH_REGISTER;
@@ -712,14 +713,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             Register::Special(register) => Some(Instruction::Rsr(register, cpu_register)),
             Register::User(register) => Some(Instruction::Rur(register, cpu_register)),
             Register::FloatingPoint(register) => Some(Instruction::Rfr(register, cpu_register)),
-            Register::CurrentPc => Some(Instruction::Rsr(
-                self.core_properties.debug_level.pc(),
-                cpu_register,
-            )),
-            Register::CurrentPs => Some(Instruction::Rsr(
-                self.core_properties.debug_level.ps(),
-                cpu_register,
-            )),
+            Register::CurrentPc | Register::CurrentPs => unreachable!("not a physical register"),
         };
 
         if let Some(read_instruction) = read_instruction {
@@ -727,8 +721,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
                 self.enable_coprocessors()?;
             }
 
-            self.ensure_register_saved(cpu_register)?;
-            self.state.register_cache.mark_dirty(cpu_register);
+            self.prepare_for_clobber(cpu_register.into())?;
 
             self.xdm.schedule_execute_instruction(read_instruction);
         }
@@ -748,38 +741,66 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         self.read_deferred_result(reader)
     }
 
-    /// Schedules writing a register.
-    ///
-    /// This function primes the register cache with the value to be written, therefore
-    /// it is not suitable for writing scratch registers.
-    pub fn schedule_write_register_untyped(
+    fn schedule_write_register_uncached(
         &mut self,
-        register: impl Into<Register>,
+        register: Register,
         value: u32,
     ) -> Result<(), XtensaError> {
-        let register = register.into();
-
         if register.is_coprocessor_register() {
             self.enable_coprocessors()?;
         }
-
-        self.state.register_cache.store(register, value);
 
         match register {
             Register::Cpu(register) => self.schedule_write_cpu_register(register, value),
             Register::Special(register) => self.schedule_write_special_register(register, value),
             Register::User(register) => self.schedule_write_user_register(register, value),
             Register::FloatingPoint(register) => self.schedule_write_fp_register(register, value),
-            Register::CurrentPc => {
-                self.schedule_write_special_register(self.core_properties.debug_level.pc(), value)
-            }
-            Register::CurrentPs => {
-                self.schedule_write_special_register(self.core_properties.debug_level.ps(), value)
-            }
+            Register::CurrentPc | Register::CurrentPs => unreachable!("not a physical register"),
         }
     }
 
+    /// Whether the core gets a written value only before it runs.
+    ///
+    /// The write of another special register can have an effect of its own, which the order of the
+    /// writes can change. The debugger overwrites CPENABLE, so its value has to wait.
+    fn delays_write(&self, register: Register) -> bool {
+        let Register::Special(special) = register else {
+            return true;
+        };
+        let debug_level = self.core_properties.debug_level;
+        register == CPENABLE || special == debug_level.pc() || special == debug_level.ps()
+    }
+
+    /// Schedules writing a register. See [`Self::write_register_untyped`].
+    pub fn schedule_write_register_untyped(
+        &mut self,
+        register: impl Into<Register>,
+        value: u32,
+    ) -> Result<(), XtensaError> {
+        let register = self.physical_register(register.into());
+        if register.is_coprocessor_register() && !self.has_fpu() {
+            return Err(XtensaError::RegisterNotAvailable);
+        }
+
+        let cached = CachedValue::Known(value);
+        if self.delays_write(register) {
+            self.write_cached(register, cached);
+            return Ok(());
+        }
+
+        if register == SpecialRegister::Windowbase.into() {
+            // The values of the CPU registers belong to the current window.
+            self.write_back_registers()?;
+        }
+        self.schedule_write_register_uncached(register, value)?;
+        self.state.register_cache.store(register, cached);
+        Ok(())
+    }
+
     /// Write a register.
+    ///
+    /// Special registers are written at once, except the PC, the PS and `CPENABLE`. The core gets
+    /// the values of these and of all other registers before it runs.
     pub fn write_register_untyped(
         &mut self,
         register: impl Into<Register>,
@@ -787,60 +808,6 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
     ) -> Result<(), XtensaError> {
         self.schedule_write_register_untyped(register, value)?;
         self.xdm.execute()
-    }
-
-    /// Ensures that a scratch register is saved in the register cache before overwriting it.
-    #[tracing::instrument(skip(self, register), fields(register), level = "debug")]
-    fn ensure_register_saved(&mut self, register: impl Into<Register>) -> Result<(), XtensaError> {
-        let register = register.into();
-
-        tracing::debug!("Saving register: {:?}", register);
-        self.schedule_read_register(register)?;
-
-        Ok(())
-    }
-
-    #[tracing::instrument(skip(self), level = "debug")]
-    pub(super) fn restore_registers(&mut self) -> Result<(), XtensaError> {
-        tracing::debug!("Restoring registers");
-
-        const CPENABLE: Register = Register::Special(SpecialRegister::CpEnable);
-
-        let filters = [
-            // First, we restore special registers, as they may need to use scratch registers.
-            // CPENABLE is left for later: a coprocessor register can only be written while its
-            // coprocessor is enabled.
-            |r: &Register| !r.is_cpu_register() && *r != CPENABLE,
-            |r: &Register| *r == CPENABLE,
-            // Next, we restore CPU registers, which include scratch registers.
-            |r: &Register| r.is_cpu_register(),
-        ];
-        for filter in filters {
-            // Clone the list of saved registers so we can iterate over it, but code may still save
-            // new registers. We can't take it otherwise the restore loop would unnecessarily save
-            // registers.
-            let dirty_regs = self
-                .state
-                .register_cache
-                .iter()
-                .filter(|(r, entry)| entry.is_dirty() && filter(r))
-                .map(|(r, _)| r)
-                .collect::<Vec<_>>();
-
-            for register in dirty_regs {
-                let restore_value = self
-                    .state
-                    .register_cache
-                    .resolved_original_value_of(register, &mut self.xdm)
-                    .unwrap_or_else(|| panic!("Saved register {register:?} is not in the cache. This is a bug, please report it."))?;
-
-                self.schedule_write_register_untyped(register, restore_value)?;
-            }
-        }
-
-        self.state.coprocessors_enabled = false;
-
-        Ok(())
     }
 
     fn memory_access_for(&self, address: u64, len: usize) -> Box<dyn MemoryAccess> {
@@ -1157,19 +1124,74 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             ps
         })?;
 
-        Ok(())
+        // Entering debug mode again after the reset discards the cache.
+        self.write_back_registers()?;
+        self.xdm.execute()
     }
 
     pub(crate) fn clear_register_cache(&mut self) {
-        self.state.register_cache = RegisterCache::new();
+        self.state.register_cache.clear();
         self.state.coprocessors_enabled = false;
     }
 
-    pub(crate) fn read_deferred_result(
-        &mut self,
-        result: MaybeDeferredResultIndex,
-    ) -> Result<u32, XtensaError> {
-        self.state.register_cache.resolve(result, &mut self.xdm)
+    pub(crate) fn read_deferred_result(&mut self, register: Register) -> Result<u32, XtensaError> {
+        let cached = self.state.register_cache.value_mut(register);
+        let read = match std::mem::replace(cached, CachedValue::Known(0)) {
+            CachedValue::Known(value) => {
+                *cached = CachedValue::Known(value);
+                return Ok(value);
+            }
+            CachedValue::Deferred(read) => read,
+        };
+
+        match self.xdm.read_deferred_result(read) {
+            Ok(result) => {
+                let value = result.into_u32();
+                *cached = CachedValue::Known(value);
+                Ok(value)
+            }
+            Err(error) => {
+                self.state.register_cache.remove(register);
+                Err(error)
+            }
+        }
+    }
+}
+
+impl CachedRegisters for XtensaCommunicationInterface<'_> {
+    type Register = Register;
+    type Value = CachedValue;
+    type Error = XtensaError;
+
+    fn register_cache(&mut self) -> &mut RegisterCache<Register, CachedValue> {
+        &mut self.state.register_cache
+    }
+
+    fn read_uncached(&mut self, register: Register) -> Result<CachedValue, XtensaError> {
+        let read = self.schedule_read_register_uncached(register)?;
+        Ok(CachedValue::Deferred(read))
+    }
+
+    fn write_back_register(&mut self, register: Register) -> Result<(), XtensaError> {
+        let value = self.read_deferred_result(register)?;
+        self.schedule_write_register_uncached(register, value)?;
+        if register == CPENABLE {
+            self.state.coprocessors_enabled = false;
+        }
+        if register.is_coprocessor_register() {
+            // This write can fail, and the core then ignores what follows it in the batch.
+            self.xdm.execute()?;
+        }
+        Ok(())
+    }
+
+    fn next_to_write_back(&self) -> Option<Register> {
+        // Coprocessor registers can only be written while CPENABLE is overwritten.
+        let dirty = self.state.register_cache.dirty_registers();
+        dirty.min_by_key(|&register| {
+            let id = RegisterId::from(register).0;
+            (register.is_cpu_register(), register == CPENABLE, id)
+        })
     }
 }
 
@@ -1525,7 +1547,8 @@ impl MemoryAccess for FastMemoryAccess {
         &mut self,
         interface: &mut XtensaCommunicationInterface,
     ) -> Result<(), XtensaError> {
-        interface.ensure_register_saved(CpuRegister::A3)
+        interface.schedule_read_register(CpuRegister::A3)?;
+        Ok(())
     }
 
     fn load_initial_address_for_read(
@@ -1616,8 +1639,8 @@ impl MemoryAccess for SlowMemoryAccess {
         &mut self,
         interface: &mut XtensaCommunicationInterface,
     ) -> Result<(), XtensaError> {
-        interface.ensure_register_saved(CpuRegister::A3)?;
-        interface.ensure_register_saved(CpuRegister::A4)?;
+        interface.schedule_read_register(CpuRegister::A3)?;
+        interface.schedule_read_register(CpuRegister::A4)?;
         Ok(())
     }
 
@@ -1705,10 +1728,10 @@ impl MemoryAccess for SlowMemoryAccess {
     }
 }
 
-pub(crate) enum MaybeDeferredResultIndex {
-    /// The result is already available.
-    Value(u32),
+/// The value of a register in the cache.
+pub(crate) enum CachedValue {
+    Known(u32),
 
-    /// The result is deferred and can be accessed via the register cache.
-    Deferred(Register),
+    /// A read that is scheduled, whose result was not fetched yet.
+    Deferred(Handle<CommandResult>),
 }

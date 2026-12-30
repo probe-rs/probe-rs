@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::register_cache::RegisterCache;
 use crate::{
     CoreStatus, Error, HaltReason, InstructionSet,
     core::{BreakpointCause, CommonCoreState, CoreDriver, RegisterValue},
@@ -221,7 +222,7 @@ pub struct CortexARState {
     // Is the core currently in a 64-bit mode?
     is_64_bit: bool,
 
-    register_cache: Vec<Option<(RegisterValue, bool)>>,
+    register_cache: RegisterCache<u16, RegisterValue>,
 
     // Number of floating point registers
     fp_reg_count: usize,
@@ -246,7 +247,7 @@ impl CortexARState {
         Self {
             initialized: false,
             is_64_bit: false,
-            register_cache: vec![],
+            register_cache: RegisterCache::default(),
             fp_reg_count: 0,
             stepped_thumb_address: None,
             hw_breakpoint_set: false,

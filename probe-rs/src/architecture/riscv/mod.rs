@@ -335,6 +335,7 @@ impl<'state, X: XlenMode> RiscvCore<'state, X> {
 
             Ok(CoreStatus::Halted(reason))
         } else if status.allrunning() {
+            self.interface.set_running();
             Ok(CoreStatus::Running)
         } else if status.allunavail() {
             // A hart can be temporarily unavailable while its clock or reset
@@ -619,6 +620,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
 
     fn reset_and_halt(&mut self, timeout: Duration) -> Result<CoreInformation, Error> {
         self.common.set_status(CoreStatus::Unknown);
+        self.interface.discard_registers();
         self.sequence
             .reset_system_and_halt(&mut self.interface, timeout)?;
         // Chip reset clears hardware breakpoint state
@@ -962,7 +964,7 @@ memory_mapped_bitfield_register! {
     pub _, set_haltreq: 31;
 
     /// Requests the currently selected harts to resume.
-    pub _, set_resumereq: 30;
+    pub resumereq, set_resumereq: 30;
 
     /// Requests the currently selected harts to reset. Optional.
     pub hartreset, set_hartreset: 29;

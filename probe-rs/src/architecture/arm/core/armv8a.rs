@@ -10,7 +10,10 @@ use super::{
     registers::{aarch32::AARCH32_WITH_FP_32_CORE_REGISTERS, aarch64::AARCH64_CORE_REGISTERS},
     thumb_byte_address_select, thumb_pc,
 };
-use crate::core::{BreakpointCause, CommonCoreState, CoreDriver};
+use crate::core::{
+    BreakpointCause, CommonCoreState, CoreDriver,
+    register_cache::{CachedRegisters, RegisterCache},
+};
 use crate::{
     Architecture, CoreInformation, CoreRegister, CoreStatus, CoreType, HaltReason, InstructionSet,
     MemoryInterface,
@@ -233,7 +236,7 @@ impl<'probe> Armv8a<'probe> {
             state.fp_reg_count = 32;
         }
 
-        let mut core = Self {
+        let core = Self {
             memory,
             state,
             common,
@@ -244,7 +247,6 @@ impl<'probe> Armv8a<'probe> {
         };
 
         if !core.state.initialized() {
-            core.reset_register_cache();
             core.state.initialize();
         }
 
@@ -434,121 +436,106 @@ impl<'probe> Armv8a<'probe> {
 
     fn reset_register_cache(&mut self) {
         self.state.stepped_thumb_address = None;
-        if self.state.is_64_bit {
-            // 31 general purpose regs, SP, PC, PSR, 31 FP registers, FPSR, FPCR
-            // Numbers match what GDB defines for aarch64
-            self.state.register_cache = vec![None; 68];
-        } else {
-            // 16 general purpose regs, CPSR, 32 FP registers, FPSR
-            self.state.register_cache = vec![None; 50];
-        }
+        self.state.register_cache.clear();
     }
 
-    fn writeback_registers_aarch32(&mut self) -> Result<(), Error> {
-        // Update SP, PC, CPSR first since they clobber the GP registers
-        let writeback_iter = (15u16..=16).chain(17u16..=48).chain(0u16..=14);
+    fn write_back_register_32(&mut self, i: u16, val: RegisterValue) -> Result<(), Error> {
+        match i {
+            0..=14 => {
+                let instruction = build_mrc(14, 0, i, 0, 5, 0);
 
-        for i in writeback_iter {
-            if let Some((val, writeback)) = self.state.register_cache[i as usize]
-                && writeback
-            {
-                match i {
-                    0..=14 => {
-                        let instruction = build_mrc(14, 0, i, 0, 5, 0);
+                self.execute_instruction_with_input_32(instruction, val.try_into()?)?;
+            }
+            15 => {
+                self.prepare_for_clobber(0)?;
 
-                        self.execute_instruction_with_input_32(instruction, val.try_into()?)?;
-                    }
-                    15 => {
-                        // Move val to r0
-                        let instruction = build_mrc(14, 0, 0, 0, 5, 0);
+                // Move val to r0
+                let instruction = build_mrc(14, 0, 0, 0, 5, 0);
 
-                        self.execute_instruction_with_input_32(instruction, val.try_into()?)?;
+                self.execute_instruction_with_input_32(instruction, val.try_into()?)?;
 
-                        // Arm A-profile Architecture Registers
-                        //   AArch32 Registers
-                        //     DLR, Debug Link Register
-                        //
-                        // In Debug state, holds the address to restart from.
-                        //
-                        // https://developer.arm.com/documentation/ddi0601/2025-03/AArch32-Registers/DLR--Debug-Link-Register
-                        let instruction = build_mcr(15, 3, 0, 4, 5, 1);
-                        self.execute_instruction(instruction)?;
-                    }
-                    17..=48 => {
-                        // Move value to r0, r1
-                        let value: u64 = val.try_into()?;
-                        let low_word = value as u32;
-                        let high_word = (value >> 32) as u32;
+                // Arm A-profile Architecture Registers
+                //   AArch32 Registers
+                //     DLR, Debug Link Register
+                //
+                // In Debug state, holds the address to restart from.
+                //
+                // https://developer.arm.com/documentation/ddi0601/2025-03/AArch32-Registers/DLR--Debug-Link-Register
+                let instruction = build_mcr(15, 3, 0, 4, 5, 1);
+                self.execute_instruction(instruction)?;
+            }
+            17..=48 => {
+                self.prepare_for_clobber(0)?;
+                self.prepare_for_clobber(1)?;
 
-                        let instruction = build_mrc(14, 0, 0, 0, 5, 0);
-                        self.execute_instruction_with_input_32(instruction, low_word)?;
+                // Move value to r0, r1
+                let value: u64 = val.try_into()?;
+                let low_word = value as u32;
+                let high_word = (value >> 32) as u32;
 
-                        let instruction = build_mrc(14, 0, 1, 0, 5, 0);
-                        self.execute_instruction_with_input_32(instruction, high_word)?;
+                let instruction = build_mrc(14, 0, 0, 0, 5, 0);
+                self.execute_instruction_with_input_32(instruction, low_word)?;
 
-                        // VMOV
-                        let instruction = build_vmov(0, 0, 1, i - 17);
-                        self.execute_instruction(instruction)?;
-                    }
-                    _ => {
-                        panic!("Logic missing for writeback of register {i}");
-                    }
-                }
+                let instruction = build_mrc(14, 0, 1, 0, 5, 0);
+                self.execute_instruction_with_input_32(instruction, high_word)?;
+
+                // VMOV
+                let instruction = build_vmov(0, 0, 1, i - 17);
+                self.execute_instruction(instruction)?;
+            }
+            _ => {
+                panic!("Logic missing for writeback of register {i}");
             }
         }
 
         Ok(())
     }
 
-    fn writeback_registers_aarch64(&mut self) -> Result<(), Error> {
-        // Update SP, PC, CPSR, FP first since they clobber the GP registers
-        let writeback_iter = (31u16..=33).chain(34u16..=65).chain(0u16..=30);
+    fn write_back_register_64(&mut self, i: u16, val: RegisterValue) -> Result<(), Error> {
+        match i {
+            0..=30 => {
+                self.set_reg_value(i, val.try_into()?)?;
+            }
+            31 => {
+                self.prepare_for_clobber(0)?;
 
-        for i in writeback_iter {
-            if let Some((val, writeback)) = self.state.register_cache[i as usize]
-                && writeback
-            {
-                match i {
-                    0..=30 => {
-                        self.set_reg_value(i, val.try_into()?)?;
-                    }
-                    31 => {
-                        // Move val to r0
-                        self.set_reg_value(0, val.try_into()?)?;
+                // Move val to r0
+                self.set_reg_value(0, val.try_into()?)?;
 
-                        // MSR SP_EL0, X0
-                        let instruction = aarch64::build_msr(3, 0, 4, 1, 0, 0);
-                        self.execute_instruction(instruction)?;
-                    }
-                    32 => {
-                        // Move val to r0
-                        self.set_reg_value(0, val.try_into()?)?;
+                // MSR SP_EL0, X0
+                let instruction = aarch64::build_msr(3, 0, 4, 1, 0, 0);
+                self.execute_instruction(instruction)?;
+            }
+            32 => {
+                self.prepare_for_clobber(0)?;
 
-                        // MSR DLR_EL0, X0
-                        let instruction = aarch64::build_msr(3, 3, 4, 5, 1, 0);
-                        self.execute_instruction(instruction)?;
-                    }
-                    34..=65 => {
-                        let val: u128 = val.try_into()?;
+                // Move val to r0
+                self.set_reg_value(0, val.try_into()?)?;
 
-                        // Move lower word to r0
-                        self.set_reg_value(0, val as u64)?;
+                // MSR DLR_EL0, X0
+                let instruction = aarch64::build_msr(3, 3, 4, 5, 1, 0);
+                self.execute_instruction(instruction)?;
+            }
+            34..=65 => {
+                self.prepare_for_clobber(0)?;
+                let val: u128 = val.try_into()?;
 
-                        // INS v<x>.d[0], x0
-                        let instruction = aarch64::build_ins_gp_to_fp(i - 34, 0, 0);
-                        self.execute_instruction(instruction)?;
+                // Move lower word to r0
+                self.set_reg_value(0, val as u64)?;
 
-                        // Move upper word to r0
-                        self.set_reg_value(0, (val >> 64) as u64)?;
+                // INS v<x>.d[0], x0
+                let instruction = aarch64::build_ins_gp_to_fp(i - 34, 0, 0);
+                self.execute_instruction(instruction)?;
 
-                        // INS v<x>.d[0], x0
-                        let instruction = aarch64::build_ins_gp_to_fp(i - 34, 0, 1);
-                        self.execute_instruction(instruction)?;
-                    }
-                    _ => {
-                        panic!("Logic missing for writeback of register {i}");
-                    }
-                }
+                // Move upper word to r0
+                self.set_reg_value(0, (val >> 64) as u64)?;
+
+                // INS v<x>.d[0], x0
+                let instruction = aarch64::build_ins_gp_to_fp(i - 34, 0, 1);
+                self.execute_instruction(instruction)?;
+            }
+            _ => {
+                panic!("Logic missing for writeback of register {i}");
             }
         }
 
@@ -557,29 +544,8 @@ impl<'probe> Armv8a<'probe> {
 
     /// Sync any updated registers back to the core
     fn writeback_registers(&mut self) -> Result<(), Error> {
-        if self.state.is_64_bit {
-            self.writeback_registers_aarch64()?;
-        } else {
-            self.writeback_registers_aarch32()?;
-        }
-
+        self.write_back_registers()?;
         self.reset_register_cache();
-
-        Ok(())
-    }
-
-    /// Save register if needed before it gets clobbered by instruction execution
-    fn prepare_for_clobber(&mut self, reg: u16) -> Result<(), Error> {
-        if let Some(val) = &mut self.state.register_cache[reg as usize] {
-            // Mark reg as needing writeback
-            val.1 = true;
-        } else {
-            // cache reg since we're going to clobber it
-            let val = self.read_core_reg(RegisterId(reg))?;
-
-            // Mark reg as needing writeback
-            self.state.register_cache[reg as usize] = Some((val, true));
-        }
 
         Ok(())
     }
@@ -1196,42 +1162,65 @@ impl<'probe> Armv8a<'probe> {
     }
 }
 
-impl CoreDriver for Armv8a<'_> {
-    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
-        let reg_num = address.0;
+impl CachedRegisters for Armv8a<'_> {
+    type Register = u16;
+    type Value = RegisterValue;
+    type Error = Error;
 
-        // check cache
-        if (reg_num as usize) < self.state.register_cache.len()
-            && let Some(cached_result) = self.state.register_cache[reg_num as usize]
-        {
-            return Ok(cached_result.0);
-        }
+    fn register_cache(&mut self) -> &mut RegisterCache<u16, RegisterValue> {
+        &mut self.state.register_cache
+    }
 
-        let result = if self.state.is_64_bit {
+    fn read_uncached(&mut self, reg_num: u16) -> Result<RegisterValue, Error> {
+        if self.state.is_64_bit {
             self.read_core_reg_64(reg_num)
         } else {
             self.read_core_reg_32(reg_num)
-        };
-
-        if let Ok(value) = result {
-            self.state.register_cache[reg_num as usize] = Some((value, false));
-
-            Ok(value)
-        } else {
-            Err(result.err().unwrap())
         }
+    }
+
+    fn write_back_register(&mut self, reg_num: u16) -> Result<(), Error> {
+        let value = *self.state.register_cache.value_mut(reg_num);
+        if self.state.is_64_bit {
+            self.write_back_register_64(reg_num, value)
+        } else {
+            self.write_back_register_32(reg_num, value)
+        }
+    }
+
+    fn next_to_write_back(&self) -> Option<u16> {
+        // The other registers are written through the general purpose registers.
+        // TODO: write FPSCR, FPSR and FPCR back. They come after `last`.
+        let (last_gpr, last) = if self.state.is_64_bit {
+            (30, 65)
+        } else {
+            (14, 48)
+        };
+        let dirty = self.state.register_cache.dirty_registers();
+        let dirty = dirty.filter(|&reg_num| reg_num <= last);
+        dirty.min_by_key(|&reg_num| (reg_num <= last_gpr, reg_num))
+    }
+}
+
+impl CoreDriver for Armv8a<'_> {
+    fn read_core_reg(&mut self, address: RegisterId) -> Result<RegisterValue, Error> {
+        self.read_cached(address.0).copied()
     }
 
     fn write_core_reg(&mut self, address: RegisterId, value: RegisterValue) -> Result<(), Error> {
         let reg_num = address.0;
-        let current_mode = if self.state.is_64_bit { 64 } else { 32 };
+        let (current_mode, last_register) = if self.state.is_64_bit {
+            (64, 67)
+        } else {
+            (32, 49)
+        };
 
-        if (reg_num as usize) >= self.state.register_cache.len() {
+        if reg_num > last_register {
             return Err(Error::Arm(
                 Armv8aError::InvalidRegisterNumber(reg_num, current_mode).into(),
             ));
         }
-        self.state.register_cache[reg_num as usize] = Some((value, true));
+        self.write_cached(reg_num, value);
         if address == self.program_counter().id() && self.common.status.is_halted() {
             self.common.pc_written = true;
         }
