@@ -490,7 +490,7 @@ impl CoreDriver for Xtensa<'_> {
     }
 
     // OpenOCD implementation: https://github.com/espressif/openocd-esp32/blob/93dd01511fd13d4a9fb322cd9b600c337becef9e/src/target/espressif/esp_xtensa_semihosting.c#L42-L103
-    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+    fn at_semihosting_call(&mut self, _pc: u64) -> Result<bool, Error> {
         Ok(self.common.status
             == CoreStatus::Halted(HaltReason::Breakpoint(BreakpointCause::Software))
             && self.current_instruction()? == CurrentInstruction::SemihostingBreak)
