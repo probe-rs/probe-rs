@@ -1086,6 +1086,10 @@ pub struct UsbProbeInfo {
     /// Tells identical probes (same VID/PID, no serial number) apart. It is not part of the
     /// string form of a [`DebugProbeSelector`].
     pub usb_location: Option<UsbLocation>,
+
+    /// The interface that connects to the target, if the probe can connect to other targets
+    /// through other interfaces. `None` if all interfaces of the probe share one target.
+    pub target_interface: Option<u8>,
 }
 
 impl std::fmt::Display for ProbeTransport {
@@ -1133,6 +1137,7 @@ impl DebugProbeInfo {
             interface,
             is_hid_interface,
             usb_location: None,
+            target_interface: None,
         });
         Self::with_transport(identifier, transport, probe_factory)
     }
@@ -1165,6 +1170,24 @@ impl DebugProbeInfo {
         self.probe_factory
             .open(&selector)
             .map(Probe::from_specific_probe)
+    }
+
+    /// Returns the selector of the target that this probe reaches. Listed probes that reach the same
+    /// target have the same one, for example when two drivers can open the probe.
+    ///
+    /// Identical probes without a serial number and a known USB port also have the same one.
+    pub fn target_selector(&self) -> DebugProbeSelector {
+        let mut selector = DebugProbeSelector::from(self).normalized();
+        if let DebugProbeSelector::Usb(selector) = &mut selector
+            && let ProbeTransport::Usb(probe) = &self.transport
+        {
+            selector.interface = probe.target_interface;
+            // The port is enough, and a listing cannot always read the serial number.
+            if selector.usb_location.is_some() {
+                selector.serial_number = None;
+            }
+        }
+        selector
     }
 
     /// Returns whether this info was returned by a particular probe factory.

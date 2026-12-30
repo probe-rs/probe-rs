@@ -179,6 +179,14 @@ fn get_cmsisdap_info(device: &DeviceInfo, list_both_versions: bool) -> Vec<Debug
             tracing::trace!("Device has {} CMSIS-DAPv2 interfaces", v2_ifaces.len());
         }
     }
+    // The v2 interfaces of one device each have their own target.
+    if v2_ifaces.len() > 1 {
+        for info in v2_ifaces.iter_mut().chain(&mut v1_ifaces) {
+            if let ProbeTransport::Usb(usb) = &mut info.transport {
+                usb.target_interface = usb.interface;
+            }
+        }
+    }
     // Make sure cmsis-dap v2 interfaces are tried first
     let mut results = v2_ifaces;
     if list_both_versions || results.is_empty() {

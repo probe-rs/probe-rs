@@ -1,7 +1,7 @@
 //! Listing probes of various types.
 
 use crate::probe::{
-    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError, ProbeTransport,
+    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError,
 };
 
 use super::DRIVERS;
@@ -36,49 +36,33 @@ impl ProbeListItem {
     }
 }
 
-/// Returns the index of the probe to use when none is selected: the first one, if all listed
-/// probes are one device. That is one probe that several drivers list, or the interfaces of one
-/// probe.
-pub fn default_probe_index<'a>(
-    probes: impl IntoIterator<Item = &'a DebugProbeInfo>,
-) -> Option<usize> {
-    let mut probes = probes.into_iter();
-    let first = probes.next()?;
-    probes.all(|probe| same_device(first, probe)).then_some(0)
-}
-
-/// Whether two listed probes are the same device: for USB, as far as their location or serial
-/// number tells.
-fn same_device(a: &DebugProbeInfo, b: &DebugProbeInfo) -> bool {
-    match (&a.transport, &b.transport) {
-        (ProbeTransport::Usb(a), ProbeTransport::Usb(b)) => {
-            (a.vendor_id, a.product_id) == (b.vendor_id, b.product_id)
-                && match (&a.usb_location, &b.usb_location) {
-                    (Some(a), Some(b)) => a == b,
-                    _ => a.serial_number.is_some() && a.serial_number == b.serial_number,
-                }
-        }
-        (ProbeTransport::Tcp(a), ProbeTransport::Tcp(b)) => a == b,
-        (ProbeTransport::Unix(a), ProbeTransport::Unix(b)) => a == b,
-        (ProbeTransport::Device(a), ProbeTransport::Device(b)) => a == b,
-        _ => false,
-    }
-}
-
-/// Moves the entries of a device that several drivers list next to its first entry. Devices keep
-/// the order of their first entry.
-fn group_by_device(list: Vec<ProbeListItem>) -> Vec<ProbeListItem> {
-    let mut groups: Vec<Vec<ProbeListItem>> = Vec::new();
+/// Collects the entries of each target, which several drivers can list. Targets keep the order of
+/// their first entry.
+///
+/// Identical probes that cannot be told apart have the same
+/// [`target_selector`](DebugProbeInfo::target_selector), but each of them is a group of its own, so
+/// that a single group is always a single target.
+pub fn group_by_target(list: Vec<ProbeListItem>) -> Vec<Vec<ProbeListItem>> {
+    let mut groups: Vec<(DebugProbeSelector, Vec<ProbeListItem>)> = Vec::new();
     for item in list {
-        match groups
+        let target = item.info.target_selector();
+        let group = groups
             .iter_mut()
-            .find(|group| same_device(&group[0].info, &item.info))
-        {
-            Some(group) => group.push(item),
-            None => groups.push(vec![item]),
+            .find(|(other, _)| is_one_probe(&target) && *other == target);
+        match group {
+            Some((_, group)) => group.push(item),
+            None => groups.push((target, vec![item])),
         }
     }
-    groups.into_iter().flatten().collect()
+    groups.into_iter().map(|(_, group)| group).collect()
+}
+
+/// Whether only one listed probe can have the target `target`.
+fn is_one_probe(target: &DebugProbeSelector) -> bool {
+    let DebugProbeSelector::Usb(usb) = target else {
+        return true;
+    };
+    usb.usb_location.is_some() || usb.serial_number.as_ref().is_some_and(|s| !s.is_empty())
 }
 
 /// Returns whether the current process can access the USB probe backed by the given device.
@@ -223,7 +207,7 @@ impl ProbeLister for AllProbesLister {
             list.extend(driver.list_probes_filtered(selector));
         }
 
-        group_by_device(list)
+        group_by_target(list).into_iter().flatten().collect()
     }
 }
 
@@ -273,9 +257,7 @@ mod linux {
 mod tests {
     use std::{io::ErrorKind, net::TcpListener};
 
-    use super::{
-        AllProbesLister, ProbeListItem, ProbeLister, default_probe_index, group_by_device,
-    };
+    use super::{AllProbesLister, ProbeListItem, ProbeLister, group_by_target};
     use crate::probe::{DebugProbeInfo, ProbeTransport, UsbLocation, fake_probe::FakeProbeFactory};
 
     #[test]
@@ -323,65 +305,63 @@ mod tests {
         )
     }
 
-    #[test]
-    fn one_device_listed_twice_is_the_default() {
-        let probes = [probe(Some("A"), Some(2)), probe(Some("A"), Some(5))];
-        assert_eq!(default_probe_index(&probes), Some(0));
+    /// The serial number and the interface of each entry, by target.
+    fn grouped<const N: usize>(probes: [DebugProbeInfo; N]) -> Vec<Vec<(String, Option<u8>)>> {
+        let list = probes.map(ProbeListItem::accessible).to_vec();
+        let entry = |item: ProbeListItem| {
+            let ProbeTransport::Usb(usb) = item.info.transport else {
+                unreachable!()
+            };
+            (usb.serial_number.unwrap_or_default(), usb.interface)
+        };
+        group_by_target(list)
+            .into_iter()
+            .map(|group| group.into_iter().map(entry).collect())
+            .collect()
     }
 
     #[test]
-    fn two_devices_have_no_default() {
-        let probes = [probe(Some("A"), Some(2)), probe(Some("B"), Some(2))];
-        assert_eq!(default_probe_index(&probes), None);
+    fn entries_of_one_target_are_a_group() {
+        let grouped = grouped([
+            probe(Some("A"), Some(2)),
+            probe(Some("B"), Some(2)),
+            probe(Some("A"), Some(5)),
+        ]);
+        let entry = |serial: &str, interface| (serial.to_owned(), Some(interface));
+        assert_eq!(
+            grouped,
+            [vec![entry("A", 2), entry("A", 5)], vec![entry("B", 2)]]
+        );
+    }
 
+    #[test]
+    fn probes_that_look_the_same_are_not_a_group() {
         // Without a serial number or a USB location, two probes can't be told apart.
-        let probes = [probe(None, None), probe(None, None)];
-        assert_eq!(default_probe_index(&probes), None);
+        assert_eq!(grouped([probe(None, None), probe(None, None)]).len(), 2);
 
-        let mut probes = [probe(Some("A"), None), probe(Some("A"), None)];
-        for (probe, port) in probes.iter_mut().zip([1, 2]) {
+        let on_port = |serial, port| {
             let location = UsbLocation {
                 bus: "1".to_string(),
                 ports: vec![port],
             };
-            *probe = probe.clone().with_usb_location(Some(location));
-        }
-        assert_eq!(default_probe_index(&probes), None);
+            probe(serial, None).with_usb_location(Some(location))
+        };
+        let (a, unread) = (Some("A"), None);
+        assert_eq!(grouped([on_port(a, 1), on_port(a, 2)]).len(), 2);
+        assert_eq!(grouped([on_port(a, 1), on_port(a, 1)]).len(), 1);
+        assert_eq!(grouped([on_port(a, 1), on_port(unread, 1)]).len(), 1);
     }
 
     #[test]
-    fn entries_of_one_device_are_grouped() {
-        let list = [
-            probe(Some("A"), Some(2)),
-            probe(Some("B"), Some(2)),
-            probe(None, None),
-            probe(Some("A"), Some(5)),
-            probe(Some("B"), Some(5)),
-            probe(None, None),
-        ]
-        .map(ProbeListItem::accessible);
-
-        let grouped: Vec<_> = group_by_device(list.to_vec())
-            .into_iter()
-            .map(|item| {
-                let ProbeTransport::Usb(usb) = item.info.transport else {
-                    unreachable!()
-                };
-                (usb.serial_number, usb.interface)
-            })
-            .collect();
-        let a = || Some("A".to_string());
-        let b = || Some("B".to_string());
-        assert_eq!(
-            grouped,
-            [
-                (a(), Some(2)),
-                (a(), Some(5)),
-                (b(), Some(2)),
-                (b(), Some(5)),
-                (None, None),
-                (None, None),
-            ]
-        );
+    fn each_target_of_a_probe_is_a_group() {
+        let target = |interface| {
+            let mut probe = probe(Some("A"), Some(interface));
+            let ProbeTransport::Usb(usb) = &mut probe.transport else {
+                unreachable!()
+            };
+            usb.target_interface = Some(interface);
+            probe
+        };
+        assert_eq!(grouped([target(0), target(1)]).len(), 2);
     }
 }

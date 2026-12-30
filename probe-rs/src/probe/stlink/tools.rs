@@ -36,6 +36,7 @@ pub(super) fn list_stlink_devices() -> Vec<ProbeListItem> {
                     is_hid_interface: false,
                     interface: None,
                     usb_location: UsbLocation::of(&device),
+                    target_interface: None,
                 }),
                 probe_factory: &StLinkFactory,
             };

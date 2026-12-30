@@ -6,7 +6,7 @@ use probe_rs::config::TargetSelector;
 use probe_rs::meta::ImageChip;
 use probe_rs::probe::{
     DebugProbeSelector, Probe,
-    list::{Lister, default_probe_index},
+    list::{Lister, group_by_target},
 };
 use probe_rs_rpc::file::ServerPath;
 use probe_rs_rpc::probe::{
@@ -41,7 +41,7 @@ pub async fn select_probe(
 ) -> SelectProbeResponse {
     let lister = ctx.lister();
 
-    let mut list = lister.list_with_access(
+    let list = lister.list_with_access(
         request
             .probe
             .as_ref()
@@ -49,16 +49,17 @@ pub async fn select_probe(
             .as_ref(),
     );
 
-    match default_probe_index(list.iter().map(|item| &item.info)) {
-        Some(index) => Ok(SelectProbeResult::Success(
-            convert::to_wire_debug_probe_entry(list.swap_remove(index)),
-        )),
-        None if list.is_empty() => Err(OperationError::NoProbesFound.into()),
-        None => Ok(SelectProbeResult::MultipleProbes(
-            list.into_iter()
-                .map(convert::to_wire_debug_probe_entry)
-                .collect(),
-        )),
+    let targets = group_by_target(list);
+    let targets_found = targets.len();
+    let mut entries = targets
+        .into_iter()
+        .flatten()
+        .map(convert::to_wire_debug_probe_entry)
+        .collect::<Vec<_>>();
+    match targets_found {
+        0 => Err(OperationError::NoProbesFound.into()),
+        1 => Ok(SelectProbeResult::Success(entries.swap_remove(0))),
+        _ => Ok(SelectProbeResult::MultipleProbes(entries)),
     }
 }
 
