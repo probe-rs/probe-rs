@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use libtest_mimic::{Arguments, Failed, Trial};
 use linkme::distributed_slice;
-use probe_rs::Permissions;
+use probe_rs::{Permissions, config::Registry};
 use tracing_subscriber::EnvFilter;
 
 mod bench;
@@ -69,10 +69,11 @@ fn main() -> Result<ExitCode> {
         (test_args.test, test_args.dut_definitions)
     };
 
+    let registry = Registry::from_builtin_families();
     let definitions = if dut_definition.is_file() {
-        vec![DutDefinition::from_file(&dut_definition)?]
+        vec![DutDefinition::from_file(&dut_definition, &registry)?]
     } else {
-        DutDefinition::collect(&dut_definition)?
+        DutDefinition::collect(&dut_definition, &registry)?
     };
     //println!("Found {} target definitions.", definitions.len());
 
