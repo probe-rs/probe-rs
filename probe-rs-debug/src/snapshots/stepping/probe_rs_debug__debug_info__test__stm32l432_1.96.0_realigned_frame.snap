@@ -21,22 +21,22 @@ expression: report
 #2 PendSV @ 0x0800047e
      at firmware/stm32l432/tests/cases.rs:127:5
          127 |     realign_handler_inner();
-  out  error: No debug information available for the instruction at 0x0800046c. Please consider using instruction level stepping.
+  out  error: No debug information available for the instruction at 0x0800046e. Please consider using instruction level stepping.
   into 0x0800052c firmware/stm32l432/tests/cases.rs:25:18
           25 |         unsafe { asm!("bkpt #{id}", id = const ID) };
   over returns to 0x08000480
 
-#3 PendSV @ 0x0800046d
+#3 PendSV @ 0x0800046e
   exception entry
 
-#4 realign_b @ 0x0800046d
-  out  error: No function DIE's at address 0x800046d.
+#4 realign_b @ 0x0800046e
+  out  error: No function DIE's at address 0x800046e.
 
 #5 realign_a @ 0x0800051a
      at firmware/stm32l432/tests/cases.rs:97:5
           97 |     realign_b();
   out  error: Could not identify a valid breakpoint for address: 0x080004da. Please consider using instruction level stepping.
-  into error: No function DIE's at address 0x800046d.
+  into error: No function DIE's at address 0x800046e.
   over returns to 0x0800051c
 
 #6 __realigned_frame_entrypoint @ 0x080004d8

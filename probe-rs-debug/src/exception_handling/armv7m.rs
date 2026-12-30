@@ -64,6 +64,17 @@ memory_mapped_bitfield_register! {
 }
 
 impl Cfsr {
+    /// MMARVALID and BFARVALID: bit 7 of the MemManage and BusFault bytes.
+    const ADDRESS_VALID: u32 = 1 << 7;
+
+    /// Whether any fault bit is set. The address valid bits only qualify a fault bit, so they
+    /// do not count.
+    fn has_fault(&self) -> bool {
+        self.usage_fault() != 0
+            || self.bus_fault() & !Self::ADDRESS_VALID != 0
+            || self.mem_manage_fault() & !Self::ADDRESS_VALID != 0
+    }
+
     /// Additional information about a Usage Fault, or Ok(None) if the fault was not a Usage Fault.
     fn usage_fault_description(&self) -> Result<Option<String>, Error> {
         let source = if self.uf_coprocessor() {
@@ -284,32 +295,29 @@ impl ExceptionReason {
         }
     }
 
-    /// If a precise fault occurs, the PC value in the stack frame will point to the instruction that caused the fault.
-    /// This means that the PC value in the stack frame is the address of the faulting instruction.
+    /// Whether the stacked PC is the instruction after the one that raised the exception.
     ///
-    /// For other faults, or interrupts, the PC value in the stack frame will point to the next instruction to be executed.
-    ///
-    /// See Armv7-M Architecture Reference Manual, section B1.5.6.
-    pub(crate) fn is_precise_fault(&self, memory: &mut dyn MemoryInterface) -> Result<bool, Error> {
-        let is_precise = match self {
-            // Usage fault and memory management fault are always precise.
-            ExceptionReason::UsageFault | ExceptionReason::MemoryManagementFault => true,
-            ExceptionReason::HardFault | ExceptionReason::BusFault => {
-                // Same logic for direct and escalated faults.
+    /// That is true for an SVC, also when it could not be taken and escalated to HardFault.
+    /// Every other escalated fault sets a CFSR fault bit, so an escalation with none is taken
+    /// as an SVC. This is the case `expanded_description` calls "Escalated from an unknown
+    /// source".
+    pub(crate) fn stacks_next_instruction(
+        &self,
+        memory: &mut dyn MemoryInterface,
+    ) -> Result<bool, Error> {
+        match self {
+            ExceptionReason::SVCall => Ok(true),
+            ExceptionReason::HardFault => {
+                let hfsr = Hfsr(memory.read_word_32(Hfsr::get_mmio_address())?);
+                if !hfsr.escalation_forced() || hfsr.vector_table_read_fault() || hfsr.debug_event()
+                {
+                    return Ok(false);
+                }
                 let cfsr = Cfsr(memory.read_word_32(Cfsr::get_mmio_address())?);
-                cfsr.bf_precise_data_access_error()
-                    || cfsr.bf_instruction_prefetch()
-                    || cfsr.mem_manage_fault() > 0
-                    || cfsr.usage_fault() > 0
+                Ok(!cfsr.has_fault())
             }
-            ExceptionReason::DebugMonitor => {
-                // This should be true for synchronous exceptions, and false otherwise.
-                // TODO: Identify if this debug event was triggered by a vector catch and decode the corresponding FSR. Not a priority for unwinding purposes.
-                true
-            }
-            _ => false,
-        };
-        Ok(is_precise)
+            _ => Ok(false),
+        }
     }
 }
 
@@ -347,13 +355,15 @@ impl ExceptionInterface for ArmV7MExceptionHandler {
         updated_registers =
             armv6m_armv7m_shared::calling_frame_registers(memory_interface, &updated_registers)?;
 
-        if !exception_reason.is_precise_fault(memory_interface)? {
+        if exception_reason.stacks_next_instruction(memory_interface)? {
             // PC is always stored on the stack when unwinding an exception,
             // so we know that it exists, and that it has a value
             let pc = updated_registers.get_program_counter_mut().unwrap();
 
-            // If it is not a precise fault, the PC value in the stack frame will point to the next instruction.
-            // Subtracing 1 here so that the PC value points to the instruction that caused the fault.
+            // An SVC stacks the instruction after the `svc`. Subtracting 1 points the PC into the
+            // `svc`, so the frame keeps the name of its function when the `svc` is its last
+            // instruction. Every other exception stacks the instruction to resume, which has not
+            // completed, so its own unwind row describes the stacked registers.
             pc.value.as_mut().unwrap().decrement_address(1)?;
         }
 

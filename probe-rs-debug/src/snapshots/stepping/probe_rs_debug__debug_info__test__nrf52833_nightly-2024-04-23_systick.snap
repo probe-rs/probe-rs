@@ -23,15 +23,15 @@ expression: report
 #2 __cortex_m_rt_SysTick_trampoline @ 0x00002fd0
      at firmware/nrf52833/tests/cases.rs:51:1
           51 | #[exception]
-  out  0x00001ac4 cortex-m-0.7.7/src/../asm/inline.rs:62:5
+  out  0x00001ac8 cortex-m-0.7.7/src/asm.rs:30:2
   into 0x00002fdc firmware/nrf52833/tests/cases.rs:53:30
           53 |     if FAULT_IN_SYSTICK.load(Ordering::Relaxed) {
   over returns to 0x00002fd2
 
-#3 SysTick @ 0x00001ac5
+#3 SysTick @ 0x00001ac6
   exception entry
 
-#4 __delay (inlined) @ 0x00001ac5
+#4 __delay (inlined) @ 0x00001ac6
      at cortex-m-0.7.7/src/../asm/inline.rs:62:5
   out  0x00001ac8 cortex-m-0.7.7/src/asm.rs:30:2
 
