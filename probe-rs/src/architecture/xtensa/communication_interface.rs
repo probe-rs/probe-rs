@@ -508,12 +508,12 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         const STEP_TIMEOUT: Duration = Duration::from_secs(1);
 
         // Instructions executed below icountlevel increment the ICOUNT register.
-        self.write_register(ICountLevel(
+        self.schedule_write_register(ICountLevel(
             (intlevel + 1).min(self.core_properties.debug_level as u32),
         ))?;
 
         // An exception is generated at the beginning of an instruction that would overflow ICOUNT.
-        self.write_register(ICount(-((1 + by) as i32) as u32))?;
+        self.schedule_write_register(ICount(-((1 + by) as i32) as u32))?;
 
         self.resume_core()?;
 
@@ -545,7 +545,7 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         }
 
         // Avoid stopping again
-        self.write_register(ICountLevel(0))?;
+        self.schedule_write_register(ICountLevel(0))?;
 
         Ok(())
     }
@@ -658,13 +658,19 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         Ok(R::from_u32(value))
     }
 
-    /// Write a register.
-    ///
-    /// The core gets the value before it runs.
+    /// Write a register. See [`Self::write_register_untyped`].
     pub fn write_register<R: TypedRegister>(&mut self, reg: R) -> Result<(), XtensaError> {
         self.write_register_untyped(R::register(), reg.as_u32())?;
 
         Ok(())
+    }
+
+    /// Schedules writing a register.
+    pub(crate) fn schedule_write_register<R: TypedRegister>(
+        &mut self,
+        reg: R,
+    ) -> Result<(), XtensaError> {
+        self.schedule_write_register_untyped(R::register(), reg.as_u32())
     }
 
     /// Schedules reading a register.
@@ -753,10 +759,20 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
         }
     }
 
-    /// Write a register.
+    /// Whether the core gets a written value only before it runs.
     ///
-    /// The core gets the value before it runs.
-    pub fn write_register_untyped(
+    /// The write of another special register can have an effect of its own, which the order of the
+    /// writes can change. The debugger overwrites CPENABLE, so its value has to wait.
+    fn delays_write(&self, register: Register) -> bool {
+        let Register::Special(special) = register else {
+            return true;
+        };
+        let debug_level = self.core_properties.debug_level;
+        register == CPENABLE || special == debug_level.pc() || special == debug_level.ps()
+    }
+
+    /// Schedules writing a register. See [`Self::write_register_untyped`].
+    pub fn schedule_write_register_untyped(
         &mut self,
         register: impl Into<Register>,
         value: u32,
@@ -766,8 +782,32 @@ impl<'probe> XtensaCommunicationInterface<'probe> {
             return Err(XtensaError::RegisterNotAvailable);
         }
 
-        self.write_cached(register, CachedValue::Known(value));
+        let cached = CachedValue::Known(value);
+        if self.delays_write(register) {
+            self.write_cached(register, cached);
+            return Ok(());
+        }
+
+        if register == SpecialRegister::Windowbase.into() {
+            // The values of the CPU registers belong to the current window.
+            self.write_back_registers()?;
+        }
+        self.schedule_write_register_uncached(register, value)?;
+        self.state.register_cache.store(register, cached);
         Ok(())
+    }
+
+    /// Write a register.
+    ///
+    /// Special registers are written at once, except the PC, the PS and `CPENABLE`. The core gets
+    /// the values of these and of all other registers before it runs.
+    pub fn write_register_untyped(
+        &mut self,
+        register: impl Into<Register>,
+        value: u32,
+    ) -> Result<(), XtensaError> {
+        self.schedule_write_register_untyped(register, value)?;
+        self.xdm.execute()
     }
 
     fn memory_access_for(&self, address: u64, len: usize) -> Box<dyn MemoryAccess> {
