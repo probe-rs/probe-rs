@@ -316,14 +316,13 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         self.read_status(self.common.status.is_halted())
     }
 
-    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+    fn at_semihosting_call(&mut self, pc: u64) -> Result<bool, Error> {
         if !matches!(
             self.common.status,
             CoreStatus::Halted(HaltReason::Breakpoint(_))
         ) {
             return Ok(false);
         }
-        let pc = self.read_core_reg(PC.id())?.try_into()?;
         let mut instruction = [0; 2];
         self.read_8(pc, &mut instruction)?;
         let instruction = u16::from_le_bytes(instruction);

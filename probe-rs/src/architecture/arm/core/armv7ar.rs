@@ -1324,7 +1324,7 @@ impl CoreDriver for Armv7ar<'_> {
         Ok(is_next_to_breakpoint(self)? && self.narrow_breakpoints_at_pc()?)
     }
 
-    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+    fn at_semihosting_call(&mut self, _pc: u64) -> Result<bool, Error> {
         Ok(self.state.at_semihosting_call)
     }
 

@@ -564,7 +564,7 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
     /// The RISC-V Semihosting Specification specifies the sequence of instructions that makes a
     /// semihosting call:
     /// <https://github.com/riscv-software-src/riscv-semihosting/blob/main/riscv-semihosting-spec.adoc>
-    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+    fn at_semihosting_call(&mut self, pc: u64) -> Result<bool, Error> {
         const TRAP_INSTRUCTIONS: [u32; 3] = [
             0x01f01013, // slli x0, x0, 0x1f (Entry NOP)
             0x00100073, // ebreak (Break to debugger)
@@ -577,7 +577,6 @@ impl<X: XlenMode> CoreDriver for RiscvCore<'_, X> {
             return Ok(false);
         }
 
-        let pc: u64 = self.interface.read_csr(X::program_counter().id.0)?;
         if pc < 4 {
             return Ok(false);
         }

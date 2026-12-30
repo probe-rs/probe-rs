@@ -136,9 +136,9 @@ pub(crate) trait CoreDriver: MemoryInterface {
     /// [`Core::status`] decodes the call.
     fn status(&mut self) -> Result<CoreStatus, Error>;
 
-    /// Whether the breakpoint that halted the core is a semihosting call. Read the status first:
-    /// this uses the halt reason of the last status read.
-    fn at_semihosting_call(&mut self) -> Result<bool, Error> {
+    /// Whether the breakpoint that halted the core at `pc` is a semihosting call. Read the status
+    /// first: this uses the halt reason of the last status read.
+    fn at_semihosting_call(&mut self, _pc: u64) -> Result<bool, Error> {
         Ok(false)
     }
 
@@ -556,7 +556,7 @@ impl<'probe> Core<'probe> {
 
         let breakpoint = self
             .read_pc()
-            .and_then(|pc| Ok((pc, self.inner.at_semihosting_call()?)));
+            .and_then(|pc| Ok((pc, self.inner.at_semihosting_call(pc)?)));
         let (pc, at_call) = match breakpoint {
             Ok(breakpoint) => breakpoint,
             Err(error) => {
