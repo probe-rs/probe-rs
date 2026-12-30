@@ -199,18 +199,20 @@ impl LineCode {
             .is_some_and(|instruction| instruction.flow != Flow::Other)
     }
 
-    /// The first instruction from `address` on that does not go on to the decoded instruction
-    /// after it: the core runs straight to it. `None` when `address` is not decoded.
+    /// The first address from `address` on that does not go straight on: an instruction that can
+    /// branch, or the end of the decoded instructions. The core runs straight to it. `None` when
+    /// `address` is not decoded.
     pub(crate) fn next_branch(&self, address: u64) -> Option<u64> {
+        let mut instruction = self.instructions.get(&address)?;
         let mut address = address;
-        loop {
-            let instruction = self.instructions.get(&address)?;
-            let next = address + instruction.length;
-            if !instruction.goes_straight_on() || !self.instructions.contains_key(&next) {
-                return Some(address);
-            }
-            address = next;
+        while instruction.goes_straight_on() {
+            address += instruction.length;
+            let Some(next) = self.instructions.get(&address) else {
+                break;
+            };
+            instruction = next;
         }
+        Some(address)
     }
 
     /// The code of `ranges` without decoded instructions.

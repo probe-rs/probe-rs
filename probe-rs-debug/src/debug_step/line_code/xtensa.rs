@@ -28,6 +28,8 @@ pub(super) fn decode(code: &[u8], address: u64) -> Option<Decoded> {
 }
 
 fn wide(word: u32, address: u64) -> Flow {
+    const SYSCALL: u32 = 0x00_5000;
+
     let op0 = word & 0xf;
     let n = (word >> 4) & 0b11;
     let m = (word >> 6) & 0b11;
@@ -36,8 +38,11 @@ fn wide(word: u32, address: u64) -> Flow {
     let op2 = (word >> 20) & 0xf;
     let imm8 = word >> 16;
     match op0 {
+        // The exception handler returns to the next instruction. A single step does not count the
+        // `syscall`, so it also runs the instruction after it.
+        _ if word == SYSCALL => Flow::Next,
         // `ill`, `ret`, `retw`, `jx` and `callx<n>` (r = 0), the `rf*` exception returns
-        // (r = 3), `break` (r = 4) and `syscall` (r = 5).
+        // (r = 3), `break` (r = 4) and `simcall` (r = 5).
         0x0 if op1 == 0 && op2 == 0 && matches!(r, 0 | 3 | 4 | 5) => Flow::Other,
         // `rfdo` and `rfdd`
         0x0 if op1 == 1 && op2 == 0xf => Flow::Other,

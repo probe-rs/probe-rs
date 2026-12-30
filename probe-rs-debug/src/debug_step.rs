@@ -856,8 +856,9 @@ fn can_run(
 
 /// Runs the core from the decoded instruction at `program_counter` to one of the stops of `code`
 /// in the stepped frame. Without enough free breakpoint units for all of them, it runs to the
-/// next branch instead, and single-steps it. Continues with the program counter there, or breaks
-/// with the status where the core halted at another breakpoint.
+/// next branch instead, and single-steps it, or to the end of the decoded instructions. Continues
+/// with the program counter there, or breaks with the status where the core halted at another
+/// breakpoint.
 fn run_through<C: StepCore>(
     core: &mut C,
     code: &LineCode,
@@ -879,6 +880,9 @@ fn run_through<C: StepCore>(
             ControlFlow::Continue(_) => {}
             stop => return Ok(stop),
         }
+    }
+    if !code.runs_from(branch) {
+        return Ok(ControlFlow::Continue(branch));
     }
     single_step_while(core, |_| false)
 }
@@ -1591,6 +1595,24 @@ pub(crate) mod test {
 
         assert_eq!(pc, 0x40);
         assert_eq!(core.single_steps, 1);
+        assert_eq!(core.breakpoints, [Some(0x80)]);
+    }
+
+    #[test]
+    fn step_through_runs_over_the_last_instruction_without_enough_breakpoint_units() {
+        let mut core = MockCore::new(0x1c, &[0x100, 0x104, 0x20, 0x24], &[Some(0x80)]);
+
+        let (_, pc) = step_through(
+            &mut core,
+            vec![LINE],
+            landings(&[Landing::Stop(0x20)]),
+            |_| Ok(FrameMatch::Same),
+            code(BRANCHING_LINE),
+        )
+        .unwrap();
+
+        assert_eq!(pc, 0x20);
+        assert_eq!(core.single_steps, 0);
         assert_eq!(core.breakpoints, [Some(0x80)]);
     }
 
