@@ -132,7 +132,13 @@ impl RttChannelBuffer {
                 )?;
             }
             RttChannelBuffer::Buffer64(h64) => {
-                memory.write_word_64(ptr + h64.write_buffer_ptr_offset() as u64, buffer_ptr)?;
+                // Only the pointers widen on 64-bit targets; the offsets
+                // remain 32-bit fields, so a 64-bit write here would also
+                // overwrite the read offset that follows.
+                memory.write_word_32(
+                    ptr + h64.write_buffer_ptr_offset() as u64,
+                    buffer_ptr.try_into().unwrap(),
+                )?;
             }
         };
         Ok(())
@@ -144,9 +150,11 @@ impl RttChannelBuffer {
                 ptr + h32.read_buffer_ptr_offset() as u64,
                 OperationKind::WriteWord32(buffer_ptr.try_into().unwrap()),
             ),
+            // As above, the read offset is a 32-bit field even on 64-bit
+            // targets; a 64-bit write would also overwrite the flags.
             RttChannelBuffer::Buffer64(h64) => Operation::new(
                 ptr + h64.read_buffer_ptr_offset() as u64,
-                OperationKind::WriteWord64(buffer_ptr),
+                OperationKind::WriteWord32(buffer_ptr.try_into().unwrap()),
             ),
         }
     }
@@ -671,5 +679,44 @@ impl TryFrom<u64> for ChannelMode {
                 "The channel mode flags are invalid: {value}"
             ))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test::MockMemory;
+
+    #[test]
+    fn updating_64_bit_channel_offsets_preserves_adjacent_fields() {
+        // On 64-bit targets only the name and buffer pointers widen; the
+        // size, write offset, read offset and flags stay 32-bit fields.
+        let buffer = RttChannelBuffer::Buffer64(RttChannelBufferInner {
+            standard_name_pointer: 0,
+            buffer_start_pointer: 0x2000,
+            size_of_buffer: 16,
+            write_offset: 0,
+            read_offset: 5,
+            flags: 2,
+        });
+        let base = 0x1000;
+        let write_offset = base + 20;
+        let read_offset = base + 24;
+        let flags = base + 28;
+
+        let mut memory = MockMemory::new();
+        memory.add_range(base, vec![0; 32]);
+        memory.write_word_32(read_offset, 5).unwrap();
+        memory.write_word_32(flags, 2).unwrap();
+
+        buffer.write_write_buffer_ptr(&mut memory, base, 7).unwrap();
+        assert_eq!(memory.read_word_32(write_offset).unwrap(), 7);
+        assert_eq!(memory.read_word_32(read_offset).unwrap(), 5);
+
+        let mut operations = [buffer.write_read_buffer_ptr_operation(base, 9)];
+        memory.execute_memory_operations(&mut operations);
+        operations[0].result.take().unwrap().unwrap();
+        assert_eq!(memory.read_word_32(read_offset).unwrap(), 9);
+        assert_eq!(memory.read_word_32(flags).unwrap(), 2);
     }
 }
