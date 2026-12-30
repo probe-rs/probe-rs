@@ -6,7 +6,7 @@ use std::{
 };
 
 use nusb::{
-    Interface, MaybeFuture,
+    DeviceInfo, Interface, MaybeFuture,
     transfer::{Buffer, Bulk, Completion, Direction, In, Out},
 };
 
@@ -25,8 +25,15 @@ pub struct GlasgowUsbDevice {
     in_ep_num: u8,
 }
 
-impl GlasgowUsbDevice {
-    pub fn new_from_selector(selector: &UsbSelector) -> Result<Self, ProbeCreationError> {
+/// A connected Glasgow, and the interfaces of the probe-rs applet that the selector names.
+pub(super) struct SelectedDevice {
+    pub(super) info: DeviceInfo,
+    in_iface_num: u8,
+    out_iface_num: u8,
+}
+
+impl SelectedDevice {
+    pub(super) fn find(selector: &UsbSelector) -> Result<Self, ProbeCreationError> {
         if selector.vendor_id != VID_QIHW || selector.product_id != PID_GLASGOW {
             Err(ProbeCreationError::NotFound)?
         }
@@ -48,11 +55,26 @@ impl GlasgowUsbDevice {
             serial_number: Some(serial.to_owned()),
             ..selector.clone()
         };
-        let device_info = crate::probe::usb_util::list_usb_devices()
+        let info = crate::probe::usb_util::list_usb_devices()
             .map_err(|e| ProbeCreationError::Usb(e.into()))?
             .find(|device| selector.matches(device))
             .ok_or(ProbeCreationError::NotFound)?;
-        let device = device_info
+        Ok(Self {
+            info,
+            in_iface_num,
+            out_iface_num,
+        })
+    }
+}
+
+impl GlasgowUsbDevice {
+    pub fn new_from_selector(selector: &UsbSelector) -> Result<Self, ProbeCreationError> {
+        let SelectedDevice {
+            info,
+            in_iface_num,
+            out_iface_num,
+        } = SelectedDevice::find(selector)?;
+        let device = info
             .open()
             .wait()
             .map_err(|e| ProbeCreationError::Usb(e.into()))?;
