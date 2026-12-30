@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use linkme::distributed_slice;
 use probe_rs::{
-    Architecture, Core, MemoryInterface, Session,
+    Architecture, Core, Error, MemoryInterface, Session,
     config::{MemoryRegion, Registry},
     flashing::{DownloadOptions, FlashProgress, download_file_with_options, image_format},
 };
@@ -179,6 +179,15 @@ fn test_memory_access(dut: &DutDefinition, core: &mut Core) -> TestResult {
             value, data,
             "Error reading back 1 byte from address {address:#010X}"
         );
+
+        if core.core_type().is_cortex_m() {
+            println!("Test - RAM 32 Unaligned");
+            let result = core.read_word_32(address);
+            assert!(
+                matches!(result, Err(Error::MemoryNotAligned(_))),
+                "Unexpected result of an unaligned 32-bit read: {result:?}"
+            );
+        }
 
         println!("Test - RAM End 8");
         // Write last byte
