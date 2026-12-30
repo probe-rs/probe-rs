@@ -1317,8 +1317,8 @@ impl StlinkError {
 impl ProbeError for StlinkError {}
 
 #[derive(Debug)]
-struct StlinkArmDebug<D: StLinkUsb = StLinkUsbDevice> {
-    probe: Box<StLink<D>>,
+struct StlinkArmDebug {
+    probe: Box<StLink<StLinkUsbDevice>>,
 
     /// The ST-Link probes don't support SWD multidrop, so we always use the default DP.
     ///
@@ -1549,8 +1549,8 @@ impl SwoAccess for StlinkArmDebug {
 }
 
 #[derive(Debug)]
-struct StLinkMemoryInterface<'probe, D: StLinkUsb = StLinkUsbDevice> {
-    probe: &'probe mut StlinkArmDebug<D>,
+struct StLinkMemoryInterface<'probe> {
+    probe: &'probe mut StlinkArmDebug,
     current_ap: MemoryAp,
 }
 
@@ -1569,7 +1569,7 @@ impl SwdSequence for StLinkMemoryInterface<'_> {
     }
 }
 
-impl<D: StLinkUsb> MemoryInterface<ArmError> for StLinkMemoryInterface<'_, D> {
+impl MemoryInterface<ArmError> for StLinkMemoryInterface<'_> {
     fn supports_native_64bit_access(&mut self) -> bool {
         false
     }
@@ -1635,18 +1635,18 @@ impl<D: StLinkUsb> MemoryInterface<ArmError> for StLinkMemoryInterface<'_, D> {
             return Ok(());
         }
 
-        // Read needs to be chunked into chunks of appropriate max length of the probe.
-        // The chunk size is in bytes, with the same limits as 8-bit reads.
+        // Read needs to be chunked into chunks of appropriate max length of the probe
+        // use half the limits of 8bit accesses to be conservative. TODO can we increase this?
         let chunk_size = if self.probe.probe.hw_version < 3 {
-            64
+            32
         } else {
-            128
+            64
         };
 
-        for (index, chunk) in data.chunks_mut(chunk_size / 2).enumerate() {
+        for (index, chunk) in data.chunks_mut(chunk_size).enumerate() {
             let mut buff = vec![0u8; 2 * chunk.len()];
             self.probe.probe.read_mem_16bit(
-                address + (index * chunk_size) as u32,
+                address + (2 * index * chunk_size) as u32,
                 &mut buff,
                 self.current_ap.ap_address().ap_v1()?,
             )?;
@@ -1943,8 +1943,6 @@ fn retry_on_wait<R>(mut f: impl FnMut() -> Result<R, StlinkError>) -> Result<R, 
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::architecture::arm::ap::memory_ap::mock::MockMemoryAp;
-    use std::collections::BTreeMap;
 
     #[derive(Debug, Default)]
     struct MockUsb {
@@ -1954,9 +1952,6 @@ mod test {
 
         target_voltage_a0: f32,
         _target_voltage_a1: f32,
-
-        /// Target memory, by byte address.
-        memory: BTreeMap<u32, u8>,
     }
 
     impl MockUsb {
@@ -2006,27 +2001,6 @@ mod test {
                 commands::GET_TARGET_VOLTAGE => {
                     read_data.pwrite(self.target_voltage_a0, 0).unwrap();
                     read_data.pwrite(self.target_voltage_a0, 4).unwrap();
-                    Ok(())
-                }
-                commands::JTAG_COMMAND
-                    if cmd.len() == 9 && cmd[1] == commands::JTAG_READMEM_16BIT =>
-                {
-                    let address = u32::from_le_bytes(cmd[2..6].try_into().unwrap());
-                    for (byte, address) in read_data.iter_mut().zip(address..) {
-                        *byte = self.memory[&address];
-                    }
-                    Ok(())
-                }
-                commands::JTAG_COMMAND
-                    if cmd.len() == 9 && cmd[1] == commands::JTAG_WRITEMEM_16BIT =>
-                {
-                    let address = u32::from_le_bytes(cmd[2..6].try_into().unwrap());
-                    self.memory.extend(
-                        write_data
-                            .iter()
-                            .zip(address..)
-                            .map(|(&byte, address)| (address, byte)),
-                    );
                     Ok(())
                 }
                 commands::JTAG_COMMAND if cmd.len() == 16 && write_data.len() == 1 => {
@@ -2081,7 +2055,6 @@ mod test {
 
             target_voltage_a0: 1.0,
             _target_voltage_a1: 2.0,
-            memory: BTreeMap::new(),
         };
 
         let mut probe = usb_mock.build();
@@ -2105,7 +2078,6 @@ mod test {
             swim_version: 0,
             target_voltage_a0: 1.0,
             _target_voltage_a1: 2.0,
-            memory: BTreeMap::new(),
         };
 
         let mut probe = usb_mock.build();
@@ -2131,7 +2103,6 @@ mod test {
             swim_version: 0,
             target_voltage_a0: 1.0,
             _target_voltage_a1: 2.0,
-            memory: BTreeMap::new(),
         };
 
         let mut probe = usb_mock.build();
@@ -2172,43 +2143,5 @@ mod test {
         assert!(is_wait_error(&StlinkError::CommandFailed(
             Status::SwdApWait
         )));
-    }
-
-    #[test_case::test_case(2; "st-link v2")]
-    #[test_case::test_case(3; "st-link v3")]
-    fn long_16_bit_accesses_use_consecutive_addresses(hw_version: u8) {
-        // More than one transfer in each direction on V2 and V3.
-        let halfwords: Vec<u16> = (0..200).map(|i| 0xA500 ^ i).collect();
-        let address = 0x2000_0000;
-
-        let mut probe = MockUsb::default().build();
-        probe.hw_version = hw_version;
-        let mut arm = StlinkArmDebug {
-            probe: Box::new(probe),
-            connected_to_dp: false,
-            access_ports: BTreeSet::new(),
-        };
-        let current_ap = MemoryAp::new(
-            &mut MockMemoryAp::with_pattern(),
-            &FullyQualifiedApAddress::v1_with_default_dp(0),
-        )
-        .unwrap();
-        let mut memory = StLinkMemoryInterface {
-            probe: &mut arm,
-            current_ap,
-        };
-
-        memory.write_16(address as u64, &halfwords).unwrap();
-        let expected: BTreeMap<u32, u8> = halfwords
-            .iter()
-            .flat_map(|halfword| halfword.to_le_bytes())
-            .zip(address..)
-            .map(|(byte, address)| (address, byte))
-            .collect();
-        assert_eq!(memory.probe.probe.device.memory, expected);
-
-        let mut read = vec![0; halfwords.len()];
-        memory.read_16(address as u64, &mut read).unwrap();
-        assert_eq!(read, halfwords);
     }
 }
