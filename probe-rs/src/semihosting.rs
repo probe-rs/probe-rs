@@ -569,17 +569,28 @@ impl ZeroTerminatedString {
             core.read(self.address as u64, &mut bytes)?;
         } else {
             let mut buf = [0; 128];
+            let mut block = buf.len();
             let mut from = self.address as u64;
 
             while bytes.len() < MAX_STRING_LEN {
-                core.read(from, &mut buf)?;
+                // Readable memory usually ends at a multiple of the block size, so end there, too.
+                let len = (block - from as usize % block).min(MAX_STRING_LEN - bytes.len());
+                let buf = &mut buf[..len];
+                if let Err(error) = core.read(from, buf) {
+                    // The block can still run past the end. Memory ends on a whole word, so stop there.
+                    if block > 4 {
+                        block /= 2;
+                        continue;
+                    }
+                    return Err(error);
+                }
                 if let Some(end) = buf.iter().position(|&x| x == 0) {
                     bytes.extend_from_slice(&buf[..end]);
                     complete = true;
                     break;
                 }
 
-                bytes.extend_from_slice(&buf);
+                bytes.extend_from_slice(buf);
                 from += buf.len() as u64;
             }
         }
@@ -849,6 +860,19 @@ mod tests {
         };
 
         assert_eq!(string.read(&mut memory).unwrap().len(), MAX_STRING_LEN);
+    }
+
+    #[test]
+    fn string_at_the_end_of_memory_is_read() {
+        // A read past the end panics.
+        let mut memory = MockMemory::new();
+        memory.add_range(ADDRESS as u64, b"0123Hello\0".repeat(64));
+        let string = ZeroTerminatedString {
+            address: ADDRESS + 640 - 6,
+            length: None,
+        };
+
+        assert_eq!(string.read(&mut memory).unwrap(), "Hello");
     }
 
     #[test]
