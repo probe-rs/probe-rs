@@ -32,7 +32,10 @@ impl Request for ConfigureRequest {
     }
 
     fn parse_response(&self, buffer: &[u8]) -> Result<Self::Response, SendError> {
-        let status = Status::from_byte(buffer[0])?;
+        let Some(&status) = buffer.first() else {
+            return Err(SendError::NotEnoughData);
+        };
+        let status = Status::from_byte(status)?;
 
         Ok(ConfigureResponse { status })
     }
