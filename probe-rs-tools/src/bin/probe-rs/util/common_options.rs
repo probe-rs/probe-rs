@@ -14,7 +14,7 @@ use probe_rs::{
     probe::{
         DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError,
         WireProtocol,
-        list::{Accessibility, Lister, default_probe_index},
+        list::{Accessibility, Lister, group_by_target},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -321,16 +321,22 @@ impl<'r> LoadedProbeOptions<'r> {
     }
 
     /// Selects a probe from a list of probes.
-    /// If there is only one probe, or all listed probes are one device, it will be selected
+    /// If all listed probes reach the same target, the first one will be selected
     /// automatically. Otherwise, the user will be prompted to select one unless started in
     /// non-interactive mode.
     fn select_probe(lister: &Lister, non_interactive: bool) -> Result<Probe, OperationError> {
-        let list = lister.list_all();
-        let selected = match default_probe_index(&list) {
-            Some(index) => Ok(&list[index]),
-            None if list.is_empty() => Err(OperationError::NoProbesFound),
-            None if non_interactive => Err(OperationError::MultipleProbesFound { list }),
-            None => Self::interactive_probe_select(&list),
+        let targets = group_by_target(lister.list_all_with_access());
+        let targets_found = targets.len();
+        let list = targets
+            .into_iter()
+            .flatten()
+            .map(|item| item.info)
+            .collect::<Vec<_>>();
+        let selected = match targets_found {
+            0 => Err(OperationError::NoProbesFound),
+            1 => Ok(&list[0]),
+            _ if non_interactive => Err(OperationError::MultipleProbesFound { list }),
+            _ => Self::interactive_probe_select(&list),
         };
 
         selected.and_then(|probe_info| Ok(lister.open(probe_info)?))

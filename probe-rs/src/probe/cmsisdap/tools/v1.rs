@@ -2,7 +2,7 @@
 
 use super::{USB_CLASS_HID, is_cmsis_dap, reject_probe_by_version};
 use crate::probe::{
-    DebugProbeInfo, ProbeCreationError, ProbeTransport, UsbProbeInfo, UsbSelector,
+    DebugProbeInfo, ProbeCreationError, ProbeTransport, UsbLocation, UsbProbeInfo, UsbSelector,
     cmsisdap::{
         CmsisDapDevice, CmsisDapFactory,
         commands::{CmsisDapError, DEFAULT_USB_TIMEOUT},
@@ -44,6 +44,17 @@ pub(super) fn list_hid_only_devices(probes: &mut Vec<ProbeListItem>) {
             tracing::trace!("Ignoring duplicate {:?}", info);
         } else {
             tracing::trace!("Adding new HID-only probe {:?}", info);
+            // The other drivers list the same probe with its USB port.
+            let mut same_probe = usb_devices.iter().filter(|device| {
+                device.vendor_id() == hid.vendor_id
+                    && device.product_id() == hid.product_id
+                    && device.serial_number().unwrap_or("")
+                        == hid.serial_number.as_deref().unwrap_or("")
+            });
+            let info = match (same_probe.next(), same_probe.next()) {
+                (Some(device), None) => info.with_usb_location(UsbLocation::of(device)),
+                _ => info,
+            };
             // HID-only probes are not opened over usbfs, so the access check doesn't apply.
             probes.push(ProbeListItem::accessible(info));
         }
@@ -164,9 +175,17 @@ fn hid_may_be_cmsis_dap(interfaces: &[(u8, u8, Option<&str>)], hid: u8) -> bool 
 /// device, and none of the matching devices has a HID interface. hidapi does not know the USB
 /// port, so only a device that nusb lists can match a selector with a USB port.
 pub(super) fn may_find_device(selector: &UsbSelector, devices: &[nusb::DeviceInfo]) -> bool {
+    // A device for which nusb lists no interfaces matches no interface number.
+    let any_interface = UsbSelector {
+        interface: None,
+        ..selector.clone()
+    };
     let mut matching = devices
         .iter()
-        .filter(|device| selector.matches(device))
+        .filter(|device| match device.interfaces().next() {
+            Some(_) => selector.matches(device),
+            None => any_interface.matches(device),
+        })
         .peekable();
     match matching.peek() {
         Some(_) => matching.any(may_have_hid_interface),
@@ -423,6 +442,7 @@ mod tests {
             interface: Some(number),
             is_hid_interface,
             usb_location: None,
+            target_interface: None,
         };
         let (v2_a, v2_b, v1) = (interface(0, false), interface(1, false), interface(4, true));
 

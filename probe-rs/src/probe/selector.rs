@@ -634,6 +634,7 @@ mod test {
             assert!(selector(a).matches_selector(&selector(b)), "{a} and {b}");
             assert!(selector(a).matches_probe(&probe(b)), "{a} and {b}");
             assert!(selector(b).matches_probe(&probe(a)), "{b} and {a}");
+            assert_eq!(probe(a).target_selector(), probe(b).target_selector());
         }
         for (a, b) in [
             ("tcp://cmsis-dap@host", "tcp://cmsis-dap@host:2542"),
@@ -645,6 +646,7 @@ mod test {
         ] {
             assert!(!selector(a).matches_selector(&selector(b)), "{a} and {b}");
             assert!(!selector(a).matches_probe(&probe(b)), "{a} and {b}");
+            assert_ne!(probe(a).target_selector(), probe(b).target_selector());
         }
     }
 

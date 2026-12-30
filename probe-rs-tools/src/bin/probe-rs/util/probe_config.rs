@@ -7,7 +7,7 @@ use probe_rs::probe::{
     DebugProbeError, DebugProbeSelector, Probe, ProbeTransport, WireProtocol,
     ch347::{Ch347, Ch347Config},
     ftdi::{FtdiConfig, FtdiProbe},
-    list::{ProbeListItem, ProbeLister, default_probe_index},
+    list::{ProbeListItem, ProbeLister},
     target_serial::{HostSerialPort, LineState, PortSelector, SerialSettings, TargetSerial},
     usb_util::UsbSerialFilter,
 };
@@ -303,16 +303,21 @@ impl<L: ProbeLister> ConfiguredLister<L> {
         Self { inner, configs }
     }
 
-    /// Adds the serial number of the probe, so that the entries with a serial number match.
+    /// Adds the serial number, if all probes that match `selector` have the same one, so that the
+    /// entries with a serial number match.
     fn complete_selector(&self, selector: &DebugProbeSelector) -> DebugProbeSelector {
         let mut selector = selector.clone();
         if self.configs.needs_serial_number(&selector) {
             let list = self.inner.list(Some(&selector));
-            if let Some(index) = default_probe_index(&list)
+            let mut serial_numbers = list.iter().filter_map(|probe| match &probe.transport {
+                ProbeTransport::Usb(usb) => Some(usb.serial_number.as_deref().unwrap_or_default()),
+                _ => None,
+            });
+            if let Some(first) = serial_numbers.next()
+                && serial_numbers.all(|serial_number| serial_number == first)
                 && let DebugProbeSelector::Usb(usb) = &mut selector
-                && let ProbeTransport::Usb(info) = &list[index].transport
             {
-                usb.serial_number = Some(info.serial_number.clone().unwrap_or_default());
+                usb.serial_number = Some(first.to_owned());
             }
         }
         selector
@@ -602,6 +607,51 @@ mod tests {
 
         let probe = lister.open(&probe("0012:0023")).unwrap();
         assert_eq!(probe.speed_khz(), 1234);
+    }
+
+    /// Lists a probe with the target interface and the serial number of each entry.
+    #[derive(Debug)]
+    struct ProbesLister(&'static [(u8, &'static str)]);
+
+    impl ProbeLister for ProbesLister {
+        fn open(&self, _selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
+            Ok(FakeProbe::new().into_probe())
+        }
+
+        fn list_with_access(&self, _selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
+            let probe = |&(interface, serial_number): &(u8, &str)| {
+                let mut info = DebugProbeInfo::new(
+                    "Mock probe",
+                    0x12,
+                    0x23,
+                    Some(serial_number.to_owned()),
+                    &CmsisDapFactory,
+                    Some(interface),
+                    false,
+                );
+                if let ProbeTransport::Usb(usb) = &mut info.transport {
+                    usb.target_interface = Some(interface);
+                }
+                ProbeListItem::accessible(info)
+            };
+            self.0.iter().map(probe).collect()
+        }
+    }
+
+    #[test]
+    fn all_targets_of_a_probe_use_the_entry_with_its_serial_number() {
+        let open = |probes| {
+            let configs = configs(
+                r#"
+                ["0012:0023:ABC"]
+                speed = 1234
+                "#,
+            );
+            let lister = ConfiguredLister::new(ProbesLister(probes), configs);
+            lister.open(&probe("0012:0023")).unwrap().speed_khz()
+        };
+        assert_eq!(open(&[(0, "ABC"), (1, "ABC")]), 1234);
+        assert_ne!(open(&[(0, "ABC"), (0, "DEF")]), 1234);
     }
 
     #[test]
