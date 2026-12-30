@@ -1000,10 +1000,7 @@ impl<'state> RiscvCommunicationInterface<'state> {
         let regno = regno.into();
 
         if self.saved_gpr(regno, is_64_bit)?.is_some() {
-            // The access that follows needs this hart selected and no old command error, which
-            // would make the debug module ignore its command.
-            self.schedule_clear_dmcontrol_requests()?;
-            return self.schedule_clear_abstract_command_error();
+            return Ok(());
         }
 
         let value = self.read_gpr(regno, is_64_bit)?;
@@ -2029,6 +2026,11 @@ impl<'state> RiscvCommunicationInterface<'state> {
             command.set_regno(registers::S0.id.0 as u32);
             self.schedule_write_dm_register(command)
         } else {
+            // Another core can have selected its own hart in the same debug module.
+            self.schedule_clear_dmcontrol_requests()?;
+            // Clear old errors before the DATA0 write: if the debug module rejects that write, the
+            // new error must stop the command.
+            self.schedule_clear_abstract_command_error()?;
             self.schedule_write_dm_register(Data0(address as u32))?;
             let mut command = AccessRegisterCommand(0);
             command.set_cmd_type(0);
