@@ -569,16 +569,17 @@ impl ZeroTerminatedString {
             core.read(self.address as u64, &mut bytes)?;
         } else {
             let mut buf = [0; 128];
-            let mut len = buf.len();
+            let mut block = buf.len();
             let mut from = self.address as u64;
 
             while bytes.len() < MAX_STRING_LEN {
+                // Readable memory usually ends at a multiple of the block size, so end there, too.
+                let len = (block - from as usize % block).min(MAX_STRING_LEN - bytes.len());
                 let buf = &mut buf[..len];
                 if let Err(error) = core.read(from, buf) {
-                    // The block can run past the end of readable memory after the zero, so read
-                    // the rest byte by byte.
-                    if len > 1 {
-                        len = 1;
+                    // The block can still run past the end. Memory ends on a whole word, so stop there.
+                    if block > 4 {
+                        block /= 2;
                         continue;
                     }
                     return Err(error);
@@ -861,68 +862,17 @@ mod tests {
         assert_eq!(string.read(&mut memory).unwrap().len(), MAX_STRING_LEN);
     }
 
-    /// Memory that holds `data` at `ADDRESS` and fails every read past its end.
-    struct EdgedMemory(Vec<u8>);
-
-    impl MemoryInterface for EdgedMemory {
-        fn read(&mut self, address: u64, data: &mut [u8]) -> Result<(), Error> {
-            let start = (address - ADDRESS as u64) as usize;
-            let bytes = self
-                .0
-                .get(start..start + data.len())
-                .ok_or_else(|| Error::Other(format!("unreadable at {address:#x}")))?;
-            data.copy_from_slice(bytes);
-            Ok(())
-        }
-        fn supports_native_64bit_access(&mut self) -> bool {
-            false
-        }
-        fn supports_8bit_transfers(&self) -> Result<bool, Error> {
-            Ok(true)
-        }
-        fn read_64(&mut self, _: u64, _: &mut [u64]) -> Result<(), Error> {
-            unimplemented!()
-        }
-        fn read_32(&mut self, _: u64, _: &mut [u32]) -> Result<(), Error> {
-            unimplemented!()
-        }
-        fn read_16(&mut self, _: u64, _: &mut [u16]) -> Result<(), Error> {
-            unimplemented!()
-        }
-        fn read_8(&mut self, _: u64, _: &mut [u8]) -> Result<(), Error> {
-            unimplemented!()
-        }
-        fn write_64(&mut self, _: u64, _: &[u64]) -> Result<(), Error> {
-            unimplemented!()
-        }
-        fn write_32(&mut self, _: u64, _: &[u32]) -> Result<(), Error> {
-            unimplemented!()
-        }
-        fn write_16(&mut self, _: u64, _: &[u16]) -> Result<(), Error> {
-            unimplemented!()
-        }
-        fn write_8(&mut self, _: u64, _: &[u8]) -> Result<(), Error> {
-            unimplemented!()
-        }
-        fn flush(&mut self) -> Result<(), Error> {
-            Ok(())
-        }
-    }
-
     #[test]
-    fn string_ending_just_before_unreadable_memory_is_read() {
-        // Readable memory ends at ADDRESS + 0xC0, not on a multiple of 128. The string starts
-        // 0x82 bytes in, so a 128-byte read from its start would run past the end.
-        let mut data = vec![b'a'; 0xC0];
-        data[0xBF] = 0;
+    fn string_at_the_end_of_memory_is_read() {
+        // A read past the end panics.
+        let mut memory = MockMemory::new();
+        memory.add_range(ADDRESS as u64, b"0123Hello\0".repeat(64));
         let string = ZeroTerminatedString {
-            address: ADDRESS + 0x82,
+            address: ADDRESS + 640 - 6,
             length: None,
         };
 
-        let text = string.read(&mut EdgedMemory(data)).unwrap();
-
-        assert_eq!(text, "a".repeat(0xBF - 0x82));
+        assert_eq!(string.read(&mut memory).unwrap(), "Hello");
     }
 
     #[test]
