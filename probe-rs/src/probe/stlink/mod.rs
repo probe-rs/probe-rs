@@ -1646,7 +1646,7 @@ impl MemoryInterface<ArmError> for StLinkMemoryInterface<'_> {
         for (index, chunk) in data.chunks_mut(chunk_size).enumerate() {
             let mut buff = vec![0u8; 2 * chunk.len()];
             self.probe.probe.read_mem_16bit(
-                address + (index * chunk_size) as u32,
+                address + (2 * index * chunk_size) as u32,
                 &mut buff,
                 self.current_ap.ap_address().ap_v1()?,
             )?;
@@ -1779,7 +1779,7 @@ impl MemoryInterface<ArmError> for StLinkMemoryInterface<'_> {
 
         for (index, chunk) in tx_buffer.chunks(chunk_size).enumerate() {
             self.probe.probe.write_mem_16bit(
-                address + (index * STLINK_MAX_WRITE_LEN) as u32,
+                address + (index * chunk_size) as u32,
                 chunk,
                 self.current_ap.ap_address().ap_v1()?,
             )?;

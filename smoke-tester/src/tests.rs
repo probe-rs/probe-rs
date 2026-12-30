@@ -194,6 +194,19 @@ fn test_memory_access(dut: &DutDefinition, core: &mut Core) -> TestResult {
             "Error reading back 1 byte from address {address:#010X}"
         );
 
+        println!("Test - RAM 16");
+        // Longer than one ST-Link transfer
+        let data: Vec<u16> = (0..200.min(ram_size / 2) as u16).collect();
+        // Remove the data of an earlier run
+        core.write_32(ram_start, &vec![0; data.len() / 2])?;
+        core.write_16(ram_start, &data)?;
+        let mut read_data = vec![0; data.len()];
+        core.read_16(ram_start, &mut read_data)?;
+        assert_eq!(
+            data, read_data,
+            "Error reading back 16-bit values from address {ram_start:#010X}"
+        );
+
         test_write_read("1 byte at RAM start", core, ram_start, &[0x56])?;
         test_write_read(
             "4 bytes at RAM start",
