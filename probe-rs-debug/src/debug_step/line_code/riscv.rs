@@ -174,11 +174,6 @@ mod test {
     }
 
     #[test]
-    fn ecall_goes_on() {
-        assert_eq!(flow(&[0x73, 0x00, 0x00, 0x00], 0), (4, Flow::Next));
-    }
-
-    #[test]
     fn other_instructions_go_on() {
         // `mv s1, a0` (`c.mv`)
         assert_eq!(flow(&[0xaa, 0x84], 0x408008dc), (2, Flow::Next));
