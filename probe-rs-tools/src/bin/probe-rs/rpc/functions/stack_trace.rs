@@ -143,8 +143,7 @@ pub async fn take_rich_stack_trace(
 
     let mut session = ctx.session(request.sessid).await;
 
-    // Per core: unwind, build locals via `get_stackframe_info`, build the
-    // static scope cache.
+    // Per core: unwind, build the static scope cache.
     let cores: Vec<(
         u32,
         Vec<StackFrame>,
@@ -229,7 +228,7 @@ pub async fn take_rich_stack_trace(
         .await)
 }
 
-/// Unwinds `core` and fills in the local variables of each frame.
+/// Unwinds `core`.
 fn unwind_with_locals(
     debug_info: &DebugInfo,
     core: &mut Core<'_>,
@@ -239,43 +238,13 @@ fn unwind_with_locals(
     let initial_registers = DebugRegisters::from_core(core);
     let exception_interface = exception_handler_for_core(core_type);
     let instruction_set = core.instruction_set().ok();
-    let mut stack_frames = debug_info.unwind(
+    debug_info.unwind(
         core,
         initial_registers,
         exception_interface.as_ref(),
         instruction_set,
         stack_frame_limit,
-    )?;
-
-    // Group consecutive frames sharing a register dump (an inlined
-    // chain from one `get_stackframe_info` call) and populate
-    // `local_variables` for each frame in the group.
-    let mut i = 0;
-    while i < stack_frames.len() {
-        let group_start = i;
-        let group_regs = stack_frames[i].registers.clone();
-        while i < stack_frames.len() && stack_frames[i].registers == group_regs {
-            i += 1;
-        }
-        let step_pc: u64 = stack_frames[group_start].pc.try_into().unwrap_or(0);
-        let cfa = stack_frames[group_start].canonical_frame_address;
-        let mut chain = debug_info
-            .get_stackframe_info(core, step_pc, cfa, &group_regs)
-            .ok()
-            .unwrap_or_default();
-        // DIE order is outermost-first; wire order is innermost-first.
-        chain.reverse();
-        for (offset, frame) in stack_frames[group_start..i].iter_mut().enumerate() {
-            if let Some(cf) = chain.get(offset) {
-                frame.local_variables = cf.local_variables.clone();
-                if frame.source_location.is_none() {
-                    frame.source_location = cf.source_location.clone();
-                }
-            }
-        }
-    }
-
-    Ok(stack_frames)
+    )
 }
 
 /// The depth to which [`variable_memory_ranges`] expands variables, to reach the data behind nested

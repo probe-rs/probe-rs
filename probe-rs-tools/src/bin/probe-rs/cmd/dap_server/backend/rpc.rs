@@ -696,7 +696,6 @@ impl RpcBackend {
                 idx += 1;
             }
             let group = &wire_frames[group_start..idx];
-            let cfa = group[0].canonical_frame_address;
             let registers = rebuild_debug_registers(metadata.registers, &group_regs);
 
             for wf in group {
@@ -710,7 +709,7 @@ impl RpcBackend {
                     frame_base: wf.frame_base,
                     is_inlined: wf.is_inlined,
                     local_variables: None,
-                    canonical_frame_address: cfa,
+                    canonical_frame_address: wf.canonical_frame_address,
                 });
             }
         }
