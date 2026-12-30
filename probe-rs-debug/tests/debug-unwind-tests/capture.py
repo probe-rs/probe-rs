@@ -16,6 +16,8 @@ are listed in `manual_cases.txt` in the output folder, one per line:
 
     <case> <test> <breakpoint address> <hit>
 
+A line `skip <test>` names a test that is only for manual cases, and gets no coredump of its own.
+
 The test halts once when it is ready for the breakpoint. The capture then sets the breakpoint,
 resumes, and dumps the core at its `<hit>`th halt. The addresses belong to the `firmware.elf` in
 the folder, so `--manual` captures them with that file, and a full capture refuses to replace it
@@ -95,20 +97,33 @@ def parse_args():
     return args
 
 
-def manual_cases(out):
-    """The manual cases of the fixture folder, as (case, test, address, hit) tuples."""
+def manual_lines(out):
+    """The fields of each line in the `manual_cases.txt` of the fixture folder."""
     listing = out / "manual_cases.txt"
     if not listing.exists():
         return []
+    lines = [line.split("#")[0].split() for line in listing.read_text().splitlines()]
+    return [fields for fields in lines if fields]
+
+
+def skipped_tests(out):
+    """The tests that are only for manual cases."""
+    return {fields[1] for fields in manual_lines(out) if len(fields) == 2 and fields[0] == "skip"}
+
+
+def manual_cases(out):
+    """The manual cases of the fixture folder, as (case, test, address, hit) tuples."""
     cases = []
-    for line in listing.read_text().splitlines():
-        line = line.split("#")[0].strip()
-        if line:
-            fields = line.split()
-            if len(fields) != 4 or not fields[3].isdigit() or int(fields[3]) < 1:
-                sys.exit(f"{listing}: expected `<case> <test> <address> <hit>`, got `{line}`")
-            case, test, address, hit = fields
-            cases.append((case, test, address, int(hit)))
+    for fields in manual_lines(out):
+        if len(fields) == 2 and fields[0] == "skip":
+            continue
+        if len(fields) != 4 or not fields[3].isdigit() or int(fields[3]) < 1:
+            sys.exit(
+                "manual_cases.txt: expected `<case> <test> <address> <hit>` or `skip <test>`, "
+                f"got `{' '.join(fields)}`"
+            )
+        case, test, address, hit = fields
+        cases.append((case, test, address, int(hit)))
     return cases
 
 
@@ -129,11 +144,8 @@ def select_tests(args, tests, firmware):
             "manual_cases.txt for the new build, copy it to firmware.elf and capture them with "
             "--manual, then capture the other cases."
         )
-    # A test of a manual case is no case itself, unless the folder has a coredump of it.
-    manual_tests = {
-        test for _, test, _, _ in manual if not (args.out / f"{case_name(test)}.coredump").exists()
-    }
-    tests = [t for t in tests if t not in manual_tests]
+    skipped = skipped_tests(args.out)
+    tests = [t for t in tests if t not in skipped]
     if not args.cases:
         keep = {f"{case}.coredump" for case, _, _, _ in manual}
         for coredump in args.out.glob("*.coredump"):
