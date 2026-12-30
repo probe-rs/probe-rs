@@ -14,6 +14,7 @@ pub mod core_status;
 #[cfg(feature = "coredump")]
 pub mod dump;
 pub mod memory_mapped_registers;
+pub(crate) mod register_cache;
 pub mod registers;
 
 pub(crate) use core_state::CombinedCoreState;

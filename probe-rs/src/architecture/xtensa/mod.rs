@@ -1,6 +1,6 @@
 //! All the interface bits for Xtensa.
 
-use crate::core::{CommonCoreState, CoreDriver};
+use crate::core::{CommonCoreState, CoreDriver, register_cache::CachedRegisters};
 use std::{sync::Arc, time::Duration};
 
 use probe_rs_target::{Architecture, CoreType, InstructionSet};
@@ -13,8 +13,8 @@ use crate::{
             instruction::{Instruction, InstructionEncoding},
         },
         communication_interface::{
-            DebugCause, IBreakEn, ProgramStatus, WindowProperties, XtensaCommunicationInterface,
-            XtensaError,
+            CachedValue, DebugCause, IBreakEn, ProgramStatus, WindowProperties,
+            XtensaCommunicationInterface, XtensaError,
         },
         registers::{FP, PC, RA, SP, XTENSA_CORE_REGISTERS, XTENSA_WITH_FP_CORE_REGISTERS},
         sequences::XtensaDebugSequence,
@@ -31,7 +31,6 @@ pub(crate) mod arch;
 pub mod xdm;
 
 pub mod communication_interface;
-pub(crate) mod register_cache;
 pub mod registers;
 pub mod sequences;
 
@@ -344,7 +343,7 @@ impl<'probe> Xtensa<'probe> {
             self.interface
                 .state
                 .register_cache
-                .store(Register::Cpu(reg), value);
+                .store(Register::Cpu(reg), CachedValue::Known(value));
         }
         Ok(register_file)
     }
@@ -674,7 +673,7 @@ impl RegisterFile {
 
         // Restore registers before reading them, as reading a special
         // register overwrote scratch registers.
-        interface.restore_registers()?;
+        interface.write_back_registers()?;
 
         // The window registers alias each other, so we need to make sure we don't read
         // the cached values. We'll then use the registers we read here to prime the cache.
