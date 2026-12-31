@@ -46,6 +46,19 @@ pub fn probe_may_become_available(error: &OperationError) -> bool {
     }
 }
 
+/// Whether the user has no access to the probe. After a probe enumerates, this is so until udev
+/// applies its rules.
+pub fn is_access_denied(error: &OperationError) -> bool {
+    let OperationError::FailedToOpenProbe(error) = error else {
+        return false;
+    };
+    match error {
+        DebugProbeError::ProbeCouldNotBeCreated(ProbeCreationError::Usb(error))
+        | DebugProbeError::Usb(error) => error.kind() == std::io::ErrorKind::PermissionDenied,
+        _ => false,
+    }
+}
+
 /// Common options when flashing a target device.
 #[derive(Debug, clap::Parser)]
 pub struct BinaryDownloadOptions {

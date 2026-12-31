@@ -3,7 +3,7 @@ use std::{ops::DerefMut, panic::AssertUnwindSafe, sync::Arc};
 
 use crate::rpc::debug_state::ServerDebugState;
 use crate::rpc::functions::file::{append_temp_file, create_temp_file, remove_temp_file};
-use crate::rpc::probe_lock::{ProbeLock, ProbeLocks};
+use crate::rpc::probe_lock::{LockScope, ProbeLock, ProbeLocks};
 use crate::rpc::{
     ConnectionState, HostReplies, Key, ObjectMarker, Session, SessionState, SharedTargetSerial,
     functions::{
@@ -95,6 +95,7 @@ pub struct RpcSpawnContext {
     probe_locks: Option<ProbeLocks>,
     lister: Arc<dyn ProbeLister + Send + Sync>,
     host_files: HostFiles,
+    cycle_power_allowed: bool,
 }
 
 pub(crate) trait MultiTopicWriter {
@@ -166,6 +167,10 @@ impl RpcSpawnContext {
         self.state.object_mut_blocking(key)
     }
 
+    pub(crate) fn cycle_power_allowed(&self) -> bool {
+        self.cycle_power_allowed
+    }
+
     pub fn cancellation_token(&self) -> CancellationToken {
         self.state.token.clone()
     }
@@ -189,12 +194,12 @@ impl RpcSpawnContext {
     }
 
     /// Takes the probe. Returns `None` if another client uses it.
-    fn lock_probe(&self, probe: &DebugProbeInfo) -> RpcResult<Option<ProbeLock>> {
+    fn lock_probe(&self, probe: &DebugProbeInfo, scope: LockScope) -> RpcResult<Option<ProbeLock>> {
         let Some(locks) = &self.probe_locks else {
             return Ok(Some(ProbeLock::unshared()));
         };
         locks
-            .try_lock(probe)
+            .try_lock(probe, scope)
             .map_err(|error| format!("Failed to lock {probe}: {error}").into())
     }
 
@@ -383,6 +388,7 @@ pub struct RpcContext {
     probe_locks: Option<ProbeLocks>,
     host_files: HostFiles,
     max_read_size: u64,
+    cycle_power_allowed: bool,
 }
 
 fn check_file_access(state: &ConnectionState, host_files: HostFiles, path: &str) -> RpcResult<()> {
@@ -445,6 +451,7 @@ impl SpawnContext for RpcContext {
             probe_locks: self.probe_locks.clone(),
             lister: self.lister.clone(),
             host_files: self.host_files,
+            cycle_power_allowed: self.cycle_power_allowed,
         }
     }
 }
@@ -477,6 +484,7 @@ impl RpcContext {
             probe_locks: None,
             host_files,
             max_read_size: u64::MAX,
+            cycle_power_allowed: true,
         }
     }
 
@@ -606,6 +614,12 @@ mod limits {
         /// `max_uploads` files.
         pub fn with_max_uploads(mut self, max_uploads: usize) -> Self {
             self.state.uploads.max_count = max_uploads;
+            self
+        }
+
+        /// Sets whether the client may cycle the USB power of a probe.
+        pub fn with_cycle_power_allowed(mut self, allowed: bool) -> Self {
+            self.cycle_power_allowed = allowed;
             self
         }
     }
@@ -983,6 +997,7 @@ mod tests {
             probe_locks: None,
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
+            cycle_power_allowed: true,
         };
 
         ctx.run_blocking::<RttTopic, _, _, _>((), |_, (), sender| {
@@ -1241,6 +1256,7 @@ mod tests {
             probe_locks: None,
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
+            cycle_power_allowed: true,
         };
         let result = tokio::spawn(async move {
             ctx.run_blocking::<RttTopic, _, _, _>((), |_, (), sender| {
@@ -1277,6 +1293,7 @@ mod tests {
             probe_locks: None,
             lister: Arc::new(LimitedLister::new(ProbeAccess::All)),
             host_files: HostFiles::Allow,
+            cycle_power_allowed: true,
         };
         let token = ctx.cancellation_token();
 
