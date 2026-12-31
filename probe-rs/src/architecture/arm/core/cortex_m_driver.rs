@@ -230,6 +230,26 @@ impl<'probe, V: CortexMVariant> CortexM<'probe, V> {
 
         Ok(CoreStatus::Running)
     }
+
+    /// Resets the core and forgets the state that the reset makes stale. If `halt` is true, a core
+    /// that was stepped stays halted until the reset.
+    fn reset_system(&mut self, halt: bool) -> Result<(), Error> {
+        self.state.clear_pending_step();
+        self.common.end_halt();
+
+        clear_step_before_reset(&mut *self.memory, halt)?;
+
+        self.sequence
+            .reset_system(&mut *self.memory, V::CORE_TYPE, None)?;
+
+        // Invalidate cached state: chip reset clears FP_CTRL and core status
+        self.set_core_status(CoreStatus::Unknown);
+        self.state.hw_breakpoints_enabled = false;
+        // The firmware can turn the trace components on after the reset.
+        self.state.trace_enabled = false;
+
+        Ok(())
+    }
 }
 
 impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
@@ -368,18 +388,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
     }
 
     fn reset(&mut self) -> Result<(), Error> {
-        self.state.clear_pending_step();
-        self.common.end_halt();
-
-        clear_step_before_reset(&mut *self.memory, false)?;
-
-        self.sequence
-            .reset_system(&mut *self.memory, V::CORE_TYPE, None)?;
-        // Invalidate cached state: chip reset clears FP_CTRL and core status
-        self.set_core_status(CoreStatus::Unknown);
-        self.state.hw_breakpoints_enabled = false;
-        // The firmware can turn the trace components on after the reset.
-        self.state.trace_enabled = false;
+        self.reset_system(false)?;
         // The reset can clear DEMCR.
         self.state.try_restore_vector_catches(&mut *self.memory);
         Ok(())
@@ -389,19 +398,7 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         // Set the vc_corereset bit in the DEMCR register.
         // This will halt the core after reset.
         self.reset_catch_set()?;
-        self.state.clear_pending_step();
-        self.common.end_halt();
-
-        clear_step_before_reset(&mut *self.memory, true)?;
-
-        self.sequence
-            .reset_system(&mut *self.memory, V::CORE_TYPE, None)?;
-
-        // Invalidate cached state: chip reset clears FP_CTRL and core status
-        self.set_core_status(CoreStatus::Unknown);
-        self.state.hw_breakpoints_enabled = false;
-        // The firmware can turn the trace components on after the reset.
-        self.state.trace_enabled = false;
+        self.reset_system(true)?;
 
         // Some processors may not enter the halt state immediately after clearing the reset state.
         // Particularly: on PSOC 6, vector catch takes effect after the core's boot ROM finishes
