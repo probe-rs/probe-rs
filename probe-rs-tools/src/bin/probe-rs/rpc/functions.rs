@@ -233,30 +233,46 @@ impl RpcSpawnContext {
     }
 }
 
-/// The probes that a client may use.
+/// The devices that a client may use.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ProbeAccess {
     /// Every probe, also probes at an address that the client chooses. Only for trusted clients.
     All,
-    /// Only the probes that these entries cover.
+    /// The named devices.
+    Devices,
+    /// Only the devices that these entries cover.
     Allow(Vec<AllowEntry>),
 }
 
 impl ProbeAccess {
-    /// Whether the access list lets clients use the probe that `selector` selects. An entry
-    /// covers a probe as a selector would select it: `VID:PID` every serial number of that
-    /// probe, and each other selector the one probe that it names. `SCHEME://*` covers every
-    /// selector of the scheme.
-    pub(crate) fn allows(&self, selector: &DebugProbeSelector) -> bool {
+    /// Whether clients can use the probe that `probe` selects as the device `name`, or as an
+    /// unknown device. A name covers its device. A selector covers the probe under every name, as
+    /// it would select it: `VID:PID` every serial number of that probe, and each other selector the
+    /// one probe that it names. `SCHEME://*` covers every selector of the scheme.
+    pub(crate) fn allows(&self, name: Option<&str>, probe: &DebugProbeSelector) -> bool {
         match self {
             ProbeAccess::All => true,
-            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.covers(selector)),
+            ProbeAccess::Devices => name.is_some(),
+            ProbeAccess::Allow(allow) => allow.iter().any(|entry| entry.covers(name, probe)),
         }
+    }
+
+    /// Returns the first name in the list that is not one of `devices`.
+    #[cfg(feature = "remote")]
+    pub(crate) fn unknown_name(&self, devices: &Devices) -> Option<&str> {
+        let ProbeAccess::Allow(allow) = self else {
+            return None;
+        };
+        allow.iter().find_map(|entry| match entry {
+            AllowEntry::Name(name) if !devices.contains(name) => Some(name.as_str()),
+            _ => None,
+        })
     }
 }
 
-/// An entry of an `allow` list: a probe selector, or `SCHEME://*` for every selector of a scheme.
+/// An entry of an `allow` list: a probe selector, `SCHEME://*` for every selector of a scheme, or
+/// else the name of a device.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub(crate) enum AllowEntry {
@@ -268,17 +284,18 @@ pub(crate) enum AllowEntry {
     AnyUnix,
     /// `dev://*`
     AnyDevice,
+    Name(String),
     Selector(DebugProbeSelector),
 }
 
 impl AllowEntry {
-    /// Whether the entry covers every probe that `selector` selects.
-    fn covers(&self, selector: &DebugProbeSelector) -> bool {
+    fn covers(&self, name: Option<&str>, selector: &DebugProbeSelector) -> bool {
         match self {
             AllowEntry::AnyUsb => matches!(selector, DebugProbeSelector::Usb(_)),
             AllowEntry::AnyTcp => matches!(selector, DebugProbeSelector::Tcp(_)),
             AllowEntry::AnyUnix => matches!(selector, DebugProbeSelector::Unix(_)),
             AllowEntry::AnyDevice => matches!(selector, DebugProbeSelector::Device(_)),
+            AllowEntry::Name(entry) => name == Some(entry),
             AllowEntry::Selector(entry) => entry.matches_selector(selector),
         }
     }
@@ -299,7 +316,7 @@ impl TryFrom<String> for AllowEntry {
             )),
             selector => match selector.parse() {
                 Ok(selector) => Ok(AllowEntry::Selector(selector)),
-                Err(error) => Err(format!("`{selector}`: {error}")),
+                Err(_) => Ok(AllowEntry::Name(entry)),
             },
         }
     }
@@ -312,6 +329,7 @@ impl From<AllowEntry> for String {
             AllowEntry::AnyTcp => "tcp://*".to_owned(),
             AllowEntry::AnyUnix => "unix://*".to_owned(),
             AllowEntry::AnyDevice => "dev://*".to_owned(),
+            AllowEntry::Name(name) => name,
             AllowEntry::Selector(selector) => selector.to_string(),
         }
     }
@@ -864,14 +882,14 @@ mod tests {
             AllowEntry::Selector(selector("dev://spidev@/dev/spidev0.0")),
             AllowEntry::Selector(selector("0403:6010-1")),
         ]);
-        assert!(allow.allows(&selector("0483:3748:ABC")));
-        assert!(!allow.allows(&selector("0483:374b:ABC")));
-        assert!(allow.allows(&selector("tcp://cmsis-dap@host:4441")));
-        assert!(!allow.allows(&selector("tcp://xvc@host:4441")));
-        assert!(allow.allows(&selector("dev://spidev@/dev/spidev0.0")));
-        assert!(!allow.allows(&selector("dev://spidev@/dev/spidev0.1")));
-        assert!(allow.allows(&selector("0403:6010-1:A")));
-        assert!(!allow.allows(&selector("0403:6010:A")));
+        assert!(allow.allows(None, &selector("0483:3748:ABC")));
+        assert!(!allow.allows(None, &selector("0483:374b:ABC")));
+        assert!(allow.allows(None, &selector("tcp://cmsis-dap@host:4441")));
+        assert!(!allow.allows(None, &selector("tcp://xvc@host:4441")));
+        assert!(allow.allows(None, &selector("dev://spidev@/dev/spidev0.0")));
+        assert!(!allow.allows(None, &selector("dev://spidev@/dev/spidev0.1")));
+        assert!(allow.allows(None, &selector("0403:6010-1:A")));
+        assert!(!allow.allows(None, &selector("0403:6010:A")));
     }
 
     #[test]
@@ -889,7 +907,7 @@ mod tests {
 
             let access = ProbeAccess::Allow(vec![entry]);
             for (scheme, selector) in schemes {
-                let allowed = access.allows(&selector.parse().unwrap());
+                let allowed = access.allows(None, &selector.parse().unwrap());
                 assert_eq!(allowed, scheme == wildcard, "{wildcard} and {selector}");
             }
         }

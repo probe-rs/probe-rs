@@ -44,6 +44,13 @@ use crate::util::device_config::DeviceConfig;
 #[serde(transparent)]
 pub struct Devices(BTreeMap<String, DeviceConfig>);
 
+#[cfg(feature = "remote")]
+impl Devices {
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+}
+
 /// Selects devices, see [`DeviceFinder::find`].
 #[derive(Debug, Default, Clone)]
 pub struct DeviceQuery {
@@ -168,7 +175,9 @@ impl DeviceFinder {
             }
             return found;
         };
-        let is_exact = query.probe.is_some() || self.devices.0.contains_key(name);
+        let configured = self.devices.0.get(name);
+        let is_allowed = |device: &DeviceConfig| self.access.allows(Some(name), &device.probe);
+        let is_exact = query.probe.is_some() || configured.is_some_and(is_allowed);
         let selector = name.parse().ok().filter(|_| !is_exact);
 
         let mut found = self.candidates(query.probe.as_ref().or(selector.as_ref()));
@@ -196,7 +205,7 @@ impl DeviceFinder {
         };
         let devices = self.devices.0.iter().map(|(name, d)| (name, &d.probe));
         devices
-            .filter(|(name, probe)| !is_found(name) && self.access.allows(probe))
+            .filter(|(name, probe)| !is_found(name) && self.access.allows(Some(name), probe))
             .collect()
     }
 
@@ -207,7 +216,7 @@ impl DeviceFinder {
             return OperationError::NoProbesFound;
         };
         let device = self.devices.0.get(&name);
-        if device.is_some_and(|device| self.access.allows(&device.probe)) {
+        if device.is_some_and(|device| self.access.allows(Some(&name), &device.probe)) {
             OperationError::DeviceNotConnected { name }
         } else if name.parse::<DebugProbeSelector>().is_ok() {
             OperationError::NoProbesFound
@@ -221,16 +230,14 @@ impl DeviceFinder {
         // Drivers list some probes only for a selector, for example a probe reached over TCP.
         let of_devices = self.devices.0.values().map(|device| Some(&device.probe));
         let selectors = iter::once(selector).chain(of_devices).collect::<Vec<_>>();
-        let mut lists = self.lister.list_many_with_access(&selectors);
-        for list in &mut lists {
-            list.retain(|entry| self.access.allows(&DebugProbeSelector::from(&entry.info)));
-        }
-        let mut targets = lists.into_iter().map(group_by_target);
-        let selected = targets.next().unwrap_or_default();
+        let mut lists = self.lister.list_many_with_access(&selectors).into_iter();
+        let selected = group_by_target(lists.next().unwrap_or_default());
 
         let mut found = Vec::new();
-        for (named, targets) in self.devices.0.iter().zip(targets) {
-            for mut entries in targets {
+        for (named, mut list) in self.devices.0.iter().zip(lists) {
+            let is_allowed = |entry: &ProbeListItem| self.allows(Some(named.0.as_str()), entry);
+            list.retain(is_allowed);
+            for mut entries in group_by_target(list) {
                 let same_target = selected
                     .iter()
                     .find(|other| is_same_target(other, &entries))
@@ -239,6 +246,7 @@ impl DeviceFinder {
                 // A driver can list the probe without its interface if the device does not name one.
                 if entries.is_empty() && !names_interface(&named.1.probe) {
                     entries = same_target.unwrap_or_default();
+                    entries.retain(is_allowed);
                 }
                 if !entries.is_empty() {
                     found.push(Device::new(Some(named), entries));
@@ -249,11 +257,17 @@ impl DeviceFinder {
         let virtual_devices = selected
             .into_iter()
             .flatten()
+            .filter(|entry| self.allows(None, entry))
             .map(|entry| Device::new(None, vec![entry]));
         found.extend(
             virtual_devices.filter(|device| !self.devices.0.contains_key(&device.device_name())),
         );
         found
+    }
+
+    fn allows(&self, name: Option<&str>, entry: &ProbeListItem) -> bool {
+        let selector = DebugProbeSelector::from(&entry.info);
+        self.access.allows(name, &selector)
     }
 
     /// Opens `device` with its settings. Set the command line options after this.
@@ -528,9 +542,35 @@ pub(crate) mod tests {
             .map(|(name, probe)| format!("{name} {probe}"));
         assert_eq!(missing.collect::<Vec<_>>(), ["gone 0012:0002"]);
 
-        let access = ProbeAccess::Allow(vec!["0012:0001".to_owned().try_into().unwrap()]);
+        let access = ProbeAccess::Allow(vec!["here".to_owned().try_into().unwrap()]);
         let limited = finder.with_access(access);
         assert!(limited.not_connected(&found).is_empty());
+    }
+
+    #[test]
+    fn access_covers_names_and_probes() {
+        let probes = vec![probe(1, "A", 1), probe(2, "B", 2)];
+        let devices = "red.probe = \"0012:0001\"\nblue.probe = \"0012:0001\"";
+        let finder = finder(probes, devices);
+        let find_with = |access, text| find(&finder.clone().with_access(access), text);
+        let allow = |entry: &str| ProbeAccess::Allow(vec![entry.to_owned().try_into().unwrap()]);
+
+        assert_eq!(find_with(ProbeAccess::All, ""), ["blue", "red", "-"]);
+        assert_eq!(find_with(ProbeAccess::Devices, ""), ["blue", "red"]);
+        assert_eq!(find_with(allow("red"), ""), ["red"]);
+        assert_eq!(find_with(allow("0012:0001"), ""), ["blue", "red"]);
+        assert_eq!(find_with(allow("0012:0002"), ""), ["-"]);
+        // A name does not give access to the bare probe.
+        assert_eq!(find_with(allow("red"), "0012:0001:A"), ["red"]);
+    }
+
+    #[test]
+    fn a_forbidden_name_is_still_a_selector() {
+        let devices = "red.probe = \"0012:0001\"\n\"0012:0001:A\".probe = \"0012:0001:A\"";
+        let allow = ProbeAccess::Allow(vec!["red".to_owned().try_into().unwrap()]);
+        let finder = finder(vec![probe(1, "A", 1)], devices).with_access(allow);
+
+        assert_eq!(find(&finder, "0012:0001:A"), ["red"]);
     }
 
     #[test]
