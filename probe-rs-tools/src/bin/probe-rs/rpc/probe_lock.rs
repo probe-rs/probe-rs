@@ -43,6 +43,9 @@ impl ProbeLocks {
     ) -> io::Result<Option<ProbeLock>> {
         // The OS can clean up a temporary folder that nobody used for some days.
         create_private_dir(&self.dir)?;
+        let mut files = Vec::new();
+        #[cfg(unix)]
+        files.push(lock_dir(&self.dir)?);
 
         let target = probe.target_selector();
         let mut whole_probe = target.clone();
@@ -51,21 +54,21 @@ impl ProbeLocks {
         }
 
         let probe = self.open("probe", &whole_probe)?;
-        let files = match scope {
+        match scope {
             LockScope::Probe => {
                 if !is_locked(probe.try_lock())? {
                     return Ok(None);
                 }
-                vec![probe]
             }
             LockScope::Target => {
                 let target = self.open("target", &target)?;
                 if !is_locked(probe.try_lock_shared())? || !is_locked(target.try_lock())? {
                     return Ok(None);
                 }
-                vec![target, probe]
+                files.push(target);
             }
-        };
+        }
+        files.push(probe);
         Ok(Some(ProbeLock { _files: files }))
     }
 
@@ -84,6 +87,15 @@ fn create_private_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(dir)
+}
+
+/// Keeps `systemd-tmpfiles` from a cleanup of `dir`. The lock is shared, so that the server and
+/// each client that uses a probe can hold one.
+#[cfg(unix)]
+pub fn lock_dir(dir: &Path) -> io::Result<File> {
+    let dir = File::open(dir)?;
+    dir.lock_shared()?;
+    Ok(dir)
 }
 
 fn is_locked(result: Result<(), TryLockError>) -> io::Result<bool> {
@@ -124,6 +136,36 @@ mod tests {
         };
         usb.target_interface = Some(interface);
         probe
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cleanup_skips_the_folder_while_a_probe_is_in_use() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let dir = temp_dir.path().join("locks");
+        let locks = ProbeLocks::new(&dir);
+        let lock = |interface| {
+            locks
+                .try_lock(&target(interface), LockScope::Target)
+                .unwrap()
+        };
+        // `systemd-tmpfiles` skips a folder that it cannot lock.
+        let is_skipped = || {
+            let result = File::open(&dir).unwrap().try_lock();
+            matches!(result, Err(TryLockError::WouldBlock))
+        };
+
+        let first = lock(0);
+        let second = lock(1);
+        assert!(first.is_some() && second.is_some());
+        drop(first);
+        assert!(is_skipped());
+        drop(second);
+        assert!(!is_skipped());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let _lock = lock(0);
+        assert!(is_skipped());
     }
 
     #[test]

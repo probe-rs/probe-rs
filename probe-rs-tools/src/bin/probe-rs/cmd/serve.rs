@@ -216,7 +216,7 @@ fn new_token() -> Result<String, getrandom::Error> {
 struct SharedProbes {
     configs: ProbeConfigs,
     lock_dir: TempDir,
-    /// `systemd-tmpfiles` does not clean up a folder that is locked.
+    /// If a cleanup deletes the folder of an idle server, another user can create it.
     #[cfg(unix)]
     _lock_dir_lock: File,
 }
@@ -224,16 +224,11 @@ struct SharedProbes {
 impl SharedProbes {
     fn new(configs: ProbeConfigs) -> std::io::Result<Self> {
         let lock_dir = tempfile::tempdir()?;
-        #[cfg(unix)]
-        let lock_dir_lock = File::open(lock_dir.path())?;
-        #[cfg(unix)]
-        lock_dir_lock.lock()?;
-
         Ok(Self {
             configs,
-            lock_dir,
             #[cfg(unix)]
-            _lock_dir_lock: lock_dir_lock,
+            _lock_dir_lock: crate::rpc::probe_lock::lock_dir(lock_dir.path())?,
+            lock_dir,
         })
     }
 }
@@ -827,7 +822,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_cleanup_of_the_temp_folder_skips_the_probe_locks() {
+    fn a_cleanup_skips_the_lock_folder_of_an_idle_server() {
         let probes = no_configs();
 
         // `systemd-tmpfiles` skips a folder that it cannot lock.
