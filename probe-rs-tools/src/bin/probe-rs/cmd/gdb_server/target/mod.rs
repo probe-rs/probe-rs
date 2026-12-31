@@ -282,11 +282,15 @@ impl RuntimeTarget {
 
             let tid = NonZeroUsize::new(index + 1).unwrap();
             stop_reason = Some(match reason {
+                // Not `HwBreak`: GDB ignores it where it has no breakpoint, such as at a breakpoint
+                // instruction in the firmware. Not `DoneStep`: it carries no thread id, so GDB would
+                // switch to the first thread.
                 WireHaltReason::Breakpoint(
-                    WireBreakpointCause::Hardware | WireBreakpointCause::Unknown,
-                ) => MultiThreadStopReason::HwBreak(tid),
-                // `DoneStep` carries no thread id, so GDB would switch to the first thread.
-                WireHaltReason::Step => MultiThreadStopReason::SignalWithThread {
+                    WireBreakpointCause::Hardware
+                    | WireBreakpointCause::Software
+                    | WireBreakpointCause::Unknown,
+                )
+                | WireHaltReason::Step => MultiThreadStopReason::SignalWithThread {
                     tid,
                     signal: Signal::SIGTRAP,
                 },
