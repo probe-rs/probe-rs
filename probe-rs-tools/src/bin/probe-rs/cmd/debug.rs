@@ -302,6 +302,7 @@ impl Cmd {
                     chip_description_path: self.common.chip_description_path,
                     chip_description_data: None,
                     remote_server_mode: false,
+                    rtt_console: false,
                     connect_under_reset: self.common.connect_under_reset,
                     speed: self.common.speed,
                     wire_protocol: self.common.protocol,

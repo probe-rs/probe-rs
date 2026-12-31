@@ -61,6 +61,11 @@ pub struct SessionConfig {
     #[serde(default)]
     pub(crate) remote_server_mode: bool,
 
+    /// Send RTT up channel data as standard DAP `output` events, for clients that do not open
+    /// RTT windows with the `rttWindowOpened` request.
+    #[serde(default)]
+    pub(crate) rtt_console: bool,
+
     /// Assert target's reset during connect
     #[serde(default)]
     pub(crate) connect_under_reset: bool,

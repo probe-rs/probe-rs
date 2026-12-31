@@ -651,6 +651,7 @@ impl Debugger {
 
         debug_adapter
             .set_console_log_level(self.config.console_log_level.unwrap_or(ConsoleLog::Console));
+        debug_adapter.rtt_console = self.config.rtt_console;
 
         // Always start each session with a fresh upload area: drop any [`UploadedFiles`] left
         // over from a previous session that did not unwind cleanly (e.g. one that panicked
