@@ -29,9 +29,9 @@ use tempfile::TempDir;
 use tokio::{runtime::Handle, time::Instant};
 use tokio_util::bytes::Bytes;
 
-#[cfg(unix)]
-use std::path::PathBuf;
 use std::{collections::HashMap, fmt::Write, net::IpAddr, sync::Arc, thread, time::Duration};
+#[cfg(unix)]
+use std::{fs::File, path::PathBuf};
 
 use self::login::{LoginListener, PendingLogin};
 use crate::{
@@ -205,13 +205,24 @@ fn new_token() -> Result<String, getrandom::Error> {
 struct SharedProbes {
     configs: ProbeConfigs,
     lock_dir: TempDir,
+    /// `systemd-tmpfiles` does not clean up a folder that is locked.
+    #[cfg(unix)]
+    _lock_dir_lock: File,
 }
 
 impl SharedProbes {
     fn new(configs: ProbeConfigs) -> std::io::Result<Self> {
+        let lock_dir = tempfile::tempdir()?;
+        #[cfg(unix)]
+        let lock_dir_lock = File::open(lock_dir.path())?;
+        #[cfg(unix)]
+        lock_dir_lock.lock()?;
+
         Ok(Self {
             configs,
-            lock_dir: tempfile::tempdir()?,
+            lock_dir,
+            #[cfg(unix)]
+            _lock_dir_lock: lock_dir_lock,
         })
     }
 }
@@ -796,6 +807,17 @@ mod tests {
 
     fn no_configs() -> SharedProbes {
         SharedProbes::new(ProbeConfigs::default()).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cleanup_of_the_temp_folder_skips_the_probe_locks() {
+        let probes = no_configs();
+
+        // `systemd-tmpfiles` skips a folder that it cannot lock.
+        let lock = File::open(probes.lock_dir.path()).unwrap().try_lock();
+
+        assert!(matches!(lock, Err(std::fs::TryLockError::WouldBlock)));
     }
 
     #[test]
