@@ -1,6 +1,5 @@
 //! Sequences for MEC172x target families
 
-use crate::architecture::arm::armv7m::Demcr;
 use crate::{
     MemoryMappedRegister,
     architecture::arm::{
@@ -104,12 +103,6 @@ impl ArmDebugSequence for Mec172x {
         memory.write_word_32(Dhcsr::get_mmio_address(), dhcsr.into())?;
         memory.flush()?;
 
-        // Enable tracing
-        let mut demcr: Demcr = memory.read_word_32(Demcr::get_mmio_address())?.into();
-        demcr.set_trcena(true);
-        memory.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
-        memory.flush()?;
-
         Ok(())
     }
 
@@ -134,7 +127,7 @@ impl ArmDebugSequence for Mec172x {
         let interface = memory.get_arm_debug_interface()?;
         interface.reinitialize()?;
 
-        // Initialize core debugging and tracing
+        // Initialize core debugging
         self.debug_core_start(interface, &ap, core_type, None, None)?;
 
         // Are we back?

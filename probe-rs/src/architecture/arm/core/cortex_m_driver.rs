@@ -378,6 +378,8 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
         self.state.hw_breakpoints_enabled = false;
+        // The firmware can turn the trace components on after the reset.
+        self.state.trace_enabled = false;
         // The reset can clear DEMCR.
         self.state.try_restore_vector_catches(&mut *self.memory);
         Ok(())
@@ -398,6 +400,8 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
         // Invalidate cached state: chip reset clears FP_CTRL and core status
         self.set_core_status(CoreStatus::Unknown);
         self.state.hw_breakpoints_enabled = false;
+        // The firmware can turn the trace components on after the reset.
+        self.state.trace_enabled = false;
 
         // Some processors may not enter the halt state immediately after clearing the reset state.
         // Particularly: on PSOC 6, vector catch takes effect after the core's boot ROM finishes
@@ -548,9 +552,20 @@ impl<V: CortexMVariant> CoreDriver for CortexM<'_, V> {
 
     #[tracing::instrument(skip(self))]
     fn debug_core_stop(&mut self) -> Result<(), Error> {
+        if let Err(error) = self.disable_trace() {
+            tracing::warn!("Failed to turn off the trace components: {error:?}");
+        }
         self.sequence
             .debug_core_stop(&mut *self.memory, V::CORE_TYPE)?;
         Ok(())
+    }
+
+    fn enable_trace(&mut self) -> Result<(), Error> {
+        self.state.enable_trace(&mut *self.memory)
+    }
+
+    fn disable_trace(&mut self) -> Result<(), Error> {
+        self.state.disable_trace(&mut *self.memory)
     }
 
     #[tracing::instrument(skip(self))]

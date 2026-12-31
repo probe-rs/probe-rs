@@ -216,6 +216,16 @@ pub(crate) trait CoreDriver: MemoryInterface {
     /// Called when we stop debugging a core.
     fn debug_core_stop(&mut self) -> Result<(), Error>;
 
+    /// Turns the trace components of the core on until [`Self::debug_core_stop`].
+    fn enable_trace(&mut self) -> Result<(), Error> {
+        Err(Error::NotImplemented("trace"))
+    }
+
+    /// Turns the trace components off, unless they were on before [`Self::enable_trace`].
+    fn disable_trace(&mut self) -> Result<(), Error> {
+        Err(Error::NotImplemented("trace"))
+    }
+
     /// Enables vector catching for the given `condition`
     fn enable_vector_catch(&mut self, _condition: VectorCatchCondition) -> Result<(), Error> {
         Err(Error::NotImplemented("vector catch"))
@@ -836,6 +846,14 @@ impl<'probe> Core<'probe> {
 
     pub(crate) fn debug_core_stop(&mut self) -> Result<(), Error> {
         self.inner.debug_core_stop()
+    }
+
+    pub(crate) fn enable_trace(&mut self) -> Result<(), Error> {
+        self.inner.enable_trace()
+    }
+
+    pub(crate) fn disable_trace(&mut self) -> Result<(), Error> {
+        self.inner.disable_trace()
     }
 
     /// Enables vector catching for the given `condition`

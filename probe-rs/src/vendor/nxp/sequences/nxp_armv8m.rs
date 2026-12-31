@@ -20,6 +20,8 @@ use crate::{
     core::MemoryMappedRegister,
 };
 
+use super::{enable_dwt_for_reset, restore_dwt_after_reset};
+
 /// OL23D0 debug sequences.
 pub mod ol23d0;
 
@@ -703,9 +705,8 @@ impl ArmDebugSequence for MIMXRT5xxS {
         probe.write_word_32(Dhcsr::get_mmio_address(), dhcsr.into())?;
         probe.flush()?;
 
-        // Clear VECTOR CATCH and set TRCENA
+        let previous_demcr = enable_dwt_for_reset(probe)?;
         let mut demcr: Demcr = probe.read_word_32(Demcr::get_mmio_address())?.into();
-        demcr.set_trcena(true);
         demcr.set_vc_corereset(false);
         probe.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
         probe.flush()?;
@@ -760,7 +761,7 @@ impl ArmDebugSequence for MIMXRT5xxS {
             probe.generic_status()?;
         }
 
-        Ok(())
+        restore_dwt_after_reset(probe, previous_demcr)
     }
 
     fn reset_hardware_deassert(

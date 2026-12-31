@@ -884,7 +884,7 @@ fn handle_memory_ap(
     access_port: &arm::FullyQualifiedApAddress,
     parent: &mut ComponentTreeNode,
 ) -> anyhow::Result<()> {
-    let component = {
+    let dwt_turned_on = {
         let raw_idr = interface.read_raw_ap_register(access_port, IDR::ADDRESS)?;
         let idr: IDR = raw_idr.try_into()?;
         let raw_base = interface.read_raw_ap_register(access_port, BASE::ADDRESS)?;
@@ -913,13 +913,42 @@ fn handle_memory_ap(
             // DWT is part of the Cortex-M core and unlikely to show up on a non-AHB bus.
             // Enabling `DWTENA` on e.g. an APB bus will cause the port to error out.
             let mut demcr = Demcr(memory.read_word_32(Demcr::get_mmio_address())?);
+            let was_off = !demcr.dwtena();
             demcr.set_dwtena(true);
             memory.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
+            was_off
+        } else {
+            false
         }
-
-        let base_address = memory.base_address()?;
-        Component::try_parse(&mut *memory, base_address)?
     };
+
+    let result = read_component_tree(interface, access_port, parent);
+    if dwt_turned_on && let Err(error) = disable_dwt(interface, access_port) {
+        tracing::warn!("Failed to turn off the DWT: {error}");
+    }
+    result
+}
+
+fn disable_dwt(
+    interface: &mut dyn ArmDebugInterface,
+    access_port: &arm::FullyQualifiedApAddress,
+) -> Result<(), ArmError> {
+    let mut memory = interface.memory_interface(access_port)?;
+    let mut demcr = Demcr(memory.read_word_32(Demcr::get_mmio_address())?);
+    demcr.set_dwtena(false);
+    memory.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
+    memory.flush()
+}
+
+fn read_component_tree(
+    interface: &mut dyn ArmDebugInterface,
+    access_port: &arm::FullyQualifiedApAddress,
+    parent: &mut ComponentTreeNode,
+) -> anyhow::Result<()> {
+    let mut memory = interface.memory_interface(access_port)?;
+    let base_address = memory.base_address()?;
+    let component = Component::try_parse(&mut *memory, base_address)?;
+    drop(memory);
     coresight_component_tree(interface, component, access_port, parent)
 }
 

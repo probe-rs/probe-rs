@@ -6,7 +6,7 @@ use crate::{
         arm::{
             ArmError, DapAccess, FullyQualifiedApAddress, SwoAccess, SwoConfig, SwoReader,
             communication_interface::{ArmDebugInterface, SwdSequence},
-            component::{TraceSink, get_arm_components},
+            component::{ItmSettings, TraceSink, get_arm_components},
             dp::{DpAddress, DpRegisterAddress},
             memory::{ArmMemoryInterface, CoresightComponent},
             sequences::{ArmDebugSequence, DefaultArmSequence},
@@ -60,6 +60,8 @@ pub struct Session {
     interfaces: ArchitectureInterface,
     cores: Vec<CombinedCoreState>,
     configured_trace_sink: Option<TraceSink>,
+    /// The ITM settings from before `setup_tracing`, until they are restored.
+    itm_settings: Option<ItmSettings>,
     memory_map_detected: bool,
 }
 
@@ -349,6 +351,7 @@ impl Session {
                 interfaces,
                 cores,
                 configured_trace_sink: None,
+                itm_settings: None,
                 memory_map_detected: false,
             };
 
@@ -396,6 +399,7 @@ impl Session {
                 interfaces,
                 cores,
                 configured_trace_sink: None,
+                itm_settings: None,
                 memory_map_detected: false,
             })
         }
@@ -545,6 +549,7 @@ impl Session {
             interfaces,
             cores,
             configured_trace_sink: None,
+            itm_settings: None,
             memory_map_detected: false,
         };
 
@@ -1083,6 +1088,10 @@ impl Session {
         }
 
         sequence_handle.trace_start(interface, &components, &destination)?;
+        let settings = crate::architecture::arm::component::itm_settings(interface, &components)?;
+        self.itm_settings.get_or_insert(settings);
+
+        let interface = self.get_arm_interface()?;
         crate::architecture::arm::component::setup_tracing(interface, &components, &destination)?;
 
         self.configured_trace_sink.replace(destination);
@@ -1093,7 +1102,18 @@ impl Session {
     /// Configure the target to stop emitting SWV trace data.
     #[tracing::instrument(skip(self))]
     pub fn disable_swv(&mut self, core_index: usize) -> Result<(), Error> {
+        self.stop_trace_packets()?;
         crate::architecture::arm::component::disable_swv(&mut self.core(core_index)?)
+    }
+
+    fn stop_trace_packets(&mut self) -> Result<(), Error> {
+        let Some(settings) = self.itm_settings.take() else {
+            return Ok(());
+        };
+        let components = self.get_arm_components(DpAddress::Default)?;
+        let interface = self.get_arm_interface()?;
+        crate::architecture::arm::component::stop_trace_packets(interface, &components, settings)?;
+        Ok(())
     }
 
     /// Begin tracing a memory address over SWV.
@@ -1191,6 +1211,10 @@ impl Drop for Session {
                 "Could not clear all hardware breakpoints: {:?}",
                 anyhow::anyhow!(err)
             );
+        }
+
+        if let Err(err) = self.stop_trace_packets() {
+            tracing::warn!("Could not stop the trace packets: {:?}", err);
         }
 
         // Call any necessary deconfiguration/shutdown hooks.
