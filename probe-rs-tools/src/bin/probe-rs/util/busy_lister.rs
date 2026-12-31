@@ -109,6 +109,8 @@ impl ProbeLister for BusyLister {
 
     fn list_with_access(&self, _selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
         if self.busy() && !self.listed_while_busy {
+            // Nobody opens a probe that is not in the list.
+            self.attempts.fetch_add(1, Ordering::SeqCst);
             return Vec::new();
         }
         vec![ProbeListItem::accessible(self.info.clone())]
