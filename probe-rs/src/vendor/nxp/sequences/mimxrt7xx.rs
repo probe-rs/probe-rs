@@ -28,6 +28,8 @@ use crate::{
     },
 };
 
+use super::{enable_dwt_for_reset, restore_dwt_after_reset};
+
 bitfield! {
     /// DWT Comparator Function register, `DWT_FUNCTION`.
     ///
@@ -682,10 +684,10 @@ impl ArmDebugSequence for MIMXRT7xx {
         // rather than in the application -- and the ROM disables debug access while it
         // runs, which is what makes the stock `cortex_m_reset_system` fault on the DHCSR
         // read right after SYSRESETREQ. Drop the vector catch that `reset_catch_set`
-        // installed, set TRCENA, and watch for the ROM's read of SYSTEM_STICK_CALIB
+        // installed, turn the DWT on, and watch for the ROM's read of SYSTEM_STICK_CALIB
         // instead; that happens once the ROM is nearly done.
+        let previous_demcr = enable_dwt_for_reset(core)?;
         let mut demcr: Demcr = core.read_word_32(Demcr::get_mmio_address())?.into();
-        demcr.set_trcena(true);
         demcr.set_vc_corereset(false);
         core.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
 
@@ -708,7 +710,8 @@ impl ArmDebugSequence for MIMXRT7xx {
 
         thread::sleep(Self::BOOT_TIME);
 
-        self.wait_for_stop_after_reset(core)
+        self.wait_for_stop_after_reset(core)?;
+        restore_dwt_after_reset(core, previous_demcr)
     }
 }
 

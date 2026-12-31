@@ -152,6 +152,10 @@ pub struct CortexMState {
     /// The DEMCR bits of the vector catches that are on, to set them again after a reset that
     /// clears them.
     vector_catches: u32,
+
+    /// Whether `enable_trace` turned the DWT and the ITM on. If they were on before, the firmware
+    /// can depend on them.
+    trace_enabled: bool,
 }
 
 impl CortexMState {
@@ -162,6 +166,7 @@ impl CortexMState {
             fp_present: false,
             pending_step: false,
             vector_catches: 0,
+            trace_enabled: false,
         }
     }
 
@@ -174,6 +179,7 @@ impl CortexMState {
     /// Forgets what a reset of the debug logic clears, except the vector catches.
     fn forget_debug_state(&mut self, common: &mut CommonCoreState) {
         self.hw_breakpoints_enabled = false;
+        self.trace_enabled = false;
         common.set_status(CoreStatus::Unknown);
         // The core was reset, so its program counter no longer holds the written value.
         common.end_halt();

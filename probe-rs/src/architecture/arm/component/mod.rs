@@ -9,16 +9,16 @@ mod tpiu;
 mod trace_funnel;
 
 use crate::{
-    Core, Error, MemoryInterface, MemoryMappedRegister,
+    Core, Error, MemoryMappedRegister,
     architecture::arm::{
         ArmDebugInterface, ArmError, SwoConfig, SwoMode,
-        core::armv6m::Demcr,
         dp::DpAddress,
         memory::romtable::{CoresightComponent, PeripheralType, RomTableError},
     },
 };
 
 pub use self::itm::Itm;
+pub(crate) use self::itm::ItmSettings;
 pub use dwt::Dwt;
 pub use scs::Scs;
 pub use swo::Swo;
@@ -370,18 +370,42 @@ pub fn remove_swv_data_trace(
     dwt.disable_data_trace(unit)
 }
 
-/// Sets TRCENA in DEMCR to begin trace generation.
-pub fn enable_tracing(core: &mut Core) -> Result<(), Error> {
-    let mut demcr = Demcr(core.read_word_32(Demcr::get_mmio_address())?);
-    demcr.set_dwtena(true);
-    core.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
-    Ok(())
+/// Reads the ITM settings that [`setup_tracing`] changes, for [`stop_trace_packets`].
+pub(crate) fn itm_settings(
+    interface: &mut dyn ArmDebugInterface,
+    components: &[CoresightComponent],
+) -> Result<ItmSettings, ArmError> {
+    let mut itm = Itm::new(interface, find_component(components, PeripheralType::Itm)?);
+    itm.settings()
 }
 
-/// Disables TRCENA in DEMCR to disable trace generation.
+/// Stops the trace packets that [`setup_tracing`] and [`Dwt::enable_pc_sampling`] turn on.
+///
+/// The cycle counter stays on, because the firmware can use it.
+pub(crate) fn stop_trace_packets(
+    interface: &mut dyn ArmDebugInterface,
+    components: &[CoresightComponent],
+    itm_settings: ItmSettings,
+) -> Result<(), ArmError> {
+    let mut dwt = Dwt::new(interface, find_component(components, PeripheralType::Dwt)?);
+    dwt.disable_exception_trace()?;
+    dwt.disable_pc_sampling()?;
+
+    // Firmware that prints through an ITM that stays on can wait forever for a trace port that is
+    // off.
+    let mut itm = Itm::new(interface, find_component(components, PeripheralType::Itm)?);
+    itm.restore(itm_settings)
+}
+
+/// Sets TRCENA in DEMCR to begin trace generation.
+///
+/// If TRCENA was off, it is turned off again when the session ends.
+pub fn enable_tracing(core: &mut Core) -> Result<(), Error> {
+    core.enable_trace()
+}
+
+/// Disables TRCENA in DEMCR to disable trace generation, unless TRCENA was on before
+/// [`enable_tracing`].
 pub fn disable_swv(core: &mut Core) -> Result<(), Error> {
-    let mut demcr = Demcr(core.read_word_32(Demcr::get_mmio_address())?);
-    demcr.set_dwtena(false);
-    core.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
-    Ok(())
+    core.disable_trace()
 }

@@ -4,7 +4,7 @@
 
 use super::super::memory::romtable::CoresightComponent;
 use super::DebugComponentInterface;
-use crate::architecture::arm::ArmDebugInterface;
+use crate::architecture::arm::{ArmDebugInterface, ArmError};
 use crate::{Error, MemoryMappedRegister};
 
 pub const _ITM_PID: [u8; 8] = [0x1, 0xB0, 0x3b, 0x0, 0x4, 0x0, 0x0, 0x0];
@@ -27,6 +27,13 @@ pub const _ITM_PID: [u8; 8] = [0x1, 0xB0, 0x3b, 0x0, 0x4, 0x0, 0x0, 0x0];
 pub struct Itm<'a> {
     component: &'a CoresightComponent,
     interface: &'a mut dyn ArmDebugInterface,
+}
+
+/// The ITM settings that [`Itm::tx_enable`] changes.
+#[derive(Debug)]
+pub(crate) struct ItmSettings {
+    control: register::ITM_TCR,
+    stimulus_ports: register::ITM_TER,
 }
 
 const _REGISTER_OFFSET_ITM_TPR: u32 = 0xE40;
@@ -79,6 +86,24 @@ impl<'a> Itm<'a> {
         )?;
 
         Ok(())
+    }
+
+    pub(crate) fn settings(&mut self) -> Result<ItmSettings, ArmError> {
+        let control = register::ITM_TCR::load(self.component, self.interface)?;
+        let stimulus_ports = register::ITM_TER::load(self.component, self.interface)?;
+        Ok(ItmSettings {
+            control,
+            stimulus_ports,
+        })
+    }
+
+    pub(crate) fn restore(&mut self, settings: ItmSettings) -> Result<(), ArmError> {
+        let ItmSettings {
+            control,
+            stimulus_ports,
+        } = settings;
+        control.store(self.component, self.interface)?;
+        stimulus_ports.store(self.component, self.interface)
     }
 
     /// Enable all 32 stimulus registers.
@@ -257,4 +282,5 @@ mod register {
     }
 
     impl DebugComponentInterface for ITM_TCR {}
+    impl DebugComponentInterface for ITM_TER {}
 }

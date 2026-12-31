@@ -26,9 +26,8 @@ use crate::{
 use super::{
     ArmError, DapAccess, FullyQualifiedApAddress, Pins,
     ap::AccessPortError,
-    armv6m::Demcr,
     component::{TraceFunnel, TraceSink},
-    core::cortex_m::{Dhcsr, Vtor, clear_dfsr},
+    core::cortex_m::{Dhcsr, Vtor, clear_dfsr, clear_vector_catches},
     dp::{Abort, DPIDR, DpAccess, DpAddress, SelectV1},
     memory::{
         ArmMemoryInterface,
@@ -932,16 +931,15 @@ pub trait ArmDebugSequence: Send + Sync + Debug {
         core_type: CoreType,
     ) -> Result<(), ArmError> {
         if core_type.is_cortex_m() {
+            // The DHCSR write below lets a halted core run, and firmware can then change DEMCR.
+            clear_vector_catches(interface)?;
+
             // System Control Space (SCS) offset as defined in Armv6-M/Armv7-M.
             // Disable Core Debug via DHCSR
             let mut dhcsr = Dhcsr(0);
             dhcsr.enable_write();
             clear_dfsr(interface)?;
             interface.write_word_32(Dhcsr::get_mmio_address(), dhcsr.0)?;
-
-            // Disable DWT and ITM blocks, DebugMonitor handler,
-            // halting debug traps, and Reset Vector Catch.
-            interface.write_word_32(Demcr::get_mmio_address(), 0x0)?;
         }
 
         Ok(())

@@ -23,7 +23,7 @@ use crate::{
     flashing::FlashCompare,
 };
 
-use super::mcx_verify::McxMisrCompare;
+use super::{enable_dwt_for_reset, mcx_verify::McxMisrCompare, restore_dwt_after_reset};
 
 mod debugmailbox {
     #![allow(non_snake_case)]
@@ -556,7 +556,7 @@ impl ArmDebugSequence for MCX {
         _core_type: CoreType,
         _debug_base: Option<u64>,
     ) -> Result<(), ArmError> {
-        use crate::architecture::arm::core::armv8m::{Aircr, Demcr, Dhcsr};
+        use crate::architecture::arm::core::armv8m::{Aircr, Dhcsr};
 
         tracing::info!("reset system for MCX variant: {}", self.variant);
 
@@ -568,11 +568,7 @@ impl ArmDebugSequence for MCX {
         interface.write_word_32(Dhcsr::get_mmio_address(), dhcsr.into())?;
         interface.flush()?;
 
-        // Clear VECTOR CATCH and set TRCENA
-        let mut demcr: Demcr = interface.read_word_32(Demcr::get_mmio_address())?.into();
-        demcr.set_trcena(true);
-        interface.write_word_32(Demcr::get_mmio_address(), demcr.into())?;
-        interface.flush()?;
+        let previous_demcr = enable_dwt_for_reset(interface)?;
 
         // Set watch points based on variant
         if self.is_variant(Self::VARIANT_A0)
@@ -643,12 +639,17 @@ impl ArmDebugSequence for MCX {
         let _ = self.configure_trace_clock(interface);
 
         let recovery = self.wait_for_stop_after_reset(interface);
+        let recovered = recovery.is_ok();
         if self.is_variant(Self::VARIANT_N) {
             // A reset can lose its transport ACK. Only tolerate that failure
             // when DHCSR proves a reset occurred and recovery completed.
             if !recovery? {
                 reset?;
             }
+        }
+
+        if recovered {
+            restore_dwt_after_reset(interface, previous_demcr)?;
         }
 
         Ok(())
