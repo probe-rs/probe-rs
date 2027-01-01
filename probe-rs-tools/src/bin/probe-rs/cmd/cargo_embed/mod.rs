@@ -5,7 +5,6 @@ use crate::cmd::gdb_server::{GdbInstanceConfiguration, GdbSessionContext};
 use anyhow::{Context, Result, anyhow};
 use colored::Colorize;
 use probe_rs::config::Registry;
-use probe_rs::probe::DebugProbeSelector;
 use probe_rs::rtt::find_rtt_control_block_in_raw_file;
 use probe_rs_rpc::core_ops::WireCoreStatus;
 use probe_rs_rpc::flash::BootInfo;
@@ -57,8 +56,9 @@ struct CliOptions {
     ///  Use this flag to select a specific probe in the list.
     ///
     ///  Use '--probe VID:PID' or '--probe VID:PID:Serial' if you have more than one probe with the same VID:PID.
+    ///  Use '--probe NAME' to select a device of the probe-rs configuration file by its name.
     #[arg(long)]
-    probe: Option<DebugProbeSelector>,
+    probe: Option<String>,
     #[arg(long)]
     disable_progressbars: bool,
     /// Work directory for the command.

@@ -34,14 +34,11 @@ pub async fn select_probe(
     _header: VarHeader,
     request: SelectProbeRequest,
 ) -> SelectProbeResponse {
-    let query = DeviceQuery {
-        name: None,
-        probe: request.probe.map(convert::from_wire_debug_probe_selector),
-    };
+    let query = convert::from_wire_device_query(request.query);
     let devices = ctx.devices().find(&query);
     let mut entries = convert::to_wire_probe_entries(&devices);
     match devices.len() {
-        0 => Err(OperationError::NoProbesFound.into()),
+        0 => Err(ctx.devices().not_found(&query).into()),
         1 => Ok(SelectProbeResult::Success(entries.swap_remove(0))),
         _ => Ok(SelectProbeResult::MultipleProbes(entries)),
     }
@@ -64,8 +61,8 @@ async fn attach_impl(ctx: RpcSpawnContext, request: AttachRequest) -> RpcResult<
         Some(path) => read_image_chip(&ctx, path).await?,
         None => None,
     };
-    let query = convert::entry_query(&request.probe);
     let open_options = OpenOptions::from(&request);
+    let query = convert::from_wire_device_query(request.probe);
     // The attempts share the serial port, so that the port opens only once.
     let target_serial = Arc::new(OnceLock::new());
 
@@ -223,11 +220,14 @@ impl Retry<'_> {
         let cancel = ctx.cancellation_token();
         let attempt = Arc::new(attempt);
         let start = Instant::now();
+        // A query with a probe comes from a device that was found before.
+        let mut is_new = query.probe.is_none();
 
         loop {
             // Only the outcome of the last attempt is reported, so that the caller
             // learns why the probe is unusable now, not why it was earlier.
-            let result = open_once(ctx, query, scope, attempt.clone()).await?;
+            let result = open_once(ctx, query, scope, is_new, attempt.clone()).await?;
+            is_new = false;
 
             let elapsed = start.elapsed();
             let done = match &result {
@@ -250,13 +250,20 @@ impl Retry<'_> {
     }
 }
 
+/// Makes one attempt. If `is_new`, no earlier attempt could find the device, so this fails if its
+/// name is unknown.
 async fn open_once<T: Send + 'static>(
     ctx: &RpcSpawnContext,
     query: &DeviceQuery,
     scope: LockScope,
+    is_new: bool,
     attempt: Arc<impl Fn(&Device) -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static>,
 ) -> RpcResult<OpenResult<T>> {
     let Some(device) = find_device(ctx, query).await? else {
+        let error = ctx.devices().not_found(query);
+        if is_new && !probe_may_become_available(&error) {
+            return Err(error.into());
+        }
         return Ok(OpenResult::Gone);
     };
     if ctx.host_files != HostFiles::Allow && reaches_other_targets(device.probe()) {
@@ -404,15 +411,17 @@ pub(crate) mod tests {
     use crate::rpc::functions::{AllowEntry, HostFiles, ProbeAccess, RpcApp};
     use crate::rpc::probe_lock::ProbeLocks;
     use crate::util::busy_lister::BusyLister;
+    use crate::util::cli::select_probe;
     use figment2::Figment;
     use figment2::providers::{Format as _, Toml};
     use probe_rs::architecture::arm::FullyQualifiedApAddress;
     use probe_rs::integration::{FakeProbe, Operation, ProbeLister};
-    use probe_rs::probe::list::ProbeListItem;
-    use probe_rs_rpc::probe::ProbeTransport as WireTransport;
+    use probe_rs::probe::{DebugProbeError, list::ProbeListItem};
+    use probe_rs_rpc::probe::{DebugProbeSelector as WireSelector, DeviceQuery as WireDeviceQuery};
     use probe_rs_rpc_client::{ClientError, RpcClient, TransportError};
     use std::path::PathBuf;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const TEST_CHIP_NAME: &str = "nRF52833_xxAA";
 
@@ -445,6 +454,15 @@ pub(crate) mod tests {
         send_attach(lister, HostFiles::Allow, request).await
     }
 
+    /// Selects `probe` without a name.
+    fn test_query(probe: &DebugProbeInfo) -> WireDeviceQuery {
+        let entry = ProbeListItem::accessible(probe.clone());
+        WireDeviceQuery {
+            name: None,
+            probe: Some(convert::to_wire_debug_probe_entry(entry).selector()),
+        }
+    }
+
     /// An attach request for the test chip on the probe of `lister`.
     pub(crate) fn test_request(
         lister: &BusyLister,
@@ -454,9 +472,7 @@ pub(crate) mod tests {
             chip: Some(TEST_CHIP_NAME.to_owned()),
             image: None,
             protocol: None,
-            probe: convert::to_wire_debug_probe_entry(ProbeListItem::accessible(
-                lister.info.clone(),
-            )),
+            probe: test_query(&lister.info),
             speed: None,
             connect_under_reset: false,
             allow_erase_all: false,
@@ -612,9 +628,7 @@ pub(crate) mod tests {
             chip: Some(TEST_CHIP_NAME.to_owned()),
             image: None,
             protocol: None,
-            probe: convert::to_wire_debug_probe_entry(ProbeListItem::accessible(
-                lister.info.clone(),
-            )),
+            probe: test_query(&lister.info),
             speed: None,
             connect_under_reset: false,
             allow_erase_all: false,
@@ -708,17 +722,96 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_selected_probe_stays_selected() {
+        let lister = Arc::new(busy_lister(0));
+        let probe = DebugProbeSelector::from(&lister.info);
+        let context = RpcContext::with_lister(lister, Arc::default(), HostFiles::Allow);
+        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
+        tokio::spawn(server.run());
+        let client = RpcClient::new_local_from_wire(tx, rx);
+
+        let any = WireDeviceQuery::default();
+        let query = select_probe(&client, any, true).await.unwrap();
+        let query = convert::from_wire_device_query(query);
+        assert_eq!(query.probe, Some(probe));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_name_fails_without_waiting_for_the_probe() {
+        let lister = Arc::new(busy_lister(0));
+        let mut request = test_request(&lister, Some(Duration::from_secs(600)));
+        request.probe.probe = None;
+        request.probe.name = Some("typo".to_owned());
+
+        let context = RpcContext::with_lister(lister, Arc::default(), HostFiles::Allow);
+        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
+        tokio::spawn(server.run());
+        let client = RpcClient::new_local_from_wire(tx, rx);
+
+        let error = client.attach_probe(request).await.err();
+        let error = format!("{error:?}");
+        assert!(error.contains("No device has the name 'typo'"), "{error}");
+    }
+
+    /// Drops the probe out of the list for a while after the first attempt.
+    #[derive(Debug)]
+    struct VanishingLister {
+        probe: BusyLister,
+        hidden_listings: AtomicUsize,
+    }
+
+    impl ProbeLister for VanishingLister {
+        fn open(&self, selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
+            self.probe.open(selector)
+        }
+
+        fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
+            // Once after the failed open, and twice for the next attempt.
+            if self.probe.attempts() == 1 && self.hidden_listings.fetch_add(1, Ordering::SeqCst) < 3
+            {
+                return Vec::new();
+            }
+            self.probe.list_with_access(selector)
+        }
+    }
+
+    /// The client may use the probe, but not every probe that the name stands for.
+    #[tokio::test]
+    async fn a_name_is_not_unknown_after_its_probe_was_found() {
+        let lister = Arc::new(VanishingLister {
+            probe: busy_lister(1),
+            hidden_listings: AtomicUsize::new(0),
+        });
+        let mut request = test_request(&lister.probe, Some(Duration::from_secs(30)));
+        request.probe.probe = None;
+        request.probe.name = Some("board".to_owned());
+
+        let devices = Toml::string("board.probe = \"0012:0023\"");
+        let devices = Figment::from(devices).extract().unwrap();
+        let allow = "0012:0023:busy_serial".to_owned().try_into().unwrap();
+        let context = RpcContext::with_lister(lister.clone(), Arc::new(devices), HostFiles::Allow)
+            .with_access(ProbeAccess::Allow(vec![allow]));
+        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
+        tokio::spawn(server.run());
+        let client = RpcClient::new_local_from_wire(tx, rx);
+
+        let result = client.attach_probe(request).await;
+        assert!(matches!(result, Ok(AttachResult::Success(_))));
+        assert!(lister.hidden_listings.load(Ordering::SeqCst) >= 3);
+    }
+
+    #[tokio::test]
     async fn another_spelling_of_the_selector_waits_for_the_same_probe() {
         let lister = Arc::new(busy_lister(0));
         let lock_dir = tempfile::tempdir().unwrap();
         let locks = ProbeLocks::new(lock_dir.path());
         let mut request = test_request(&lister, None);
         request.probe.name = Some("board".to_owned());
-        let WireTransport::Usb(usb) = &mut request.probe.transport else {
+        let Some(WireSelector::Usb(usb)) = &mut request.probe.probe else {
             unreachable!()
         };
         // "busy_serial" in hex.
-        usb.serial_number = "627573795F73657269616C".to_owned();
+        usb.serial_number = Some("627573795F73657269616C".to_owned());
 
         let lock = locks.try_lock(&lister.info, LockScope::Target).unwrap();
         assert!(lock.is_some());
@@ -782,9 +875,7 @@ pub(crate) mod tests {
             chip: Some(TEST_CHIP_NAME.to_owned()),
             image: None,
             protocol: None,
-            probe: convert::to_wire_debug_probe_entry(ProbeListItem::accessible(
-                lister.info.clone(),
-            )),
+            probe: test_query(&lister.info),
             speed: None,
             connect_under_reset: false,
             allow_erase_all: false,
@@ -834,14 +925,6 @@ pub(crate) mod convert {
             .collect()
     }
 
-    /// Selects the device of `entry` and no other.
-    pub(crate) fn entry_query(entry: &DebugProbeEntry) -> DeviceQuery {
-        DeviceQuery {
-            name: Some(entry.device_name()),
-            probe: Some(from_wire_debug_probe_selector(entry.selector())),
-        }
-    }
-
     pub(crate) fn to_wire_debug_probe_entry(item: ProbeListItem) -> DebugProbeEntry {
         let inaccessible = item.accessibility == Accessibility::PermissionDenied;
         let probe = item.info;
@@ -875,6 +958,13 @@ pub(crate) mod convert {
         }
     }
 
+    pub(crate) fn from_wire_device_query(query: probe_rs_rpc::probe::DeviceQuery) -> DeviceQuery {
+        DeviceQuery {
+            name: query.name,
+            probe: query.probe.map(from_wire_debug_probe_selector),
+        }
+    }
+
     fn from_wire_cjtag_activation(activation: CJtagActivation) -> probe_rs::probe::CjtagActivation {
         match activation {
             CJtagActivation::Long => probe_rs::probe::CjtagActivation::Long,
@@ -905,25 +995,6 @@ pub(crate) mod convert {
             probe_rs::probe::WireProtocol::Swd => WireProtocol::Swd,
             probe_rs::probe::WireProtocol::CJtag(activation) => {
                 WireProtocol::CJtag(to_wire_cjtag_activation(activation))
-            }
-        }
-    }
-
-    pub(crate) fn to_wire_debug_probe_selector(
-        selector: probe_rs::probe::DebugProbeSelector,
-    ) -> probe_rs_rpc::probe::DebugProbeSelector {
-        match selector {
-            probe_rs::probe::DebugProbeSelector::Usb(selector) => {
-                probe_rs_rpc::probe::DebugProbeSelector::Usb(to_wire_usb_selector(selector))
-            }
-            probe_rs::probe::DebugProbeSelector::Tcp(address) => {
-                probe_rs_rpc::probe::DebugProbeSelector::Tcp(to_wire_tcp_address(address))
-            }
-            probe_rs::probe::DebugProbeSelector::Unix(address) => {
-                probe_rs_rpc::probe::DebugProbeSelector::Unix(to_wire_unix_address(address))
-            }
-            probe_rs::probe::DebugProbeSelector::Device(address) => {
-                probe_rs_rpc::probe::DebugProbeSelector::Device(to_wire_device_address(address))
             }
         }
     }
@@ -962,18 +1033,6 @@ pub(crate) mod convert {
         probe_rs::probe::UsbLocation {
             bus: location.bus,
             ports: location.ports,
-        }
-    }
-
-    fn to_wire_usb_selector(
-        selector: probe_rs::probe::UsbSelector,
-    ) -> probe_rs_rpc::probe::UsbSelector {
-        probe_rs_rpc::probe::UsbSelector {
-            vendor_id: selector.vendor_id,
-            product_id: selector.product_id,
-            serial_number: selector.serial_number,
-            interface: selector.interface,
-            usb_location: selector.usb_location.map(to_wire_usb_location),
         }
     }
 
@@ -1050,7 +1109,7 @@ pub(crate) mod convert {
                 chip_description_path: None,
                 protocol: request.protocol.map(from_wire_protocol),
                 non_interactive: true,
-                probe: Some(from_wire_debug_probe_selector(request.probe.selector())),
+                probe: None,
                 speed: request.speed,
                 connect_under_reset: request.connect_under_reset,
                 // `open_with_retry` cycles the power.

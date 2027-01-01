@@ -10,7 +10,7 @@ use ratatui::crossterm::style::Stylize;
 
 use crate::rpc::Key;
 use crate::rpc::RttClient;
-use crate::rpc::functions::probe::convert::{to_wire_debug_probe_selector, to_wire_protocol};
+use crate::rpc::functions::probe::convert::to_wire_protocol;
 use crate::util::{
     common_options::{BinaryDownloadOptions, ProbeOptions},
     flash::CliProgressBars,
@@ -25,8 +25,7 @@ use probe_rs_rpc::CancelTopic;
 use probe_rs_rpc::flash::{BootInfo, DownloadOptions, FlashLayout, ProgressEvent};
 use probe_rs_rpc::format::FormatOptions;
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, DebugProbeEntry, DebugProbeSelector, ProbeTransport,
-    SelectProbeResult,
+    AttachRequest, AttachResult, DebugProbeEntry, DeviceQuery, ProbeTransport, SelectProbeResult,
 };
 use probe_rs_rpc::rtt_client::ScanRegion;
 use probe_rs_rpc::stack_trace::StackTrace;
@@ -108,7 +107,10 @@ pub async fn attach_request(
 
     let probe = match select_probe(
         client,
-        probe_options.probe.map(to_wire_debug_probe_selector),
+        DeviceQuery {
+            name: probe_options.probe,
+            probe: None,
+        },
         probe_options.non_interactive,
     )
     .await
@@ -186,16 +188,18 @@ async fn print_setup_hints_if_relevant(client: &RpcClient) {
     }
 }
 
+/// Returns the query of the one device that `query` selects, or of the user's choice if there are
+/// several. Another device cannot take its place later.
 pub async fn select_probe(
     client: &RpcClient,
-    probe: Option<DebugProbeSelector>,
+    query: DeviceQuery,
     non_interactive: bool,
-) -> anyhow::Result<DebugProbeEntry> {
+) -> anyhow::Result<DeviceQuery> {
     use anyhow::Context as _;
     use std::io::Write as _;
 
-    match client.select_probe(probe).await? {
-        SelectProbeResult::Success(probe) => Ok(probe),
+    match client.select_probe(query).await? {
+        SelectProbeResult::Success(probe) => Ok(probe.query()),
         SelectProbeResult::MultipleProbes(list) => {
             if non_interactive {
                 return Err(MultipleProbesFound {
@@ -231,9 +235,11 @@ pub async fn select_probe(
                 .parse::<usize>()
                 .context("Failed to parse probe index")?;
 
-            list.into_iter()
-                .nth(probe_idx)
-                .ok_or_else(|| anyhow::anyhow!("Probe not found"))
+            let probe = list
+                .get(probe_idx)
+                .ok_or_else(|| anyhow::anyhow!("Probe not found"))?;
+
+            Ok(probe.query())
         }
     }
 }
@@ -288,7 +294,7 @@ impl std::fmt::Display for MultipleProbesFound {
         }
         write!(
             f,
-            "\nUse '--probe VID:PID' or '--probe VID:PID:Serial' to select one."
+            "\nUse '--probe' with the name of a device, or with the full selector of a probe, to select one."
         )
     }
 }

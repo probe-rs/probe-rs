@@ -125,7 +125,6 @@ mod tests {
     }
 
     async fn attach_once(client: &RpcClient, serial: &str) -> Result<()> {
-        use crate::rpc::functions::probe::convert::from_wire_debug_probe_selector;
         use crate::util::cli::attach_probe;
 
         let probes = client.list_probes().await?;
@@ -146,7 +145,7 @@ mod tests {
             probe: probes
                 .into_iter()
                 .find(|p| is_probe(p))
-                .map(|p| from_wire_debug_probe_selector(p.selector())),
+                .map(|p| p.device_name()),
             speed: None,
             connect_under_reset: false,
             allow_erase_all: false,

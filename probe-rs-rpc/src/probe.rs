@@ -153,6 +153,14 @@ impl DebugProbeEntry {
         name.unwrap_or_else(|| self.transport.to_string())
     }
 
+    /// Selects this entry and no other.
+    pub fn query(&self) -> DeviceQuery {
+        DeviceQuery {
+            name: Some(self.device_name()),
+            probe: Some(self.selector()),
+        }
+    }
+
     pub fn selector(&self) -> DebugProbeSelector {
         let this = self.clone();
         match this.transport {
@@ -172,9 +180,19 @@ impl DebugProbeEntry {
 
 pub type ListProbesResponse = RpcResult<Vec<DebugProbeEntry>>;
 
+/// Selects devices of the server. An empty query selects the devices of the configuration file, and
+/// the probes without one.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Schema)]
+pub struct DeviceQuery {
+    /// The name of a device of the server, or a probe selector.
+    pub name: Option<String>,
+    /// Limits the query to this probe.
+    pub probe: Option<DebugProbeSelector>,
+}
+
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub struct SelectProbeRequest {
-    pub probe: Option<DebugProbeSelector>,
+    pub query: DeviceQuery,
 }
 
 #[derive(Debug, Serialize, Deserialize, Schema)]
@@ -253,7 +271,7 @@ pub struct AttachRequest {
     /// the image is built for a different chip than the target.
     pub image: Option<ServerPath>,
     pub protocol: Option<WireProtocol>,
-    pub probe: DebugProbeEntry,
+    pub probe: DeviceQuery,
     pub speed: Option<u32>,
     pub connect_under_reset: bool,
     pub allow_erase_all: bool,

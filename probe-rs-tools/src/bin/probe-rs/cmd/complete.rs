@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::{fmt::Write, path::Path};
 
@@ -11,7 +11,7 @@ use clap_complete::{
 use probe_rs::config::Registry;
 
 use crate::Cli;
-use crate::util::devices::{Device, DeviceFinder};
+use crate::util::devices::DeviceFinder;
 
 const BIN_NAME: &str = "probe-rs";
 
@@ -149,35 +149,43 @@ pub fn list_chips(starts_with: &str) -> Result<String> {
 /// Lists all the probes that are available for autocompletion to read.
 /// This are all the probes that are currently connected.
 ///
-/// Output will be one line per probe and print the probe selector. In zsh, the full name follows as the
-/// description of the value.
+/// Output will be one line per name of a device in the configuration file, and one line per probe with
+/// its selector. In zsh, the full name of the probe follows as the description of the value.
 pub fn list_probes(devices: &DeviceFinder, starts_with: &str, shell: Shell) -> Result<String> {
-    // Several devices can have the same probe.
-    let mut lines = BTreeSet::new();
-    let devices = devices.list();
-    for entry in devices.iter().flat_map(Device::entries) {
-        let probe = &entry.info;
-        let selector = probe.transport.to_string();
-        if !selector.starts_with(starts_with) {
+    // Several devices can have the same probe, and a device can match several probes.
+    let mut values = BTreeMap::new();
+    for device in devices.list() {
+        if let Some(name) = &device.name {
+            values.insert(name.clone(), device.probe().identifier.clone());
+        }
+        for entry in device.entries() {
+            let selector = entry.info.transport.to_string();
+            values.insert(selector, entry.info.identifier.clone());
+        }
+    }
+
+    let mut output = String::new();
+    for (value, description) in values {
+        if !value.starts_with(starts_with) {
             continue;
         }
         if shell == Shell::Zsh {
-            let selector = escape_zsh_value(&selector);
-            let description = escape_zsh_value(&probe.identifier);
-            lines.insert(format!("{selector}[{description}]\n"));
-        } else {
-            lines.insert(format!("{selector}\n"));
+            let value = escape_zsh_value(&value);
+            let description = escape_zsh_value(&description);
+            writeln!(output, "{value}[{description}]")?;
+        } else if !value.contains(char::is_whitespace) {
+            // The bash script would split the other values into words.
+            writeln!(output, "{value}")?;
         }
     }
-    let output = lines.into_iter().collect();
     Ok(output)
 }
 
-/// Escapes the characters that separate the parts of an argument of zsh's `_values`.
+/// Escapes the characters that have a meaning in an argument of zsh's `_values`.
 fn escape_zsh_value(text: &str) -> String {
     let mut escaped = String::new();
     for c in text.chars() {
-        if matches!(c, '\\' | ':' | '[' | ']') {
+        if matches!(c, '\\' | ':' | '[' | ']' | '(' | '*' | '!') {
             escaped.push('\\');
         }
         escaped.push(c);
@@ -413,6 +421,7 @@ fn write_script(path: &Path, script: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::util::devices::tests::{finder, probe, with_interface};
+    use std::collections::BTreeSet;
     use std::thread::Builder;
 
     #[test]
@@ -426,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn the_probes_of_configured_devices_are_completed_once() {
+    fn configured_devices_and_their_probes_are_completed_once() {
         // Interface 9 is listed only for a device that selects it.
         let [listed, hidden] = [5, 9].map(|interface| with_interface(probe(1, "A", 1), interface));
         let devices = r#"
@@ -436,8 +445,25 @@ mod tests {
         "#;
         let devices = finder(vec![listed, hidden, probe(2, "B", 2)], devices);
 
-        let completions = list_probes(&devices, "", Shell::Bash).unwrap();
-        assert_eq!(completions, "0012:0001-5:A\n0012:0001-9:A\n0012:0002:B\n");
+        let complete = |input| list_probes(&devices, input, Shell::Bash).unwrap();
+        assert_eq!(
+            complete(""),
+            "0012:0001-5:A\n0012:0001-9:A\n0012:0002:B\nhidden\nlisted\n"
+        );
+        assert_eq!(complete("li"), "listed\n");
+    }
+
+    #[test]
+    fn a_device_name_is_completed_once() {
+        let devices = "\"(my: board\".probe = \"0012:0001\"\nany.probe = \"0012:0001\"";
+        let devices = finder(vec![probe(1, "A", 1), probe(1, "B", 2)], devices);
+        let complete = |shell| list_probes(&devices, "", shell).unwrap();
+
+        // Bash cannot complete a name with a space.
+        assert_eq!(complete(Shell::Bash), "0012:0001:A\n0012:0001:B\nany\n");
+        let zsh = complete(Shell::Zsh);
+        assert_eq!(zsh.lines().count(), 4);
+        assert!(zsh.starts_with("\\(my\\: board[Mock probe]\n"));
     }
 
     #[test]

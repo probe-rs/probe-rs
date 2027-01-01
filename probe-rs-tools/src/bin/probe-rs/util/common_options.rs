@@ -14,10 +14,7 @@ use probe_rs::{
     config::{Registry, RegistryError, TargetSelector},
     flashing::{FileDownloadError, FlashError},
     meta::ImageChipError,
-    probe::{
-        DebugProbeError, DebugProbeSelector, Probe, ProbeCreationError, WireProtocol,
-        list::Accessibility,
-    },
+    probe::{DebugProbeError, Probe, ProbeCreationError, WireProtocol, list::Accessibility},
 };
 use serde::{Deserialize, Serialize};
 
@@ -35,7 +32,10 @@ pub const OPEN_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 pub fn probe_may_become_available(error: &OperationError) -> bool {
     let OperationError::FailedToOpenProbe(error) = error else {
         // The probe is absent, or the caller must choose between several.
-        return matches!(error, OperationError::NoProbesFound);
+        return matches!(
+            error,
+            OperationError::NoProbesFound | OperationError::DeviceNotConnected { .. }
+        );
     };
 
     match error {
@@ -173,14 +173,15 @@ pub struct ProbeOptions {
     )]
     pub non_interactive: bool,
 
-    /// Use this flag to select a specific probe in the list.
+    /// Use this flag to select a device of the configuration file by its name, or a probe.
     ///
-    /// Use '--probe VID:PID' or '--probe VID:PID:Serial' if you have more than one
-    /// probe with the same VID:PID. For multi-channel FTDI probes (e.g. FT2232H),
+    /// A probe selector with a serial number selects the probe with default settings.
+    /// A shorter selector, such as '--probe VID:PID', also selects the matching devices of the
+    /// configuration file. For multi-channel FTDI probes (e.g. FT2232H),
     /// use '--probe VID:PID-INTERFACE' to select the channel (0=A, 1=B, 2=C, 3=D).
     /// Example: '--probe 0403:6010-1' selects Channel B.
     #[arg(long, env = "PROBE_RS_PROBE", help_heading = "PROBE CONFIGURATION")]
-    pub probe: Option<DebugProbeSelector>,
+    pub probe: Option<String>,
 
     /// The protocol speed in kHz.
     #[arg(long, env = "PROBE_RS_SPEED", help_heading = "PROBE CONFIGURATION")]
@@ -323,8 +324,8 @@ impl<'r> LoadedProbeOptions<'r> {
         select: impl FnOnce(&[Device]) -> Result<Option<usize>, OperationError>,
     ) -> Result<Device, OperationError> {
         let query = self.2.clone().unwrap_or_else(|| DeviceQuery {
-            name: None,
-            probe: self.0.probe.clone(),
+            name: self.0.probe.clone(),
+            probe: None,
         });
         let mut found = devices.find(&query);
         if found.len() > 1 {
@@ -338,7 +339,7 @@ impl<'r> LoadedProbeOptions<'r> {
             self.2 = Some(device.query());
             return Ok(device);
         }
-        found.pop().ok_or(OperationError::NoProbesFound)
+        found.pop().ok_or_else(|| devices.not_found(&query))
     }
 
     /// Finds the device of the options and opens its probe, waiting for it while
@@ -604,6 +605,12 @@ pub enum OperationError {
     #[error("{} probes were found: {}", .list.len(), print_device_list(.list))]
     MultipleProbesFound { list: Vec<Device> },
 
+    #[error("The device '{name}' is not connected.")]
+    DeviceNotConnected { name: String },
+
+    #[error("No device has the name '{name}', and it is not a probe selector.")]
+    UnknownDevice { name: String },
+
     #[error("The flashing procedure failed for '{path}'.")]
     FlashingFailed {
         source: Box<FlashError>,
@@ -792,6 +799,18 @@ mod tests {
 
         assert!(options.attach_probe(&handle).is_err());
         assert_eq!(lister.attempts(), 1);
+    }
+
+    #[test]
+    fn unknown_name_is_reported_without_waiting_out_the_attach_timeout() {
+        let (_, handle) = busy_lister(0);
+        let mut registry = Registry::from_builtin_families();
+        let mut options = probe_options(Some(Duration::from_secs(600)));
+        options.probe = Some("typo".to_owned());
+        let mut options = options.load(&mut registry).unwrap();
+
+        let error = options.attach_probe(&handle).err();
+        assert!(matches!(error, Some(OperationError::UnknownDevice { .. })));
     }
 
     #[test]

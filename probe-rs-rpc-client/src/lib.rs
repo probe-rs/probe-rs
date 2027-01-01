@@ -67,7 +67,7 @@ use probe_rs_rpc::monitor::{
     SerialEvent, SerialWriteRequest,
 };
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, DebugProbeEntry, DebugProbeSelector, SelectProbeRequest,
+    AttachRequest, AttachResult, DebugProbeEntry, DeviceQuery, SelectProbeRequest,
     SelectProbeResult,
 };
 use probe_rs_rpc::reset::{ResetCoreAndHaltRequest, ResetCoreRequest, ResetTargetRequest};
@@ -764,11 +764,8 @@ impl RpcClient {
         self.send_resp::<ListProbesEndpoint, _>(&()).await
     }
 
-    pub async fn select_probe(
-        &self,
-        selector: Option<DebugProbeSelector>,
-    ) -> Result<SelectProbeResult, ClientError> {
-        self.send_resp::<SelectProbeEndpoint, _>(&SelectProbeRequest { probe: selector })
+    pub async fn select_probe(&self, query: DeviceQuery) -> Result<SelectProbeResult, ClientError> {
+        self.send_resp::<SelectProbeEndpoint, _>(&SelectProbeRequest { query })
             .await
     }
 

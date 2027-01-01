@@ -1,6 +1,7 @@
 [default.probe]
 # The probe to use, as `--probe` takes it: "VID:PID", "VID:PID:SERIAL", or a selector with a
-# scheme, such as "tcp://cmsis-dap@192.168.1.50".
+# scheme, such as "tcp://cmsis-dap@192.168.1.50", or the name of a device in the probe-rs
+# configuration file.
 # selector = "1337:1337:12345678"
 # The protocol to be used for communicating with the target.
 # If unset, the probe decides.
