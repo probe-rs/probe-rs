@@ -44,6 +44,8 @@ pub(crate) enum ChannelIdentifier {
     Unqualified(String),
     /// A named RTT channel
     Rtt(String),
+    /// The unmodified bytes of a named RTT channel
+    RttRaw(String),
     /// A named semihosting channel
     Semihosting(String),
     /// Selector that matches any channel; depending on the context, this usually means "any
@@ -60,9 +62,10 @@ impl std::str::FromStr for ChannelIdentifier {
             [""] => ChannelIdentifier::CatchAll,
             [unqualified] => ChannelIdentifier::Unqualified(unqualified.to_string()),
             ["rtt", rtt] => ChannelIdentifier::Rtt(rtt.to_string()),
+            ["rtt-raw", rtt] => ChannelIdentifier::RttRaw(rtt.to_string()),
             ["semihosting", semihosting] => ChannelIdentifier::Semihosting(semihosting.to_string()),
             _ => anyhow::bail!(
-                "Channel identifiers with colons need to be qualified as `rtt:name` or `semihosting:name`."
+                "Channel identifiers with colons need to be qualified as `rtt:name`, `rtt-raw:name` or `semihosting:name`."
             ),
         })
     }
@@ -344,6 +347,14 @@ impl TargetOutput {
             return;
         };
 
+        let raw = ChannelIdentifier::RttRaw(processor.channel.clone());
+        if let Some(file) = self.files.get_mut(&raw) {
+            // Silently discarding output file errors
+            _ = file.write_all(bytes).await;
+            // Without the flush, the last write can get lost when probe-rs exits.
+            _ = file.flush().await;
+        }
+
         processor
             .process(
                 bytes,
@@ -486,5 +497,53 @@ impl Channel {
             // Silently discarding output file errors
             _ = copy_to.write_all(data.as_bytes()).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rtt_raw_file_gets_the_unmodified_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let [raw, text] = ["raw.bin", "text.txt"].map(|name| dir.path().join(name));
+        let files = connect_target_output_files(&[
+            format!("rtt-raw:data={}", raw.display()),
+            text.display().to_string(),
+        ])
+        .await
+        .unwrap();
+
+        let client = CliRttClient {
+            handle: Key::new(),
+            channel_processors: vec![],
+            zephyr_log_dictionary: None,
+        };
+        let mut output =
+            TargetOutput::from_parts(DecoderSettings::default(), Some(client), files, vec![]);
+        let up_channels = ["log", "data"].map(|name| ChannelInfo {
+            name: name.to_string(),
+            buffer_size: 1024,
+        });
+        let discovered = RttEvent::Discovered {
+            up_channels: up_channels.to_vec(),
+            down_channels: vec![],
+        };
+        let events =
+            [(0, &b"text\n"[..]), (1, b"\xC3"), (1, b"\x28\xFF\x00\n")].map(|(channel, bytes)| {
+                RttEvent::Output {
+                    channel,
+                    bytes: bytes.to_vec(),
+                }
+            });
+        for event in std::iter::once(discovered).chain(events) {
+            let ignore = async |_: &str| {};
+            output
+                .handle_event(MonitorEvent::Rtt(event), &ignore, &ignore)
+                .await;
+        }
+
+        assert_eq!(std::fs::read(&raw).unwrap(), b"\xC3\x28\xFF\x00\n");
     }
 }

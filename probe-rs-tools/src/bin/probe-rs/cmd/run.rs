@@ -171,7 +171,8 @@ pub(crate) struct MonitoringOptions {
     /// files using channel=file arguments to multiple occurrences (eg. `--target-output-file
     /// defmt=out/defmt.txt --target-output-file out/default`). Channel names can be prefixed with
     /// `rtt:` or `semihosting:` (eg. `semihosting:stdout`) to disambiguate. The target
-    /// serial port is the `serial` channel.
+    /// serial port is the `serial` channel. `rtt-raw:` stores the unmodified bytes of an RTT
+    /// channel (eg. `rtt-raw:defmt=defmt.bin`).
     #[clap(long, help_heading = "LOG CONFIGURATION")]
     pub(crate) target_output_file: Vec<String>,
 
