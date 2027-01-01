@@ -340,8 +340,8 @@ impl CapturedOutput {
 mod tests {
     use super::*;
     use crate::util::cli::DecoderSettings;
+    use crate::util::cli::output::OutputFiles;
     use probe_rs_rpc::monitor::SemihostingEvent;
-    use std::collections::HashMap;
 
     /// Sends the semihosting output of each test through the log task. Returns the captured
     /// output of each test.
@@ -364,8 +364,12 @@ mod tests {
         }
         drop(sender);
 
-        let mut output =
-            TargetOutput::from_parts(DecoderSettings::default(), None, HashMap::new(), Vec::new());
+        let mut output = TargetOutput::from_parts(
+            DecoderSettings::default(),
+            None,
+            OutputFiles::default(),
+            Vec::new(),
+        );
         log_test_output(&mut receiver, &mut output, true).await;
 
         let mut captured = Vec::new();

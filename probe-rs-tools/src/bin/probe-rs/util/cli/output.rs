@@ -102,9 +102,10 @@ impl ChannelIdentifier {
 /// Splits argument text strings like `['channel1=file-for-c1', 'stdout=some-file', 'defaultfile']` by the
 /// `=` signs, mapping the keys to a [`ChannelIdentifier`] (or
 /// [`CatchAll`][ChannelIdentifier::CatchAll] when no key present) and opening the values as files
-/// in append mode.
-pub(crate) async fn connect_target_output_files(
+/// with `open_options`.
+async fn connect_target_output_files(
     arg: &[String],
+    open_options: &tokio::fs::OpenOptions,
 ) -> anyhow::Result<TargetOutputFiles> {
     let mut map = TargetOutputFiles::new();
     for component in arg {
@@ -116,10 +117,7 @@ pub(crate) async fn connect_target_output_files(
             [first, second] => (first.parse()?, second),
             _ => unreachable!("splitn produces at most 2 items."),
         };
-        let value = tokio::fs::OpenOptions::new()
-            .read(false)
-            .append(true)
-            .create(true)
+        let value = open_options
             .open(value)
             .await
             .with_context(|| format!("Failed to open output file {value}"))?;
@@ -225,13 +223,20 @@ impl DecoderSettings {
     }
 }
 
+/// The files that store the output of the channels.
+#[derive(Default)]
+pub(super) struct OutputFiles {
+    text: TargetOutputFiles,
+    raw: TargetOutputFiles,
+}
+
 /// The decoders of the target output: RTT, semihosting and the serial port to the target.
 pub struct TargetOutput {
     decoders: DecoderSettings,
     rtt_client: Option<CliRttClient>,
     semihosting_streams: HashMap<String, Channel>,
     serial: Channel,
-    files: TargetOutputFiles,
+    files: OutputFiles,
     /// The RTT up channels to show. Empty shows all channels.
     up_channels: Vec<u32>,
 }
@@ -243,11 +248,23 @@ impl TargetOutput {
         rtt_client: Option<CliRttClient>,
         monitor_options: &MonitoringOptions,
     ) -> anyhow::Result<Self> {
-        let files = connect_target_output_files(&monitor_options.target_output_file).await?;
+        let text = connect_target_output_files(
+            &monitor_options.target_output_file,
+            tokio::fs::OpenOptions::new().append(true).create(true),
+        )
+        .await?;
+        let raw = connect_target_output_files(
+            &monitor_options.raw_output_file,
+            tokio::fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .create(true),
+        )
+        .await?;
         Ok(Self::from_parts(
             decoders,
             rtt_client,
-            files,
+            OutputFiles { text, raw },
             monitor_options.rtt_up_channels.clone(),
         ))
     }
@@ -255,7 +272,7 @@ impl TargetOutput {
     pub(super) fn from_parts(
         decoders: DecoderSettings,
         rtt_client: Option<CliRttClient>,
-        files: TargetOutputFiles,
+        files: OutputFiles,
         up_channels: Vec<u32>,
     ) -> Self {
         Self {
@@ -445,33 +462,82 @@ impl Channel {
         &mut self,
         bytes: &[u8],
         shared_writer: &impl AsyncFn(&str),
-        files: &mut TargetOutputFiles,
+        files: &mut OutputFiles,
     ) {
-        if let Some(data) = self.decoder.process(bytes).ok().flatten() {
+        if let Some(file) = self.identifier.find_in(&mut files.raw) {
+            // Without the flush, the last write can get lost when probe-rs exits.
+            let result = match file.write_all(bytes).await {
+                Ok(()) => file.flush().await,
+                error => error,
+            };
+            if let Err(error) = result {
+                tracing::warn!("Failed to write to the raw output file: {error}");
+            }
+        } else if let Some(data) = self.decoder.process(bytes).ok().flatten() {
             self.write(&data.to_string(), shared_writer, files).await;
         }
     }
 
-    async fn flush(&mut self, shared_writer: &impl AsyncFn(&str), files: &mut TargetOutputFiles) {
+    async fn flush(&mut self, shared_writer: &impl AsyncFn(&str), files: &mut OutputFiles) {
         let data = self.decoder.flush();
         if !data.is_empty() {
             self.write(&data, shared_writer, files).await;
         }
     }
 
-    async fn write(
-        &self,
-        data: &str,
-        shared_writer: &impl AsyncFn(&str),
-        files: &mut TargetOutputFiles,
-    ) {
+    async fn write(&self, data: &str, shared_writer: &impl AsyncFn(&str), files: &mut OutputFiles) {
         let message = format!("{}{}", self.printer_prefix, data);
         shared_writer(&message).await;
         // It'd be more efficient to resolve this lookup at channel discovery, but ease of
         // maintenance beats theoretical performance unless benchmarked otherwise.
-        if let Some(copy_to) = self.identifier.find_in(files) {
+        if let Some(copy_to) = self.identifier.find_in(&mut files.text) {
             // Silently discarding output file errors
             _ = copy_to.write_all(data.as_bytes()).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn raw_output_file_gets_the_unmodified_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("raw.bin");
+        std::fs::write(&path, "previous recording").unwrap();
+
+        let options = TestOptions::parse_from([
+            "test".to_string(),
+            format!("--raw-output-file=stdout={}", path.display()),
+        ]);
+        let mut output = TargetOutput::new(DecoderSettings::default(), None, &options.monitor)
+            .await
+            .unwrap();
+
+        let shown = std::cell::RefCell::new(String::new());
+        for (stream, bytes) in [
+            ("stdout", &b"\xC3"[..]),
+            ("stderr", b"text\n"),
+            ("stdout", b"\x28\xFF\x00\n"),
+        ] {
+            let show = async |message: &str| shown.borrow_mut().push_str(message);
+            let event = MonitorEvent::Semihosting(SemihostingEvent::Output {
+                stream: stream.to_string(),
+                bytes: bytes.to_vec(),
+            });
+            output.handle_event(event, &show, &show).await;
+        }
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xC3\x28\xFF\x00\n");
+        assert_eq!(shown.into_inner(), "text\n");
+    }
+
+    #[derive(clap::Parser)]
+    struct TestOptions {
+        #[clap(flatten)]
+        monitor: MonitoringOptions,
     }
 }

@@ -175,6 +175,13 @@ pub(crate) struct MonitoringOptions {
     #[clap(long, help_heading = "LOG CONFIGURATION")]
     pub(crate) target_output_file: Vec<String>,
 
+    /// File name to store the unmodified bytes of channels at, for binary data. Takes the same
+    /// channel=file arguments as `--target-output-file` (eg. `--raw-output-file
+    /// defmt=defmt.bin`). Replaces an existing file. The channels are not displayed, and not
+    /// stored in a `--target-output-file`.
+    #[clap(long, help_heading = "LOG CONFIGURATION")]
+    pub(crate) raw_output_file: Vec<String>,
+
     /// Memory region to scan for control block.
     ///
     /// If probe-rs finds the exact location in the binary, that location will be used. If probe-rs does not find the exact location,
