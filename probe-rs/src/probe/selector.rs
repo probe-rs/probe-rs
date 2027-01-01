@@ -231,6 +231,23 @@ impl UsbLocation {
     }
 }
 
+/// As Linux names the port: `1-1.4.2` is port 2 of the hub on port 4 of the hub on port 1 of bus 1.
+impl fmt::Display for UsbLocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let bus = match self.bus.trim_start_matches('0') {
+            // macOS has a bus `00`.
+            "" => "0",
+            bus => bus,
+        };
+        write!(f, "{bus}-")?;
+        for (i, port) in self.ports.iter().enumerate() {
+            let separator = if i == 0 { "" } else { "." };
+            write!(f, "{separator}{port}")?;
+        }
+        Ok(())
+    }
+}
+
 impl UsbSelector {
     /// Returns whether the given USB device info matches this selector.
     pub fn matches(&self, info: &DeviceInfo) -> bool {
@@ -490,7 +507,7 @@ pub enum DebugProbeSelectorParseError {
 mod test {
     use crate::probe::{
         DebugProbeInfo, DebugProbeSelector, DeviceAddress, ProbeTransport, TcpAddress, UnixAddress,
-        UsbSelector, fake_probe::FakeProbeFactory,
+        UsbLocation, UsbSelector, fake_probe::FakeProbeFactory,
     };
 
     fn usb(selector: &str) -> UsbSelector {
@@ -498,6 +515,17 @@ mod test {
             panic!("{selector} is not a USB selector");
         };
         selector
+    }
+
+    #[test]
+    fn the_bus_of_a_usb_port_has_no_leading_zeros() {
+        for (bus, text) in [("001", "1-1.4"), ("010", "10-1.4"), ("00", "0-1.4")] {
+            let location = UsbLocation {
+                bus: bus.to_owned(),
+                ports: vec![1, 4],
+            };
+            assert_eq!(location.to_string(), text);
+        }
     }
 
     #[test]

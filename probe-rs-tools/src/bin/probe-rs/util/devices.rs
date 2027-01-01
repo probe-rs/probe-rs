@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, fmt, str::FromStr, sync::Arc};
 
 use probe_rs::probe::{
-    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe,
+    DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeTransport,
     list::{ProbeListItem, ProbeLister, group_by_target},
     usb_util::DeviceSnapshot,
 };
@@ -21,6 +21,7 @@ use crate::util::device_settings::DeviceSettings;
 ///
 /// [devices.microbit-shelf-2]
 /// probe = "0d28:0204"
+/// usb_port = "1-1.4.2"
 /// settings.speed = 4000
 ///
 /// [devices.esp-prog]
@@ -48,13 +49,23 @@ pub struct Devices(BTreeMap<String, DeviceConfig>);
 pub struct DeviceConfig {
     /// The probe of the device. Each field that the selector leaves out matches every probe.
     pub probe: DebugProbeSelector,
+    /// The USB port of the probe, as `probe-rs list` shows it for probes that look the same.
+    ///
+    /// The value is valid on one machine only. Linux can number its buses differently after a boot
+    /// or a hardware change, and a USB 3 probe is on another bus when it connects at USB 2 speed.
+    #[serde(default)]
+    pub usb_port: Option<String>,
     #[serde(default)]
     pub settings: DeviceSettings,
 }
 
 impl DeviceConfig {
     fn list_probes(&self, lister: &dyn ProbeLister) -> Vec<ProbeListItem> {
-        lister.list_with_access(Some(&self.probe))
+        let mut probes = lister.list_with_access(Some(&self.probe));
+        if let Some(usb_port) = &self.usb_port {
+            probes.retain(|item| usb_port_of(&item.info).as_ref() == Some(usb_port));
+        }
+        probes
     }
 
     /// Whether the device names one USB probe, and not every probe of a type.
@@ -62,8 +73,16 @@ impl DeviceConfig {
         let DebugProbeSelector::Usb(usb) = &self.probe else {
             return false;
         };
-        usb.serial_number.as_ref().is_some_and(|s| !s.is_empty())
+        let has_serial_number = usb.serial_number.as_ref().is_some_and(|s| !s.is_empty());
+        has_serial_number || self.usb_port.is_some()
     }
+}
+
+fn usb_port_of(probe: &DebugProbeInfo) -> Option<String> {
+    let ProbeTransport::Usb(usb) = &probe.transport else {
+        return None;
+    };
+    usb.usb_location.as_ref().map(ToString::to_string)
 }
 
 impl<'de> Deserialize<'de> for Devices {
@@ -74,6 +93,13 @@ impl<'de> Deserialize<'de> for Devices {
         let devices = BTreeMap::<String, DeviceConfig>::deserialize(deserializer)?;
         if let Some(name) = devices.keys().find(|name| !is_device_name(name)) {
             return Err(serde::de::Error::custom(InvalidDeviceName(name.clone())));
+        }
+        let is_usb = |device: &DeviceConfig| matches!(device.probe, DebugProbeSelector::Usb(_));
+        let mut not_usb = devices.iter().filter(|(_, device)| !is_usb(device));
+        if let Some((name, _)) = not_usb.find(|(_, device)| device.usb_port.is_some()) {
+            return Err(serde::de::Error::custom(format!(
+                "the device `{name}` has a `usb_port`, but its `probe` is not a USB probe"
+            )));
         }
         Ok(Self(devices))
     }
@@ -218,7 +244,7 @@ impl DeviceFinder {
     }
 
     /// Returns one device for each name and target that `query` selects. Without a name in `query`,
-    /// a device with a serial number hides the other devices with its target.
+    /// a device with a serial number or a USB port hides the other devices with its target.
     pub fn find(&self, query: &DeviceQuery) -> Vec<Device> {
         let _snapshot = DeviceSnapshot::take();
 
@@ -344,7 +370,7 @@ mod tests {
     use figment2::Figment;
     use figment2::providers::{Format as _, Toml};
     use probe_rs::integration::{FakeProbe, FakeProbeFactory};
-    use probe_rs::probe::{ProbeTransport, UsbLocation};
+    use probe_rs::probe::UsbLocation;
 
     /// Lists these probes, but interface 9 only for a selector. Opens those that do not have
     /// interface 2.
@@ -458,11 +484,27 @@ mod tests {
     }
 
     #[test]
+    fn the_usb_port_tells_identical_probes_apart() {
+        let probes = vec![probe(1, "", 1), probe(1, "", 2)];
+        let finder = finder(
+            probes,
+            "shelf = { probe = \"0012:0001\", usb_port = \"1-2\" }",
+        );
+
+        assert_eq!(find(&finder, ""), ["-", "shelf"]);
+        let found = finder.find(&query("shelf"));
+        assert_eq!(usb_port_of(found[0].probe()).as_deref(), Some("1-2"));
+    }
+
+    #[test]
     fn the_most_specific_device_wins() {
         let any = "any.probe = \"0012:0001\"";
         let serial = "serial.probe = \"0012:0001:A\"";
+        let port = "port = { probe = \"0012:0001\", usb_port = \"1-1\" }";
         let cases = [
             (vec![any, serial], vec!["serial"]),
+            (vec![any, port], vec!["port"]),
+            (vec![any, serial, port], vec!["port", "serial"]),
             (
                 vec![any, "other.probe = \"0012:0001\""],
                 vec!["any", "other"],
@@ -593,6 +635,7 @@ mod tests {
             "\"0012:0001\".probe = \"0012:0001\"",
             "board.settings.speed = 4000",
             "board.probe = \"not a selector\"",
+            "board = { probe = \"tcp://cmsis-dap@host\", usb_port = \"1-2\" }",
             "board = { probe = \"0012:0001\", speed = 4000 }",
         ] {
             assert!(parse(devices).is_err(), "{devices}");
