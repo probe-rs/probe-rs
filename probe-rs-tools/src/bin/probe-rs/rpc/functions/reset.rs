@@ -9,7 +9,7 @@ use probe_rs_rpc::reset::{
     ResetCoreAndHaltRequest, ResetCoreRequest, ResetMethod, ResetTargetRequest, ResetTargetResponse,
 };
 
-use crate::rpc::functions::probe::convert::from_wire_debug_probe_selector;
+use crate::rpc::functions::probe::convert::from_wire_device_query;
 use crate::rpc::functions::probe::{
     OpenFailure, OpenOptions, find_device, open_probe, open_with_retry,
 };
@@ -59,14 +59,14 @@ async fn reset_target_impl(
     ctx: RpcSpawnContext,
     request: ResetTargetRequest,
 ) -> ResetTargetResponse {
-    let selector = from_wire_debug_probe_selector(request.attach.probe.selector());
+    let query = from_wire_device_query(request.attach.probe.clone());
     let open_options = OpenOptions::from(&request.attach);
     let probe_options = ProbeOptions::from(&request.attach);
     let core = request.core as usize;
 
     // Do not cycle the power for a reset that cannot work.
     if request.attach.cycle_power
-        && let Some(device) = find_device(&ctx, &selector).await?
+        && let Some(device) = find_device(&ctx, &query, None).await?
     {
         reset_method(request.method, device.settings.reset_line_connected)?;
     }
@@ -76,7 +76,7 @@ async fn reset_target_impl(
         move |device: &Device| reset_once(&ctx, probe_options.clone(), device, request.method, core)
     };
 
-    let opened = open_with_retry(&ctx, selector, open_options, "reset", attempt).await?;
+    let opened = open_with_retry(&ctx, query, open_options, "reset", attempt).await?;
     Ok(match opened.into_opened() {
         Ok(((), _lock)) => AttachResult::Success(()),
         Err(failure) => failure,
@@ -174,7 +174,7 @@ fn pulse_reset(probe: &mut Probe) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Selects the reset method. `method` overrides the probe settings, but a line that the settings
+/// Selects the reset method. `method` overrides the device settings, but a line that the settings
 /// call unconnected cannot be pulsed.
 fn reset_method(
     method: Option<ResetMethod>,
@@ -182,7 +182,7 @@ fn reset_method(
 ) -> Result<ResetMethod, &'static str> {
     match (method, reset_line_connected) {
         (Some(ResetMethod::Pin), Some(false)) => {
-            Err("`reset_line_connected` is false in the probe settings")
+            Err("`reset_line_connected` is false in the device settings")
         }
         (Some(method), _) => Ok(method),
         (None, Some(true)) => Ok(ResetMethod::Pin),

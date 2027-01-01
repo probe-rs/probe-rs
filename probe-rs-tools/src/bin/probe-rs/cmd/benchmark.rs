@@ -87,7 +87,7 @@ impl Cmd {
     pub fn run(self, registry: &mut Registry, devices: &DeviceFinder) -> anyhow::Result<()> {
         let mut common_options = self.common.load(registry)?;
         // Without a max speed, use one speed like the other commands: from the command line, the
-        // probe table or the probe.
+        // device settings or the probe.
         let speeds = if self.max_speed == 0 {
             vec![None]
         } else {

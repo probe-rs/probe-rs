@@ -45,7 +45,7 @@ use probe_rs_target::ScanChainElement;
 
 use crate::rpc::functions::chip::convert::{sector_groups, to_wire_memory_region};
 use crate::rpc::functions::core_ops::convert::to_wire_core_type;
-use crate::rpc::functions::probe::convert::{from_wire_debug_probe_selector, from_wire_protocol};
+use crate::rpc::functions::probe::convert::{from_wire_device_query, from_wire_protocol};
 use crate::rpc::functions::probe::{OpenOptions, OpenResult, open_probe, open_with_retry};
 use crate::util::devices::Device;
 use crate::{
@@ -140,7 +140,7 @@ pub async fn target_info(
     _hdr: VarHeader,
     request: TargetInfoRequest,
 ) -> NoResponse {
-    let selector = from_wire_debug_probe_selector(request.probe.selector());
+    let query = from_wire_device_query(request.probe.clone());
     let spawn_ctx = ctx.spawn_ctxt();
     let attempt = {
         let ctx = spawn_ctx.clone();
@@ -151,14 +151,8 @@ pub async fn target_info(
             Ok(open_probe(ctx.devices(), &loaded, device))
         }
     };
-    let opened = open_with_retry(
-        &spawn_ctx,
-        selector,
-        OpenOptions::default(),
-        "info",
-        attempt,
-    )
-    .await?;
+    let opened =
+        open_with_retry(&spawn_ctx, query, OpenOptions::default(), "info", attempt).await?;
     let (probe, _lock) = match opened {
         OpenResult::Opened(probe, lock) => (probe, lock),
         OpenResult::InUse => return Err("Another client uses the probe".into()),

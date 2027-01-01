@@ -38,8 +38,7 @@ use crate::rpc::{
         test::{list_tests, run_test, test_kickoff},
     },
 };
-use crate::util::devices::DeviceFinder;
-use crate::util::probe_config::ProbeConfigs;
+use crate::util::devices::{DeviceFinder, Devices};
 use probe_rs_rpc::host_calls::HostReply;
 use probe_rs_rpc::transport::{
     MAX_REQUEST_LEN,
@@ -403,13 +402,13 @@ impl RpcContext {
     /// Builds a context whose client may use every device with a probe of `lister`.
     pub fn with_lister(
         lister: Arc<dyn ProbeLister + Send + Sync>,
-        configs: Arc<ProbeConfigs>,
+        devices: Arc<Devices>,
         host_files: HostFiles,
     ) -> Self {
         Self {
             state: ConnectionState::new(),
             sender: None,
-            devices: DeviceFinder::new(lister, configs, ProbeAccess::All),
+            devices: DeviceFinder::new(lister, devices, ProbeAccess::All),
             probe_locks: None,
             host_files,
             max_read_size: u64::MAX,
@@ -753,11 +752,11 @@ impl RpcApp {
     pub fn create_server(
         depth: usize,
         probe_access: ProbeAccess,
-        probe_configs: ProbeConfigs,
+        devices: Devices,
         host_files: HostFiles,
     ) -> (RpcServer, TxChannel, RxChannel) {
         let lister = Arc::new(AllProbesLister::new());
-        let context = RpcContext::with_lister(lister, Arc::new(probe_configs), host_files);
+        let context = RpcContext::with_lister(lister, Arc::new(devices), host_files);
         Self::create_server_with_context(depth, context.with_access(probe_access))
     }
 
@@ -767,10 +766,10 @@ impl RpcApp {
     pub fn create_server_with_lister(
         depth: usize,
         lister: Arc<dyn ProbeLister + Send + Sync>,
-        configs: Arc<ProbeConfigs>,
+        devices: Arc<Devices>,
         host_files: HostFiles,
     ) -> (RpcServer, TxChannel, RxChannel) {
-        let context = RpcContext::with_lister(lister, configs, host_files);
+        let context = RpcContext::with_lister(lister, devices, host_files);
         Self::create_server_with_context(depth, context)
     }
 

@@ -3,7 +3,9 @@ use crate::util::cli::format::FormatOptions;
 use crate::util::common_options::ProbeOptions;
 use crate::util::rtt;
 use anyhow::{Result, anyhow};
-use probe_rs::probe::{DebugProbeSelector, WireProtocol};
+use probe_rs::probe::WireProtocol;
+
+use crate::util::devices::ProbeQuery;
 use serde::{Deserialize, Serialize};
 use std::{env::current_dir, path::PathBuf, time::Duration};
 
@@ -21,8 +23,8 @@ pub struct SessionConfig {
     /// Path to the requested working directory for the debugger
     pub(crate) cwd: Option<PathBuf>,
 
-    /// The debug probe selector associated with the debug probe to use. Use 'list' command to see available probes
-    pub(crate) probe: Option<DebugProbeSelector>,
+    /// The debug probe to use: a probe selector or the name of a device. Use 'list' command to see available probes
+    pub(crate) probe: Option<ProbeQuery>,
 
     /// The target to be selected.
     pub(crate) chip: Option<String>,

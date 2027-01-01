@@ -21,25 +21,34 @@ thread_local! {
 
 /// A snapshot of the USB devices and USB serial ports on the system.
 ///
-/// Until it is dropped, [`list_usb_devices`] and [`usb_serial_ports`] return the same devices
-/// to every caller on this thread.
-pub(crate) struct DeviceSnapshot(());
+/// Until it is dropped, [`list_usb_devices`] and `usb_serial_ports` return the same devices
+/// to every caller on this thread. The probe lister takes a snapshot for each call, so take one
+/// to combine several calls into one USB scan.
+pub struct DeviceSnapshot {
+    /// `false` if an earlier snapshot of this thread holds the devices.
+    owner: bool,
+}
 
 impl DeviceSnapshot {
-    /// Lists the USB devices. The first call to [`usb_serial_ports`] lists the serial ports.
-    pub(crate) fn take() -> Self {
+    /// Lists the USB devices. The first call to `usb_serial_ports` lists the serial ports.
+    pub fn take() -> Self {
+        if USB_DEVICES.with_borrow(Option::is_some) {
+            return Self { owner: false };
+        }
         // If listing fails, each caller of `list_usb_devices` lists again and reports the error.
         if let Ok(devices) = nusb::list_devices().wait() {
             USB_DEVICES.set(Some(devices.collect()));
         }
-        Self(())
+        Self { owner: true }
     }
 }
 
 impl Drop for DeviceSnapshot {
     fn drop(&mut self) {
-        USB_DEVICES.set(None);
-        USB_SERIAL_PORTS.set(None);
+        if self.owner {
+            USB_DEVICES.set(None);
+            USB_SERIAL_PORTS.set(None);
+        }
     }
 }
 

@@ -5,7 +5,7 @@ use std::{
 };
 
 use super::cargo::ArtifactError;
-use crate::util::devices::{Device, DeviceFinder};
+use crate::util::devices::{Device, DeviceFinder, DeviceQuery, ProbeQuery};
 use crate::util::parse_u64;
 use probe_rs::{
     Permissions, Session, Target,
@@ -33,7 +33,10 @@ pub const OPEN_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 pub fn probe_may_become_available(error: &OperationError) -> bool {
     let OperationError::FailedToOpenProbe(error) = error else {
         // The probe is absent, or the caller must choose between several.
-        return matches!(error, OperationError::NoProbesFound);
+        return matches!(
+            error,
+            OperationError::NoProbesFound | OperationError::DeviceNotConnected { .. }
+        );
     };
 
     match error {
@@ -171,14 +174,15 @@ pub struct ProbeOptions {
     )]
     pub non_interactive: bool,
 
-    /// Use this flag to select a specific probe in the list.
+    /// Use this flag to select a specific probe in the list, or a device of the configuration file
+    /// by its name.
     ///
     /// Use '--probe VID:PID' or '--probe VID:PID:Serial' if you have more than one
     /// probe with the same VID:PID. For multi-channel FTDI probes (e.g. FT2232H),
     /// use '--probe VID:PID-INTERFACE' to select the channel (0=A, 1=B, 2=C, 3=D).
     /// Example: '--probe 0403:6010-1' selects Channel B.
     #[arg(long, env = "PROBE_RS_PROBE", help_heading = "PROBE CONFIGURATION")]
-    pub probe: Option<DebugProbeSelector>,
+    pub probe: Option<ProbeQuery>,
 
     /// The protocol speed in kHz.
     #[arg(long, env = "PROBE_RS_SPEED", help_heading = "PROBE CONFIGURATION")]
@@ -250,7 +254,7 @@ pub struct LoadedProbeOptions<'r>(
     ProbeOptions,
     &'r mut Registry,
     /// The device that the user chose from several.
-    Option<DebugProbeSelector>,
+    Option<DeviceQuery>,
 );
 
 impl<'r> LoadedProbeOptions<'r> {
@@ -316,7 +320,9 @@ impl<'r> LoadedProbeOptions<'r> {
     /// Finds the device of the options. If there are several, the user chooses once, unless started
     /// in non-interactive mode.
     fn find_device(&mut self, devices: &DeviceFinder) -> Result<Device, OperationError> {
-        let mut found = devices.find(self.2.as_ref().or(self.0.probe.as_ref()));
+        let query = self.2.clone();
+        let query = query.unwrap_or_else(|| self.0.probe.clone().into());
+        let mut found = devices.find(&query);
         if found.len() > 1 {
             if self.0.non_interactive {
                 return Err(OperationError::MultipleProbesFound { list: found });
@@ -324,10 +330,13 @@ impl<'r> LoadedProbeOptions<'r> {
             let index = select_interactively(&found)?;
             let index = index.ok_or(OperationError::NoProbesFound)?;
             let device = found.swap_remove(index);
-            self.2 = Some(DebugProbeSelector::from(device.probe()));
+            self.2 = Some(DeviceQuery {
+                name: device.name.clone(),
+                probe: Some(DebugProbeSelector::from(device.probe())),
+            });
             return Ok(device);
         }
-        found.pop().ok_or(OperationError::NoProbesFound)
+        found.pop().ok_or_else(|| devices.not_found(&query))
     }
 
     /// Finds the device of the options and opens its probe, waiting for it while
@@ -593,6 +602,12 @@ pub enum OperationError {
     #[error("{} probes were found: {}", .list.len(), print_list(.list))]
     MultipleProbesFound { list: Vec<Device> },
 
+    #[error("The device '{name}' is not connected.")]
+    DeviceNotConnected { name: String },
+
+    #[error("No device has the name '{name}'.")]
+    UnknownDevice { name: String },
+
     #[error("The flashing procedure failed for '{path}'.")]
     FlashingFailed {
         source: Box<FlashError>,
@@ -671,7 +686,7 @@ pub enum OperationError {
 fn setup_hint_warranted(error: &OperationError, devices: &DeviceFinder) -> bool {
     matches!(error, OperationError::NoProbesFound)
         || devices
-            .find(None)
+            .find(&DeviceQuery::default())
             .iter()
             .flat_map(Device::entries)
             .any(|probe| probe.accessibility != Accessibility::Accessible)
@@ -783,6 +798,18 @@ mod tests {
 
         assert!(options.attach_probe(&handle).is_err());
         assert_eq!(lister.attempts(), 1);
+    }
+
+    #[test]
+    fn unknown_name_is_reported_without_waiting_out_the_attach_timeout() {
+        let (_, handle) = busy_lister(0);
+        let mut registry = Registry::from_builtin_families();
+        let mut options = probe_options(Some(Duration::from_secs(600)));
+        options.probe = Some(ProbeQuery::Name("typo".to_owned()));
+        let mut options = options.load(&mut registry).unwrap();
+
+        let error = options.attach_probe(&handle).err();
+        assert!(matches!(error, Some(OperationError::UnknownDevice { .. })));
     }
 
     #[test]

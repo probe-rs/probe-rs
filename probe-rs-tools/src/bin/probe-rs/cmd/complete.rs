@@ -11,7 +11,7 @@ use probe_rs::config::Registry;
 use probe_rs::probe::ProbeTransport;
 
 use crate::Cli;
-use crate::util::devices::DeviceFinder;
+use crate::util::devices::{DeviceFinder, DeviceQuery};
 
 const BIN_NAME: &str = "probe-rs";
 
@@ -148,12 +148,18 @@ pub fn list_chips(starts_with: &str) -> Result<String> {
 /// Lists all the probes that are available for autocompletion to read.
 /// This are all the probes that are currently connected.
 ///
-/// Output will be one line per probe and print the probe selector and the full name.
+/// Output will be one line per probe and print the name of the device or the probe selector, and the
+/// full name.
 pub fn list_probes(devices: &DeviceFinder, starts_with: &str) -> Result<String> {
     let mut output = String::new();
-    for device in devices.find(None) {
+    let devices = devices.find(&DeviceQuery::default());
+    for device in &devices {
         let probe = device.probe();
-        if probe.identifier.starts_with(starts_with) {
+        if let Some(name) = &device.name {
+            if name.starts_with(starts_with) {
+                writeln!(&mut output, "{name}B[{id}B]", id = probe.identifier)?;
+            }
+        } else if probe.identifier.starts_with(starts_with) {
             let selector = match &probe.transport {
                 ProbeTransport::Usb(usb) => format!(
                     "{vid:04x}\\:{pid:04x}\\:{sn}",
