@@ -228,12 +228,6 @@ impl ProbeOptions {
         LoadedProbeOptions::new(self, registry)
     }
 
-    /// Selects exactly `probe`.
-    pub fn with_probe(mut self, probe: &DebugProbeInfo) -> Self {
-        self.probe = Some(probe.into());
-        self
-    }
-
     /// Convenience method that attaches to the specified probe, target,
     /// and target session.
     pub fn simple_attach<'r>(
@@ -241,7 +235,7 @@ impl ProbeOptions {
         registry: &'r mut Registry,
         lister: &Lister,
     ) -> Result<(Session, LoadedProbeOptions<'r>), OperationError> {
-        let common_options = self.load(registry)?;
+        let mut common_options = self.load(registry)?;
 
         let target = common_options.get_target_selector()?;
         let probe = common_options.attach_probe(lister)?;
@@ -252,7 +246,12 @@ impl ProbeOptions {
 }
 
 /// Common options and logic when interfacing with a [Probe] which already did all pre operation preparation.
-pub struct LoadedProbeOptions<'r>(ProbeOptions, &'r mut Registry);
+pub struct LoadedProbeOptions<'r>(
+    ProbeOptions,
+    &'r mut Registry,
+    /// The probe that the user chose from several.
+    Option<DebugProbeSelector>,
+);
 
 impl<'r> LoadedProbeOptions<'r> {
     /// Performs necessary init calls such as loading all chip descriptions
@@ -261,7 +260,7 @@ impl<'r> LoadedProbeOptions<'r> {
         probe_options: ProbeOptions,
         registry: &'r mut Registry,
     ) -> Result<Self, OperationError> {
-        let mut options = Self(probe_options, registry);
+        let mut options = Self(probe_options, registry, None);
         // Load the target description, if given in the cli parameters.
         options.maybe_load_chip_desc()?;
         Ok(options)
@@ -339,46 +338,46 @@ impl<'r> LoadedProbeOptions<'r> {
         list.get(probe_idx).ok_or(OperationError::NoProbesFound)
     }
 
-    /// Selects a probe from a list of probes.
-    /// If all listed probes reach the same target, the first one will be selected
-    /// automatically. Otherwise, the user will be prompted to select one unless started in
-    /// non-interactive mode.
-    fn select_probe(lister: &Lister, non_interactive: bool) -> Result<Probe, OperationError> {
-        let targets = group_by_target(lister.list_all_with_access());
+    /// Finds the probe of the options. If all probes that match reach the same target, this is the
+    /// first one. Otherwise, the user chooses once, unless started in non-interactive mode.
+    fn find_probe(&mut self, lister: &Lister) -> Result<DebugProbeInfo, OperationError> {
+        let selector = self.2.as_ref().or(self.0.probe.as_ref());
+        let targets = group_by_target(lister.list_with_access(selector));
         let targets_found = targets.len();
-        let list = targets
+        let mut list = targets
             .into_iter()
             .flatten()
             .map(|item| item.info)
             .collect::<Vec<_>>();
-        let selected = match targets_found {
-            0 => Err(OperationError::NoProbesFound),
-            1 => Ok(&list[0]),
-            _ if non_interactive => Err(OperationError::MultipleProbesFound { list }),
-            _ => Self::interactive_probe_select(&list),
-        };
-
-        selected.and_then(|probe_info| Ok(lister.open(probe_info)?))
+        if targets_found > 1 {
+            if self.0.non_interactive {
+                return Err(OperationError::MultipleProbesFound { list });
+            }
+            let probe = Self::interactive_probe_select(&list)?;
+            self.2 = Some(DebugProbeSelector::from(probe));
+            return Ok(probe.clone());
+        }
+        if list.is_empty() {
+            return Err(OperationError::NoProbesFound);
+        }
+        Ok(list.swap_remove(0))
     }
 
-    /// Opens the probe, waiting for it while [`ProbeOptions::attach_timeout`]
-    /// has not passed.
+    /// Finds the probe of the options and opens it, waiting for it while
+    /// [`ProbeOptions::attach_timeout`] has not passed.
     ///
     /// Another process can hold the probe, in which case opening it fails, or
     /// the probe drops out of the probe list altogether.
-    fn open_probe(&self, lister: &Lister) -> Result<Probe, OperationError> {
+    pub fn attach_probe(&mut self, lister: &Lister) -> Result<Probe, OperationError> {
         let wait_for_probe = self.0.attach_timeout.unwrap_or(Duration::ZERO);
         let start = Instant::now();
 
         loop {
-            // If we got a probe selector as an argument, open the probe
-            // matching the selector if possible.
-            let error = match &self.0.probe {
-                Some(selector) => lister.open(selector.clone()).map_err(OperationError::from),
-                None => Self::select_probe(lister, self.0.non_interactive),
-            };
+            let opened = self
+                .find_probe(lister)
+                .and_then(|probe| self.open_probe(lister, &probe));
 
-            let error = match error {
+            let error = match opened {
                 Ok(probe) => return Ok(probe),
                 Err(error) => error,
             };
@@ -395,9 +394,13 @@ impl<'r> LoadedProbeOptions<'r> {
         }
     }
 
-    /// Attaches to specified probe and configures it.
-    pub fn attach_probe(&self, lister: &Lister) -> Result<Probe, OperationError> {
-        let mut probe = self.open_probe(lister)?;
+    /// Opens `probe` once and configures it.
+    pub fn open_probe(
+        &self,
+        lister: &Lister,
+        probe: &DebugProbeInfo,
+    ) -> Result<Probe, OperationError> {
+        let mut probe = lister.open(probe)?;
 
         if let Some(protocol) = self.0.protocol {
             // Select protocol and speed
@@ -788,7 +791,7 @@ mod tests {
     fn busy_probe_is_retried_until_the_attach_timeout() {
         let (lister, handle) = busy_lister(2);
         let mut registry = Registry::from_builtin_families();
-        let options = probe_options(Some(Duration::from_secs(30)))
+        let mut options = probe_options(Some(Duration::from_secs(30)))
             .load(&mut registry)
             .unwrap();
 
@@ -802,7 +805,7 @@ mod tests {
     fn faulting_probe_is_reported_without_waiting_out_the_attach_timeout() {
         let (lister, handle) = faulty_lister();
         let mut registry = Registry::from_builtin_families();
-        let options = probe_options(Some(Duration::from_secs(600)))
+        let mut options = probe_options(Some(Duration::from_secs(600)))
             .load(&mut registry)
             .unwrap();
 
@@ -814,7 +817,7 @@ mod tests {
     fn busy_probe_is_tried_once_without_an_attach_timeout() {
         let (lister, handle) = busy_lister(usize::MAX);
         let mut registry = Registry::from_builtin_families();
-        let options = probe_options(None).load(&mut registry).unwrap();
+        let mut options = probe_options(None).load(&mut registry).unwrap();
 
         assert!(options.attach_probe(&handle).is_err());
         assert_eq!(lister.attempts(), 1);

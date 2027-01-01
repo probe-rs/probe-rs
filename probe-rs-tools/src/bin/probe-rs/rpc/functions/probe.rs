@@ -335,15 +335,14 @@ async fn find_probe(
     Err(OperationError::MultipleProbesFound { list }.into())
 }
 
-/// Opens `probe`, which `loaded` selects, once.
+/// Opens `probe` once.
 pub(super) fn open_probe(
     lister: &Lister,
     loaded: &LoadedProbeOptions,
     probe: &DebugProbeInfo,
 ) -> Result<Probe, OpenFailure> {
-    match loaded.attach_probe(lister) {
+    match loaded.open_probe(lister, probe) {
         Ok(probe) => Ok(probe),
-        Err(OperationError::NoProbesFound) => Err(OpenFailure::ProbeGone),
         Err(_) if lister.list(Some(&probe.into())).is_empty() => Err(OpenFailure::ProbeGone),
         Err(error) => Err(OpenFailure::Failed(Box::new(error))),
     }
@@ -360,7 +359,7 @@ fn attach_once(
 ) -> RpcResult<Result<Box<probe_rs::Session>, OpenFailure>> {
     let lister = ctx.lister();
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.with_probe(probe).load(&mut registry)?;
+    let loaded = probe_options.load(&mut registry)?;
     // Detection comes first, and the image chip is the fallback.
     let target = loaded.get_target_selector()?;
     let target = match (target, image_chip) {
