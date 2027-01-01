@@ -8,7 +8,6 @@ use clap_complete::{
     shells::{Bash, Fish, PowerShell, Zsh},
 };
 use probe_rs::config::Registry;
-use probe_rs::probe::ProbeTransport;
 use probe_rs::probe::list::Lister;
 
 use crate::Cli;
@@ -154,15 +153,7 @@ pub fn list_probes(lister: &Lister, starts_with: &str) -> Result<String> {
     let probes = lister.list_all();
     for probe in probes {
         if probe.identifier.starts_with(starts_with) {
-            let selector = match &probe.transport {
-                ProbeTransport::Usb(usb) => format!(
-                    "{vid:04x}\\:{pid:04x}\\:{sn}",
-                    vid = usb.vendor_id,
-                    pid = usb.product_id,
-                    sn = usb.serial_number.as_deref().unwrap_or_default(),
-                ),
-                transport => transport.to_string().replace(':', "\\:"),
-            };
+            let selector = probe.transport.to_string().replace(':', "\\:");
             writeln!(&mut output, "{selector}B[{id}B]", id = probe.identifier)?;
         }
     }
@@ -387,4 +378,44 @@ fn write_script(path: &Path, script: &str) -> Result<()> {
     }
 
     res.context("Writing the script failed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use probe_rs::integration::{FakeProbeFactory, ProbeLister};
+    use probe_rs::probe::list::ProbeListItem;
+    use probe_rs::probe::{DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe};
+
+    /// Lists one probe with two interfaces, and one without an interface number.
+    #[derive(Debug)]
+    struct InterfacesLister;
+
+    impl ProbeLister for InterfacesLister {
+        fn open(&self, _selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
+            unreachable!()
+        }
+
+        fn list_with_access(&self, _selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
+            let probe = |serial_number: &str, interface| {
+                let serial_number = Some(serial_number.to_owned());
+                let factory = &FakeProbeFactory;
+                DebugProbeInfo::new("Mock", 0x12, 0x23, serial_number, factory, interface, false)
+            };
+            let probes = [probe("A", Some(2)), probe("A", Some(5)), probe("B", None)];
+            probes.map(ProbeListItem::accessible).to_vec()
+        }
+    }
+
+    #[test]
+    fn probes_are_completed_with_their_interface() {
+        let lister = Lister::with_lister(Box::new(InterfacesLister));
+        let completions = list_probes(&lister, "").unwrap();
+        let selectors = completions
+            .lines()
+            .map(|line| line.split_once("B[").unwrap().0);
+
+        let expected = [r"0012\:0023-2\:A", r"0012\:0023-5\:A", r"0012\:0023\:B"];
+        assert_eq!(selectors.collect::<Vec<_>>(), expected);
+    }
 }
