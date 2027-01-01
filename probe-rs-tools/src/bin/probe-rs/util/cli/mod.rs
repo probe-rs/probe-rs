@@ -25,7 +25,8 @@ use probe_rs_rpc::CancelTopic;
 use probe_rs_rpc::flash::{BootInfo, DownloadOptions, FlashLayout, ProgressEvent};
 use probe_rs_rpc::format::FormatOptions;
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, DebugProbeEntry, DebugProbeSelector, SelectProbeResult,
+    AttachRequest, AttachResult, DebugProbeEntry, DebugProbeSelector, ProbeTransport,
+    SelectProbeResult,
 };
 use probe_rs_rpc::rtt_client::ScanRegion;
 use probe_rs_rpc::stack_trace::StackTrace;
@@ -198,13 +199,13 @@ pub async fn select_probe(
         SelectProbeResult::MultipleProbes(list) => {
             if non_interactive {
                 return Err(MultipleProbesFound {
-                    list: list.iter().map(|probe| probe.to_string()).collect(),
+                    list: describe_entries(&list),
                 }
                 .into());
             }
 
             eprintln!("Available Probes:");
-            for (i, probe_info) in list.iter().enumerate() {
+            for (i, probe_info) in describe_entries(&list).iter().enumerate() {
                 eprintln!("{i}: {probe_info}");
             }
 
@@ -220,7 +221,7 @@ pub async fn select_probe(
             if read == 0 {
                 eprintln!();
                 return Err(MultipleProbesFound {
-                    list: list.iter().map(|probe| probe.to_string()).collect(),
+                    list: describe_entries(&list),
                 }
                 .into());
             }
@@ -242,6 +243,27 @@ pub async fn select_probe(
             }
         }
     }
+}
+
+/// Describes `entries` for a list. USB ports are shown only for probes that look the same without
+/// them.
+pub fn describe_entries(entries: &[DebugProbeEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|entry| {
+            let mut line = entry.to_string();
+            let looks_same = |other: &&DebugProbeEntry| {
+                other.transport != entry.transport && other.to_string() == line
+            };
+            if entries.iter().find(looks_same).is_some()
+                && let ProbeTransport::Usb(usb) = &entry.transport
+                && let Some(location) = &usb.usb_location
+            {
+                line += &format!(" on USB port {location}");
+            }
+            line
+        })
+        .collect()
 }
 
 /// More than one probe matched, and interactive selection was disabled.
@@ -574,4 +596,52 @@ where
     };
 
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use probe_rs_rpc::probe::{UsbLocation, UsbProbeEntry};
+
+    fn entry(serial_number: &str, port: u8) -> DebugProbeEntry {
+        DebugProbeEntry {
+            identifier: "DAP".to_owned(),
+            transport: ProbeTransport::Usb(UsbProbeEntry {
+                vendor_id: 0x0d28,
+                product_id: 0x0204,
+                interface: None,
+                serial_number: serial_number.to_owned(),
+                usb_location: Some(UsbLocation {
+                    bus: "001".to_owned(),
+                    ports: vec![4, port],
+                }),
+            }),
+            probe_type: "CMSIS-DAP".to_owned(),
+            inaccessible: false,
+        }
+    }
+
+    #[test]
+    fn the_usb_port_is_shown_for_probes_that_look_the_same() {
+        let entries = [entry("A", 1), entry("", 2), entry("", 3)];
+        assert_eq!(
+            describe_entries(&entries),
+            [
+                "DAP -- 0d28:0204:A (CMSIS-DAP)",
+                "DAP -- 0d28:0204: (CMSIS-DAP) on USB port 1-4.2",
+                "DAP -- 0d28:0204: (CMSIS-DAP) on USB port 1-4.3",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_bus_of_a_usb_port_has_no_leading_zeros() {
+        for (bus, text) in [("001", "1-1.4"), ("010", "10-1.4"), ("00", "0-1.4")] {
+            let location = UsbLocation {
+                bus: bus.to_owned(),
+                ports: vec![1, 4],
+            };
+            assert_eq!(location.to_string(), text);
+        }
+    }
 }
