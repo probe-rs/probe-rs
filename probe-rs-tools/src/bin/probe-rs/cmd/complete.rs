@@ -8,9 +8,9 @@ use clap_complete::{
     shells::{Bash, Fish, PowerShell, Zsh},
 };
 use probe_rs::config::Registry;
-use probe_rs::probe::list::Lister;
 
 use crate::Cli;
+use crate::util::devices::{Device, DeviceFinder};
 
 const BIN_NAME: &str = "probe-rs";
 
@@ -26,7 +26,7 @@ pub struct Cmd {
 
 impl Cmd {
     /// Run the correct subcommand.
-    pub fn run(&self, lister: &Lister) -> Result<()> {
+    pub fn run(&self, devices: &DeviceFinder) -> Result<()> {
         let shell = Shell::from_env()
             .or(self.shell)
             .ok_or_else(|| anyhow!("The current shell could not be determined. Please specify a shell with the --shell argument."))?;
@@ -36,7 +36,7 @@ impl Cmd {
                 self.install(shell, *manual)?;
             }
             CompleteKind::ProbeList { input } => {
-                self.probe_list(lister, input)?;
+                self.probe_list(devices, input)?;
             }
             CompleteKind::ChipList { input } => {
                 self.chips_list(input)?;
@@ -91,8 +91,8 @@ impl Cmd {
     }
 
     /// List all the found probes in a format the shell autocompletion understands.
-    fn probe_list(&self, lister: &Lister, input: &str) -> Result<()> {
-        println!("{}", list_probes(lister, input)?);
+    fn probe_list(&self, devices: &DeviceFinder, input: &str) -> Result<()> {
+        println!("{}", list_probes(devices, input)?);
         Ok(())
     }
 
@@ -148,10 +148,11 @@ pub fn list_chips(starts_with: &str) -> Result<String> {
 /// This are all the probes that are currently connected.
 ///
 /// Output will be one line per probe and print the probe selector and the full name.
-pub fn list_probes(lister: &Lister, starts_with: &str) -> Result<String> {
+pub fn list_probes(devices: &DeviceFinder, starts_with: &str) -> Result<String> {
     let mut output = String::new();
-    let probes = lister.list_all();
-    for probe in probes {
+    let devices = devices.find(None);
+    for entry in devices.iter().flat_map(Device::entries) {
+        let probe = &entry.info;
         if probe.identifier.starts_with(starts_with) {
             let selector = probe.transport.to_string().replace(':', "\\:");
             writeln!(&mut output, "{selector}B[{id}B]", id = probe.identifier)?;
@@ -383,9 +384,11 @@ fn write_script(path: &Path, script: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rpc::functions::ProbeAccess;
     use probe_rs::integration::{FakeProbeFactory, ProbeLister};
     use probe_rs::probe::list::ProbeListItem;
     use probe_rs::probe::{DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe};
+    use std::sync::Arc;
 
     /// Lists one probe with two interfaces, and one without an interface number.
     #[derive(Debug)]
@@ -409,8 +412,9 @@ mod tests {
 
     #[test]
     fn probes_are_completed_with_their_interface() {
-        let lister = Lister::with_lister(Box::new(InterfacesLister));
-        let completions = list_probes(&lister, "").unwrap();
+        let devices =
+            DeviceFinder::new(Arc::new(InterfacesLister), Arc::default(), ProbeAccess::All);
+        let completions = list_probes(&devices, "").unwrap();
         let selectors = completions
             .lines()
             .map(|line| line.split_once("B[").unwrap().0);
