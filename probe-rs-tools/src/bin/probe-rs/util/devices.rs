@@ -186,6 +186,19 @@ impl DeviceFinder {
         found
     }
 
+    /// The names that `access` allows but that have no connected probe. `found` is the result of
+    /// [`list`](Self::list).
+    pub fn not_connected(&self, found: &[Device]) -> Vec<String> {
+        let is_found = |name: &String| {
+            found
+                .iter()
+                .any(|device| device.name.as_ref() == Some(name))
+        };
+        let mut missing = self.devices.0.clone();
+        missing.retain(|name, device| !is_found(name) && self.access.allows(&device.probe));
+        missing.into_keys().collect()
+    }
+
     /// The reason why `query` selects no device. A device that `access` does not allow is unknown, so
     /// that a client cannot learn its name.
     pub fn not_found(&self, query: &DeviceQuery) -> OperationError {
@@ -500,6 +513,19 @@ pub(crate) mod tests {
         for text in ["", "0012:0001"] {
             assert_eq!(find(&unknown, text), ["-", "-"], "{text}");
         }
+    }
+
+    #[test]
+    fn a_name_without_a_probe_is_not_connected() {
+        let devices = "here.probe = \"0012:0001\"\ngone.probe = \"0012:0002\"";
+        let finder = finder(vec![probe(1, "A", 1)], devices);
+
+        let found = finder.list();
+        assert_eq!(finder.not_connected(&found), ["gone"]);
+
+        let access = ProbeAccess::Allow(vec!["0012:0001".to_owned().try_into().unwrap()]);
+        let limited = finder.with_access(access);
+        assert!(limited.not_connected(&found).is_empty());
     }
 
     #[test]

@@ -25,7 +25,8 @@ use probe_rs_rpc::CancelTopic;
 use probe_rs_rpc::flash::{BootInfo, DownloadOptions, FlashLayout, ProgressEvent};
 use probe_rs_rpc::format::FormatOptions;
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, DebugProbeEntry, DeviceQuery, ProbeTransport, SelectProbeResult,
+    AttachRequest, AttachResult, DebugProbeEntry, DeviceQuery, ProbeList, ProbeTransport,
+    SelectProbeResult,
 };
 use probe_rs_rpc::rtt_client::ScanRegion;
 use probe_rs_rpc::stack_trace::StackTrace;
@@ -179,7 +180,9 @@ pub async fn with_slow_attach_feedback<F: Future>(attach: F) -> F::Output {
 /// missing probe) prints the hint, while a busy-but-accessible probe does not.
 async fn print_setup_hints_if_relevant(client: &RpcClient) {
     let relevant = match client.list_probes().await {
-        Ok(probes) => probes.is_empty() || probes.iter().any(|probe| probe.inaccessible),
+        Ok(ProbeList { probes, .. }) => {
+            probes.is_empty() || probes.iter().any(|probe| probe.inaccessible)
+        }
         // If we can't even list, something setup-related is plausible.
         Err(_) => true,
     };

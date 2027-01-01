@@ -67,8 +67,7 @@ use probe_rs_rpc::monitor::{
     SerialEvent, SerialWriteRequest,
 };
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, DebugProbeEntry, DeviceQuery, SelectProbeRequest,
-    SelectProbeResult,
+    AttachRequest, AttachResult, DeviceQuery, ProbeList, SelectProbeRequest, SelectProbeResult,
 };
 use probe_rs_rpc::reset::{ResetCoreAndHaltRequest, ResetCoreRequest, ResetTargetRequest};
 use probe_rs_rpc::rtt_client::{
@@ -760,7 +759,7 @@ impl RpcClient {
         self.send_resp::<AttachEndpoint, _>(&request).await
     }
 
-    pub async fn list_probes(&self) -> Result<Vec<DebugProbeEntry>, ClientError> {
+    pub async fn list_probes(&self) -> Result<ProbeList, ClientError> {
         self.send_resp::<ListProbesEndpoint, _>(&()).await
     }
 

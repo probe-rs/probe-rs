@@ -7,7 +7,8 @@ pub struct Cmd {}
 
 impl Cmd {
     pub async fn run(self, client: RpcClient) -> anyhow::Result<()> {
-        let probes = client.list_probes().await?;
+        let list = client.list_probes().await?;
+        let probes = list.probes;
 
         if !probes.is_empty() {
             println!("The following debug probes were found:");
@@ -27,6 +28,10 @@ impl Cmd {
                 "Use `--probe <name>` for a device with its settings, or `--probe <selector>` for \
                  the probe with default settings."
             );
+        }
+
+        if !list.not_connected.is_empty() {
+            println!("Not connected: {}", list.not_connected.join(", "));
         }
 
         // Nudge the user about their setup if we found nothing, or found a probe we can't access.

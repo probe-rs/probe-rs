@@ -127,7 +127,7 @@ mod tests {
     async fn attach_once(client: &RpcClient, serial: &str) -> Result<()> {
         use crate::util::cli::attach_probe;
 
-        let probes = client.list_probes().await?;
+        let probes = client.list_probes().await?.probes;
         let is_probe = |p: &probe_rs_rpc::probe::DebugProbeEntry| {
             let probe_rs_rpc::probe::ProbeTransport::Usb(usb) = &p.transport else {
                 return false;
