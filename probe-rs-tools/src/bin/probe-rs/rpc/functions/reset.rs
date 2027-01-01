@@ -3,16 +3,19 @@ use std::time::Duration;
 use anyhow::Context as _;
 use postcard_rpc::{header::VarHeader, server::Sender};
 use probe_rs::config::TargetSelector;
-use probe_rs::probe::{DebugProbeInfo, Probe};
+use probe_rs::probe::Probe;
 use probe_rs_rpc::probe::AttachResult;
 use probe_rs_rpc::reset::{
     ResetCoreAndHaltRequest, ResetCoreRequest, ResetMethod, ResetTargetRequest, ResetTargetResponse,
 };
 
 use crate::rpc::functions::probe::convert::from_wire_debug_probe_selector;
-use crate::rpc::functions::probe::{OpenFailure, OpenOptions, open_probe, open_with_retry};
+use crate::rpc::functions::probe::{
+    OpenFailure, OpenOptions, find_device, open_probe, open_with_retry,
+};
 use crate::rpc::functions::{RpcContext, RpcSpawnContext, WireTxImpl, convert::lift};
 use crate::util::common_options::{LoadedProbeOptions, ProbeOptions};
+use crate::util::devices::Device;
 use probe_rs_rpc::core_ops::WireCoreInformation;
 use probe_rs_rpc::{NoResponse, ResetTargetEndpoint, RpcResult};
 
@@ -57,23 +60,20 @@ async fn reset_target_impl(
     request: ResetTargetRequest,
 ) -> ResetTargetResponse {
     let selector = from_wire_debug_probe_selector(request.attach.probe.selector());
-    let probe_config = ctx.probe_configs().resolve(&selector);
-    let method = reset_method(request.method, probe_config.reset_line_connected)?;
-    match method {
-        ResetMethod::Pin => tracing::info!("Pulsing the reset line of the probe"),
-        ResetMethod::Core => tracing::info!("Resetting the core"),
-    }
-    if method == ResetMethod::Pin && request.attach.connect_under_reset {
-        tracing::warn!("A pin reset ignores connect under reset");
-    }
-
     let open_options = OpenOptions::from(&request.attach);
     let probe_options = ProbeOptions::from(&request.attach);
     let core = request.core as usize;
 
+    // Do not cycle the power for a reset that cannot work.
+    if request.attach.cycle_power
+        && let Some(device) = find_device(&ctx, &selector).await?
+    {
+        reset_method(request.method, device.settings.reset_line_connected)?;
+    }
+
     let attempt = {
         let ctx = ctx.clone();
-        move |probe: &DebugProbeInfo| reset_once(&ctx, probe_options.clone(), probe, method, core)
+        move |device: &Device| reset_once(&ctx, probe_options.clone(), device, request.method, core)
     };
 
     let opened = open_with_retry(&ctx, selector, open_options, "reset", attempt).await?;
@@ -86,22 +86,32 @@ async fn reset_target_impl(
 fn reset_once(
     ctx: &RpcSpawnContext,
     mut probe_options: ProbeOptions,
-    probe: &DebugProbeInfo,
-    method: ResetMethod,
+    device: &Device,
+    method: Option<ResetMethod>,
     core: usize,
 ) -> RpcResult<Result<(), OpenFailure>> {
+    let method = reset_method(method, device.settings.reset_line_connected)?;
+    let ignores_connect_under_reset =
+        method == ResetMethod::Pin && probe_options.connect_under_reset;
     if method == ResetMethod::Pin {
         // The pin reset itself drives the reset line.
         probe_options.connect_under_reset = false;
     }
 
-    let lister = ctx.lister();
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.with_probe(probe).load(&mut registry)?;
-    let mut probe = match open_probe(&lister, &loaded, probe) {
+    let loaded = probe_options.load(&mut registry)?;
+    let mut probe = match open_probe(ctx.devices(), &loaded, device) {
         Ok(probe) => probe,
         Err(failure) => return Ok(Err(failure)),
     };
+
+    match method {
+        ResetMethod::Pin => tracing::info!("Pulsing the reset line of the probe"),
+        ResetMethod::Core => tracing::info!("Resetting the core"),
+    }
+    if ignores_connect_under_reset {
+        tracing::warn!("A pin reset ignores connect under reset");
+    }
 
     match (method, loaded.get_target_selector()?) {
         // Attaching under reset runs the reset sequences of the chip. Only targets behind an
