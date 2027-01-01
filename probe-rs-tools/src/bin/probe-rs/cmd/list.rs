@@ -1,5 +1,7 @@
 use probe_rs_rpc_client::RpcClient;
 
+use crate::util::cli::describe_entries;
+
 #[derive(clap::Parser)]
 pub struct Cmd {}
 
@@ -9,13 +11,13 @@ impl Cmd {
 
         if !probes.is_empty() {
             println!("The following debug probes were found:");
-            for (num, link) in probes.iter().enumerate() {
+            for (num, (line, link)) in describe_entries(&probes).iter().zip(&probes).enumerate() {
                 let marker = if link.inaccessible {
                     " (inaccessible)"
                 } else {
                     ""
                 };
-                println!("[{num}]: {link}{marker}");
+                println!("[{num}]: {line}{marker}");
             }
         } else {
             println!("No debug probes were found.");
