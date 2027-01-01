@@ -1,0 +1,1 @@
+Added the `devices` table to the configuration file, which names a probe for `--probe` and sets its chip, speed, protocol, `reset_line_connected`, serial port and driver settings. With `reset_line_connected`, the WCH-LinkE and WCH-LinkW reset the target through their RST pin.

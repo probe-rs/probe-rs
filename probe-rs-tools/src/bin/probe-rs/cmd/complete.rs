@@ -9,9 +9,9 @@ use clap_complete::{
 };
 use probe_rs::config::Registry;
 use probe_rs::probe::ProbeTransport;
-use probe_rs::probe::list::Lister;
 
 use crate::Cli;
+use crate::util::devices::{DeviceFinder, DeviceQuery};
 
 const BIN_NAME: &str = "probe-rs";
 
@@ -27,7 +27,7 @@ pub struct Cmd {
 
 impl Cmd {
     /// Run the correct subcommand.
-    pub fn run(&self, lister: &Lister) -> Result<()> {
+    pub fn run(&self, devices: &DeviceFinder) -> Result<()> {
         let shell = Shell::from_env()
             .or(self.shell)
             .ok_or_else(|| anyhow!("The current shell could not be determined. Please specify a shell with the --shell argument."))?;
@@ -37,7 +37,7 @@ impl Cmd {
                 self.install(shell, *manual)?;
             }
             CompleteKind::ProbeList { input } => {
-                self.probe_list(lister, input)?;
+                self.probe_list(devices, input)?;
             }
             CompleteKind::ChipList { input } => {
                 self.chips_list(input)?;
@@ -92,8 +92,8 @@ impl Cmd {
     }
 
     /// List all the found probes in a format the shell autocompletion understands.
-    fn probe_list(&self, lister: &Lister, input: &str) -> Result<()> {
-        println!("{}", list_probes(lister, input)?);
+    fn probe_list(&self, devices: &DeviceFinder, input: &str) -> Result<()> {
+        println!("{}", list_probes(devices, input)?);
         Ok(())
     }
 
@@ -148,12 +148,18 @@ pub fn list_chips(starts_with: &str) -> Result<String> {
 /// Lists all the probes that are available for autocompletion to read.
 /// This are all the probes that are currently connected.
 ///
-/// Output will be one line per probe and print the probe selector and the full name.
-pub fn list_probes(lister: &Lister, starts_with: &str) -> Result<String> {
+/// Output will be one line per probe and print the name of the device or the probe selector, and the
+/// full name.
+pub fn list_probes(devices: &DeviceFinder, starts_with: &str) -> Result<String> {
     let mut output = String::new();
-    let probes = lister.list_all();
-    for probe in probes {
-        if probe.identifier.starts_with(starts_with) {
+    let devices = devices.find(&DeviceQuery::default());
+    for device in &devices {
+        let probe = device.probe();
+        if let Some(name) = &device.name {
+            if name.starts_with(starts_with) {
+                writeln!(&mut output, "{name}B[{id}B]", id = probe.identifier)?;
+            }
+        } else if probe.identifier.starts_with(starts_with) {
             let selector = match &probe.transport {
                 ProbeTransport::Usb(usb) => format!(
                     "{vid:04x}\\:{pid:04x}\\:{sn}",
