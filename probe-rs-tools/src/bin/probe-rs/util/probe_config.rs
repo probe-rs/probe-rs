@@ -1,17 +1,14 @@
 //! The probe table of the configuration file: settings for each probe.
 
-use std::{any::Any, collections::HashMap};
+use std::collections::HashMap;
 
-use anyhow::Context as _;
 use probe_rs::probe::{
-    DebugProbeError, DebugProbeSelector, Probe, ProbeTransport, WireProtocol,
-    ch347::{Ch347, Ch347Config},
-    ftdi::{FtdiConfig, FtdiProbe},
+    DebugProbeError, DebugProbeSelector, Probe, ProbeTransport,
     list::{ProbeListItem, ProbeLister},
-    target_serial::{HostSerialPort, LineState, PortSelector, SerialSettings, TargetSerial},
-    usb_util::UsbSerialFilter,
 };
 use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::util::device_settings::{DeviceSettings, SerialConfig};
 
 /// Settings for each probe, keyed by probe selector (`VID:PID`, `VID:PID:serial` or
 /// `VID:PID-interface`).
@@ -45,7 +42,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// ```
 #[derive(Debug, Default, Clone, Serialize)]
 #[serde(transparent)]
-pub struct ProbeConfigs(HashMap<DebugProbeSelector, ProbeConfig>);
+pub struct ProbeConfigs(HashMap<DebugProbeSelector, DeviceSettings>);
 
 impl<'de> Deserialize<'de> for ProbeConfigs {
     /// Parses the selectors. Two keys must not select the same probes.
@@ -55,7 +52,7 @@ impl<'de> Deserialize<'de> for ProbeConfigs {
     {
         let mut keys = HashMap::new();
         let mut configs = HashMap::new();
-        for (key, config) in HashMap::<String, ProbeConfig>::deserialize(deserializer)? {
+        for (key, config) in HashMap::<String, DeviceSettings>::deserialize(deserializer)? {
             let selector = key.parse::<DebugProbeSelector>().map_err(|error| {
                 serde::de::Error::custom(format!(
                     "Invalid probe selector `{key}` in `probes`: {error}"
@@ -72,85 +69,6 @@ impl<'de> Deserialize<'de> for ProbeConfigs {
     }
 }
 
-/// Settings for one probe, or for all probes that a selector matches. A `None` field keeps the
-/// default.
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct ProbeConfig {
-    /// The protocol speed in kHz, if the command does not set it.
-    pub speed: Option<u32>,
-    /// The wire protocol, if the command does not set it.
-    #[serde(deserialize_with = "deserialize_protocol")]
-    pub protocol: Option<WireProtocol>,
-    /// The reset line of the probe is connected to the target's nRESET. `probe-rs reset` then uses a
-    /// pin reset. The other commands use a pin reset only on request, for example for connect under
-    /// reset. If `false`, probe-rs does not assert the reset line, and operations that need a pin
-    /// reset fail.
-    /// A WCH-LinkE or WCH-LinkW resets with its RST pin only if this is `true`.
-    pub reset_line_connected: Option<bool>,
-    /// Settings of the probe driver.
-    pub driver: Option<DriverConfig>,
-    /// The serial port to the target.
-    pub serial: SerialConfig,
-}
-
-/// Settings of one probe driver. `type` selects the driver.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-pub enum DriverConfig {
-    Ch347(Ch347Config),
-    Ftdi(FtdiConfig),
-}
-
-impl DriverConfig {
-    /// Applies the settings to `probe`. Call this before attach.
-    pub fn apply(&self, probe: &mut Probe) -> Result<(), DebugProbeError> {
-        let probe_name = probe.get_name();
-        let mismatch = || {
-            DebugProbeError::Other(format!(
-                "The driver settings are for a {}, but the probe is a {probe_name}",
-                self.driver_name(),
-            ))
-        };
-        match self {
-            DriverConfig::Ch347(config) => (probe.driver_mut() as &mut dyn Any)
-                .downcast_mut::<Ch347>()
-                .ok_or_else(mismatch)?
-                .configure(config),
-            DriverConfig::Ftdi(config) => (probe.driver_mut() as &mut dyn Any)
-                .downcast_mut::<FtdiProbe>()
-                .ok_or_else(mismatch)?
-                .configure(config),
-        }
-    }
-
-    fn driver_name(&self) -> &'static str {
-        match self {
-            DriverConfig::Ch347(_) => "CH347",
-            DriverConfig::Ftdi(_) => "FTDI",
-        }
-    }
-}
-
-/// Settings of the serial port to the target. A `None` field keeps the driver default.
-///
-/// The machine with the probe owns these settings. In remote mode, the client can only ask for
-/// the port.
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct SerialConfig {
-    /// `false` never opens the port.
-    pub enabled: Option<bool>,
-    pub baud: Option<u32>,
-    pub dtr: Option<LineState>,
-    pub rts: Option<LineState>,
-    /// Use this USB serial port instead of the port of the probe: `VID:PID[:serial]`.
-    pub usb: Option<String>,
-    /// Use the serial port with this OS name instead of the port of the probe, for example `COM7`
-    /// or `/dev/ttyAMA0`.
-    pub port: Option<String>,
-}
-
 impl SerialConfig {
     /// Sets the fields of `self` that `other` sets.
     fn merge(&mut self, other: &SerialConfig) {
@@ -165,77 +83,11 @@ impl SerialConfig {
             self.port = other.port;
         }
     }
-
-    fn apply(&self, settings: &mut SerialSettings) {
-        if let Some(baud) = self.baud {
-            settings.baud = baud;
-        }
-        if let Some(dtr) = self.dtr {
-            settings.dtr = dtr;
-        }
-        if let Some(rts) = self.rts {
-            settings.rts = rts;
-        }
-    }
-
-    /// The replacement port, if the config names one.
-    fn replacement(&self) -> anyhow::Result<Option<PortSelector>> {
-        if let Some(port) = &self.port {
-            return Ok(Some(PortSelector::Name(port.clone())));
-        }
-        let Some(usb) = &self.usb else {
-            return Ok(None);
-        };
-        let DebugProbeSelector::Usb(selector) = usb
-            .parse::<DebugProbeSelector>()
-            .with_context(|| format!("Invalid serial port `{usb}`"))?
-        else {
-            anyhow::bail!("Invalid serial port `{usb}`: not a USB device");
-        };
-        Ok(Some(PortSelector::Usb(UsbSerialFilter {
-            vendor_id: Some(selector.vendor_id),
-            product_id: Some(selector.product_id),
-            serial_number: selector.serial_number,
-            interface: selector.interface,
-        })))
-    }
-
-    /// Takes the serial port to the target from `probe`, or the replacement port, and returns it
-    /// with its settings. Returns `None` if there is no port or the config disables it.
-    pub fn target_serial(
-        &self,
-        probe: &mut Probe,
-    ) -> anyhow::Result<Option<(Box<dyn TargetSerial>, SerialSettings)>> {
-        if self.enabled == Some(false) {
-            return Ok(None);
-        }
-
-        let serial: Box<dyn TargetSerial> = match self.replacement()? {
-            Some(port) => Box::new(HostSerialPort::new(port, SerialSettings::default())),
-            None => match probe.target_serial() {
-                Some(serial) => serial,
-                None => return Ok(None),
-            },
-        };
-
-        let mut settings = serial.default_settings();
-        self.apply(&mut settings);
-        Ok(Some((serial, settings)))
-    }
 }
 
-fn deserialize_protocol<'de, D>(deserializer: D) -> Result<Option<WireProtocol>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Option::<String>::deserialize(deserializer)?
-        .map(|protocol| protocol.parse().map_err(serde::de::Error::custom))
-        .transpose()
-}
-
-impl ProbeConfig {
+impl DeviceSettings {
     /// Sets the fields of `self` that `other` sets.
-    fn merge(&mut self, other: &ProbeConfig) {
+    fn merge(&mut self, other: &DeviceSettings) {
         self.speed = other.speed.or(self.speed);
         self.protocol = other.protocol.or(self.protocol);
         self.reset_line_connected = other.reset_line_connected.or(self.reset_line_connected);
@@ -251,7 +103,7 @@ impl ProbeConfigs {
     /// Returns the settings for `probe`. An entry with a serial number overrides an entry with an
     /// interface, which overrides an entry with neither: `VID:PID:serial` overrides `VID:PID-1`,
     /// which overrides `VID:PID`.
-    pub fn resolve(&self, probe: &DebugProbeSelector) -> ProbeConfig {
+    pub fn resolve(&self, probe: &DebugProbeSelector) -> DeviceSettings {
         let mut matching = self
             .0
             .iter()
@@ -268,7 +120,7 @@ impl ProbeConfigs {
             | DebugProbeSelector::Device(_) => (true, false),
         });
 
-        let mut resolved = ProbeConfig::default();
+        let mut resolved = DeviceSettings::default();
         for (_, config) in matching {
             resolved.merge(config);
         }
@@ -332,24 +184,7 @@ impl<L: ProbeLister> ProbeLister for ConfiguredLister<L> {
         }
 
         let config = self.configs.resolve(&self.complete_selector(selector));
-        if let Some(driver) = &config.driver {
-            driver.apply(&mut probe)?;
-        }
-        if let Some(connected) = config.reset_line_connected {
-            probe.set_reset_line_connected(connected);
-        }
-        if let Some(protocol) = config.protocol {
-            probe.select_protocol(protocol)?;
-        }
-        if let Some(speed) = config.speed {
-            probe.set_speed(speed)?;
-            let actual_speed = probe.speed_khz();
-            if actual_speed < speed {
-                tracing::warn!(
-                    "Unable to use the speed of {speed} kHz from the probe table, actual speed used is {actual_speed} kHz"
-                );
-            }
-        }
+        config.apply(&mut probe)?;
         Ok(probe)
     }
 
@@ -361,16 +196,17 @@ impl<L: ProbeLister> ProbeLister for ConfiguredLister<L> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::Cell, collections::BTreeMap};
+    use std::cell::Cell;
 
     use figment2::Figment;
     use figment2::providers::{Format as _, Toml};
     use probe_rs::integration::FakeProbe;
     use probe_rs::probe::{
-        DebugProbeInfo,
-        cmsisdap::CmsisDapFactory,
-        ftdi::{FtdiSwdConfig, PinLevel, SwdioWiring},
+        DebugProbeInfo, WireProtocol, ch347::Ch347Config, cmsisdap::CmsisDapFactory,
+        target_serial::LineState,
     };
+
+    use crate::util::device_settings::DriverConfig;
 
     fn configs(toml: &str) -> ProbeConfigs {
         Figment::from(Toml::string(toml)).extract().unwrap()
@@ -419,7 +255,10 @@ mod tests {
         assert_eq!(config.speed, Some(4000));
         assert_eq!(config.protocol, Some(WireProtocol::Swd));
 
-        assert_eq!(configs.resolve(&probe("1111:2222")), ProbeConfig::default());
+        assert_eq!(
+            configs.resolve(&probe("1111:2222")),
+            DeviceSettings::default()
+        );
     }
 
     #[test]
@@ -436,16 +275,6 @@ mod tests {
         let configs = configs("[\"0403:6010:4142\"]\nspeed = 1000\n");
 
         assert_eq!(configs.resolve(&probe("0403:6010:AB")).speed, Some(1000));
-    }
-
-    #[test]
-    fn unknown_keys_are_rejected() {
-        assert!(is_rejected(
-            r#"
-            ["0403:6010"]
-            sped = 4000
-            "#
-        ));
     }
 
     #[test]
@@ -498,76 +327,6 @@ mod tests {
             config.driver,
             Some(DriverConfig::Ch347(Ch347Config::default()))
         );
-    }
-
-    #[test]
-    fn ftdi_swd_wiring_is_read_from_toml() {
-        let configs = configs(
-            r#"
-            ["0403:6010".driver]
-            type = "ftdi"
-
-            ["0403:6010".driver.swd]
-            wiring = { buffer = { enable = "c4", active = "low" } }
-            pins = { d5 = "low", c5 = "high" }
-            "#,
-        );
-
-        let expected = FtdiSwdConfig {
-            wiring: SwdioWiring::Buffer {
-                enable: "c4".parse().unwrap(),
-                active: PinLevel::Low,
-            },
-            pins: BTreeMap::from([
-                ("d5".parse().unwrap(), PinLevel::Low),
-                ("c5".parse().unwrap(), PinLevel::High),
-            ]),
-        };
-        let Some(DriverConfig::Ftdi(config)) = configs.resolve(&probe("0403:6010")).driver else {
-            panic!("expected FTDI driver settings");
-        };
-        assert_eq!(config.swd, Some(expected));
-    }
-
-    #[test]
-    fn invalid_driver_settings_are_rejected() {
-        assert!(is_rejected(
-            r#"
-            ["0403:6010".driver]
-            type = "jlink"
-            "#
-        ));
-        assert!(is_rejected(
-            r#"
-            ["0403:6010".driver]
-            type = "ftdi"
-            uart = "e"
-            "#
-        ));
-        // SWCLK, DO and DI are fixed, and the wiring has no default.
-        for swd in [
-            r#"{ wiring = "direct", pins = { d1 = "high" } }"#,
-            r#"{ wiring = "direct", pins = { c8 = "high" } }"#,
-            r#"{ pins = { d3 = "high" } }"#,
-        ] {
-            assert!(is_rejected(&format!(
-                "[\"0403:6010\".driver]\ntype = \"ftdi\"\nswd = {swd}\n"
-            )));
-        }
-        assert!(is_rejected(
-            r#"
-            ["1a86:55dd".driver]
-            type = "ch347"
-            reset_pin = "gpio8"
-            "#
-        ));
-        assert!(is_rejected(
-            r#"
-            ["1a86:55dd".driver]
-            type = "ch347"
-            reset = "trst"
-            "#
-        ));
     }
 
     #[derive(Debug, Default)]
@@ -655,27 +414,6 @@ mod tests {
     }
 
     #[test]
-    fn unconnected_reset_line_refuses_connect_under_reset() {
-        let configs = configs(
-            r#"
-            ["0012:0023"]
-            reset_line_connected = false
-            "#,
-        );
-        let lister = ConfiguredLister::new(OneProbeLister::default(), configs);
-
-        let mut probe = lister.open(&probe("0012:0023")).unwrap();
-        assert!(matches!(
-            probe.attach_to_unspecified_under_reset(),
-            Err(probe_rs::Error::Arm(
-                probe_rs::architecture::arm::ArmError::Probe(
-                    DebugProbeError::ResetLineNotConnected
-                )
-            ))
-        ));
-    }
-
-    #[test]
     fn lister_lists_only_for_entries_with_a_serial_number() {
         let configs = configs(
             r#"
@@ -711,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn serial_settings_merge_and_apply() {
+    fn serial_settings_merge() {
         let configs = configs(
             r#"
             ["303a:1001".serial]
@@ -726,23 +464,10 @@ mod tests {
         );
 
         let serial = configs.resolve(&probe("303a:1001:ABC")).serial;
-        let mut settings = SerialSettings::default();
-        serial.apply(&mut settings);
-        assert_eq!(settings.baud, 9600);
-        assert_eq!(settings.dtr, LineState::High);
-        assert_eq!(settings.rts, LineState::Keep);
-
+        assert_eq!(serial.baud, Some(9600));
+        assert_eq!(serial.dtr, Some(LineState::High));
         // The specific entry replaces the replacement port of the general entry.
-        assert_eq!(
-            serial.replacement().unwrap(),
-            Some(PortSelector::Name("COM7".to_string()))
-        );
-
-        let serial = configs.resolve(&probe("303a:1001:OTHER")).serial;
-        let Some(PortSelector::Usb(filter)) = serial.replacement().unwrap() else {
-            panic!("Expected a USB port");
-        };
-        assert_eq!(filter.vendor_id, Some(0x1a86));
-        assert_eq!(filter.product_id, Some(0x7523));
+        assert_eq!(serial.port.as_deref(), Some("COM7"));
+        assert_eq!(serial.usb, None);
     }
 }

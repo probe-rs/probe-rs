@@ -22,7 +22,7 @@ use crate::util::common_options::{
     LoadedProbeOptions, OPEN_RETRY_INTERVAL, OperationError, ProbeOptions, is_access_denied,
     probe_may_become_available,
 };
-use crate::util::probe_config::SerialConfig;
+use crate::util::device_settings::SerialConfig;
 use crate::util::pwr::power_cycle;
 use probe_rs_rpc::{AttachEndpoint, RpcResult};
 
