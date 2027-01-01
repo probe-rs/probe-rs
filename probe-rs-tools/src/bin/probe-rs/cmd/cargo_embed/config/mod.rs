@@ -3,7 +3,9 @@ use figment2::{
     Figment,
     providers::{Format, Json, Toml, Yaml},
 };
-use probe_rs::probe::{DebugProbeSelector, WireProtocol};
+use probe_rs::probe::WireProtocol;
+
+use crate::util::devices::ProbeQuery;
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
@@ -36,7 +38,7 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 pub struct Probe {
     /// The probe to use, unless the command line selects one.
-    pub selector: Option<DebugProbeSelector>,
+    pub selector: Option<ProbeQuery>,
     /// Wire protocol to talk to the target with.
     ///
     /// Falls back to the probe default.
