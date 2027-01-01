@@ -397,7 +397,7 @@ fn open_target_serial(probe: &mut Probe, config: &SerialConfig) -> Option<Shared
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::rpc::functions::{HostFiles, RpcApp};
+    use crate::rpc::functions::{AllowEntry, HostFiles, ProbeAccess, RpcApp};
     use crate::rpc::probe_lock::ProbeLocks;
     use crate::util::busy_lister::BusyLister;
     use probe_rs::architecture::arm::FullyQualifiedApAddress;
@@ -666,6 +666,11 @@ pub(crate) mod tests {
     ) -> AttachResult {
         let context = RpcContext::with_lister(lister.clone(), Arc::default(), HostFiles::Allow)
             .with_probe_locks(locks.clone());
+        attach_in(context, request).await
+    }
+
+    /// Sends `request` to a server with `context`.
+    async fn attach_in(context: RpcContext, request: AttachRequest) -> AttachResult {
         let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_local_from_wire(tx, rx);
@@ -673,6 +678,25 @@ pub(crate) mod tests {
         drop(client);
         _ = server.await;
         result
+    }
+
+    /// A client can attach without a selection, so the attach must check the access list too.
+    #[tokio::test]
+    async fn a_client_cannot_attach_to_a_forbidden_probe() {
+        let lister = Arc::new(busy_lister(0));
+        let attach = |allowed: &str| {
+            let entry = AllowEntry::try_from(allowed.to_owned()).unwrap();
+            let context = RpcContext::with_lister(lister.clone(), Arc::default(), HostFiles::Allow)
+                .with_access(ProbeAccess::Allow(vec![entry]));
+            attach_in(context, test_request(&lister, None))
+        };
+
+        let result = attach("0012:0024").await;
+        assert!(matches!(result, AttachResult::ProbeNotFound));
+        assert_eq!(lister.attempts(), 0);
+
+        let result = attach("0012:0023").await;
+        assert!(matches!(result, AttachResult::Success(_)));
     }
 
     #[tokio::test]
