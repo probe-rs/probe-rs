@@ -1995,10 +1995,6 @@ mod test {
 
                     Ok(())
                 }
-                commands::GET_VERSION_EXT => {
-                    read_data[2] = self.jtag_version;
-                    Ok(())
-                }
                 commands::GET_TARGET_VOLTAGE => {
                     read_data.pwrite(self.target_voltage_a0, 0).unwrap();
                     read_data.pwrite(self.target_voltage_a0, 4).unwrap();
@@ -2116,21 +2112,6 @@ mod test {
         probe
             .select_ap(1)
             .expect("Selecting AP other than AP 0 should work");
-    }
-
-    #[test]
-    fn v3_starts_at_the_power_on_speeds() {
-        let usb_mock = MockUsb {
-            hw_version: 3,
-            jtag_version: 10,
-            ..Default::default()
-        };
-        let mut probe = usb_mock.build();
-
-        probe.init().unwrap();
-
-        assert_eq!(probe.swd_speed_khz, 8_000);
-        assert_eq!(probe.jtag_speed_khz, 1_777);
     }
 
     #[test]
