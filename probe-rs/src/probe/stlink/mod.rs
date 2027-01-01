@@ -553,8 +553,8 @@ impl<D: StLinkUsb> StLink<D> {
         tracing::debug!("STLink version: {:?}", version);
 
         if self.hw_version >= 3 {
-            // The power-on speeds. The probe itself reports the speed of the last session.
-            self.swd_speed_khz = 8_000;
+            // The probe itself reports the speed of the last session, until it loses power.
+            self.swd_speed_khz = 3_300;
             self.jtag_speed_khz = 1_777;
         }
 
