@@ -5,6 +5,7 @@ use std::{
 };
 
 use super::cargo::ArtifactError;
+use crate::util::devices::{Device, DeviceFinder, list_entries};
 use crate::util::parse_u64;
 use probe_rs::{
     Permissions, Session, Target,
@@ -13,8 +14,7 @@ use probe_rs::{
     meta::ImageChipError,
     probe::{
         DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError,
-        WireProtocol,
-        list::{Accessibility, Lister, group_by_target},
+        WireProtocol, list::Accessibility,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -233,12 +233,12 @@ impl ProbeOptions {
     pub fn simple_attach<'r>(
         self,
         registry: &'r mut Registry,
-        lister: &Lister,
+        devices: &DeviceFinder,
     ) -> Result<(Session, LoadedProbeOptions<'r>), OperationError> {
         let mut common_options = self.load(registry)?;
 
         let target = common_options.get_target_selector()?;
-        let probe = common_options.attach_probe(lister)?;
+        let probe = common_options.attach_probe(devices)?;
         let session = common_options.attach_session(probe, target)?;
 
         Ok((session, common_options))
@@ -313,69 +313,42 @@ impl<'r> LoadedProbeOptions<'r> {
         Ok(target)
     }
 
-    /// Allow for a stdin selection of the given probes
-    fn interactive_probe_select(
-        list: &[DebugProbeInfo],
-    ) -> Result<&DebugProbeInfo, OperationError> {
-        eprintln!("Available Probes:");
-        for (i, probe_info) in list.iter().enumerate() {
-            eprintln!("{i}: {probe_info}");
-        }
-
-        eprint!("Selection: ");
-        std::io::stderr().flush().unwrap();
-
-        let mut input = String::new();
-        std::io::stdin()
-            .read_line(&mut input)
-            .expect("Expect input for probe selection");
-
-        let probe_idx = input
-            .trim()
-            .parse::<usize>()
-            .map_err(OperationError::ParseProbeIndex)?;
-
-        list.get(probe_idx).ok_or(OperationError::NoProbesFound)
-    }
-
-    /// Finds the probe of the options. If all probes that match reach the same target, this is the
-    /// first one. Otherwise, the user chooses once, unless started in non-interactive mode.
-    fn find_probe(&mut self, lister: &Lister) -> Result<DebugProbeInfo, OperationError> {
-        let selector = self.2.as_ref().or(self.0.probe.as_ref());
-        let targets = group_by_target(lister.list_with_access(selector));
-        let targets_found = targets.len();
-        let mut list = targets
-            .into_iter()
-            .flatten()
-            .map(|item| item.info)
-            .collect::<Vec<_>>();
-        if targets_found > 1 {
+    /// Finds the device of the options. If there are several, the user chooses once, unless started
+    /// in non-interactive mode.
+    fn find_device(
+        &mut self,
+        devices: &DeviceFinder,
+        select: impl FnOnce(&[DebugProbeInfo]) -> Result<Option<usize>, OperationError>,
+    ) -> Result<Device, OperationError> {
+        let mut found = devices.find(self.2.as_ref().or(self.0.probe.as_ref()));
+        if found.len() > 1 {
+            let list = list_entries(&found);
             if self.0.non_interactive {
                 return Err(OperationError::MultipleProbesFound { list });
             }
-            let probe = Self::interactive_probe_select(&list)?;
-            self.2 = Some(DebugProbeSelector::from(probe));
-            return Ok(probe.clone());
+            let index = select(&list)?;
+            let index = index.ok_or(OperationError::NoProbesFound)?;
+            self.2 = Some(DebugProbeSelector::from(&list[index]));
+            // The choice can name another driver than the preferred one.
+            found = devices.find(self.2.as_ref());
         }
-        if list.is_empty() {
-            return Err(OperationError::NoProbesFound);
-        }
-        Ok(list.swap_remove(0))
+        let device = found.into_iter().next();
+        device.ok_or(OperationError::NoProbesFound)
     }
 
-    /// Finds the probe of the options and opens it, waiting for it while
+    /// Finds the device of the options and opens its probe, waiting for it while
     /// [`ProbeOptions::attach_timeout`] has not passed.
     ///
     /// Another process can hold the probe, in which case opening it fails, or
     /// the probe drops out of the probe list altogether.
-    pub fn attach_probe(&mut self, lister: &Lister) -> Result<Probe, OperationError> {
+    pub fn attach_probe(&mut self, devices: &DeviceFinder) -> Result<Probe, OperationError> {
         let wait_for_probe = self.0.attach_timeout.unwrap_or(Duration::ZERO);
         let start = Instant::now();
 
         loop {
             let opened = self
-                .find_probe(lister)
-                .and_then(|probe| self.open_probe(lister, &probe));
+                .find_device(devices, select_interactively)
+                .and_then(|device| self.open_device(devices, &device));
 
             let error = match opened {
                 Ok(probe) => return Ok(probe),
@@ -384,7 +357,7 @@ impl<'r> LoadedProbeOptions<'r> {
 
             let elapsed = start.elapsed();
             if elapsed >= wait_for_probe || !probe_may_become_available(&error) {
-                if setup_hint_warranted(&error, lister) {
+                if setup_hint_warranted(&error, devices) {
                     crate::util::setup_hints::print_setup_hints();
                 }
                 return Err(error);
@@ -394,13 +367,13 @@ impl<'r> LoadedProbeOptions<'r> {
         }
     }
 
-    /// Opens `probe` once and configures it.
-    pub fn open_probe(
+    /// Opens the probe of `device` once and configures it.
+    pub fn open_device(
         &self,
-        lister: &Lister,
-        probe: &DebugProbeInfo,
+        devices: &DeviceFinder,
+        device: &Device,
     ) -> Result<Probe, OperationError> {
-        let mut probe = lister.open(probe)?;
+        let mut probe = devices.open(device)?;
 
         if let Some(protocol) = self.0.protocol {
             // Select protocol and speed
@@ -701,12 +674,36 @@ pub enum OperationError {
 /// swallowed into "no probe found"), while a busy device (EBUSY) is fully
 /// accessible and shouldn't trigger it. So we show the hint when no probe was
 /// found at all, or when the lister reports a probe the current user can't access.
-fn setup_hint_warranted(error: &OperationError, lister: &Lister) -> bool {
+fn setup_hint_warranted(error: &OperationError, devices: &DeviceFinder) -> bool {
     matches!(error, OperationError::NoProbesFound)
-        || lister
-            .list_all_with_access()
+        || devices
+            .find(None)
             .iter()
+            .flat_map(Device::entries)
             .any(|probe| probe.accessibility != Accessibility::Accessible)
+}
+
+/// Lets the user choose one of `list` on the terminal. Returns `None` for an index that is not in
+/// the list.
+fn select_interactively(list: &[DebugProbeInfo]) -> Result<Option<usize>, OperationError> {
+    eprintln!("Available Probes:");
+    for (i, item) in list.iter().enumerate() {
+        eprintln!("{i}: {item}");
+    }
+
+    eprint!("Selection: ");
+    std::io::stderr().flush().unwrap();
+
+    let mut input = String::new();
+    std::io::stdin()
+        .read_line(&mut input)
+        .expect("Expect input for probe selection");
+
+    let index = input
+        .trim()
+        .parse::<usize>()
+        .map_err(OperationError::ParseProbeIndex)?;
+    Ok((index < list.len()).then_some(index))
 }
 
 /// Used in errors it can print a list of items.
@@ -729,43 +726,25 @@ impl From<std::io::Error> for OperationError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rpc::functions::ProbeAccess;
     use crate::util::busy_lister::BusyLister;
+    use crate::util::devices::tests::{finder, probe};
     use probe_rs::integration::FakeProbe;
     use std::sync::Arc;
 
-    fn busy_lister(free_after: usize) -> (Arc<BusyLister>, Lister) {
+    fn busy_lister(free_after: usize) -> (Arc<BusyLister>, DeviceFinder) {
         make_lister(free_after, false)
     }
 
-    fn faulty_lister() -> (Arc<BusyLister>, Lister) {
+    fn faulty_lister() -> (Arc<BusyLister>, DeviceFinder) {
         make_lister(usize::MAX, true)
     }
 
-    fn make_lister(free_after: usize, faulty: bool) -> (Arc<BusyLister>, Lister) {
+    fn make_lister(free_after: usize, faulty: bool) -> (Arc<BusyLister>, DeviceFinder) {
         let lister = BusyLister::new(free_after, FakeProbe::with_mocked_core());
         let lister = Arc::new(if faulty { lister.faulty() } else { lister });
 
-        struct ArcLister(Arc<BusyLister>);
-
-        impl std::fmt::Debug for ArcLister {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("ArcLister")
-            }
-        }
-
-        impl probe_rs::integration::ProbeLister for ArcLister {
-            fn open(&self, selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
-                self.0.open(selector)
-            }
-            fn list_with_access(
-                &self,
-                selector: Option<&DebugProbeSelector>,
-            ) -> Vec<probe_rs::probe::list::ProbeListItem> {
-                self.0.list_with_access(selector)
-            }
-        }
-
-        let handle = Lister::with_lister(Box::new(ArcLister(lister.clone())));
+        let handle = DeviceFinder::new(lister.clone(), Arc::default(), ProbeAccess::All);
         (lister, handle)
     }
 
@@ -821,6 +800,31 @@ mod tests {
 
         assert!(options.attach_probe(&handle).is_err());
         assert_eq!(lister.attempts(), 1);
+    }
+
+    #[test]
+    fn the_user_can_choose_the_driver_of_a_probe() {
+        // Two drivers list the first probe, each with its own interface.
+        let probes = [("A", Some(2)), ("A", Some(5)), ("B", None)];
+        let probes = probes.map(|(serial, interface)| probe(1, serial, interface));
+        let devices = finder(probes.to_vec(), "");
+        let mut registry = Registry::new();
+
+        for (index, chosen) in probes.iter().enumerate() {
+            let mut options = probe_options(None);
+            options.non_interactive = false;
+            let mut options = options.load(&mut registry).unwrap();
+
+            let select = |list: &[DebugProbeInfo]| {
+                assert_eq!(list, probes);
+                Ok(Some(index))
+            };
+            let device = options.find_device(&devices, select).unwrap();
+            assert_eq!(device.probe(), chosen);
+
+            let device = options.find_device(&devices, |_| panic!("asked twice"));
+            assert_eq!(device.unwrap().probe(), chosen);
+        }
     }
 
     #[test]

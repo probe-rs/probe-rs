@@ -21,7 +21,10 @@ use base64::{
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitSink};
 use parking_lot::Mutex;
 use postcard_rpc::server::WireRxErrorKind;
-use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, list::Lister};
+use probe_rs::probe::{
+    DebugProbeInfo, DebugProbeSelector,
+    list::{AllProbesLister, Lister},
+};
 use probe_rs_rpc::transport::{MAX_LOGIN_LEN, MAX_REQUEST_LEN, frame, websocket::WebsocketRx};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
@@ -35,7 +38,7 @@ use std::{fs::File, path::PathBuf};
 
 use self::login::{LoginListener, PendingLogin};
 use crate::{
-    rpc::functions::{HostFiles, LimitedLister, ProbeAccess, RpcApp, RpcContext},
+    rpc::functions::{HostFiles, ProbeAccess, RpcApp, RpcContext},
     rpc::probe_lock::ProbeLocks,
     util::{probe_config::ProbeConfigs, pwr},
 };
@@ -91,9 +94,10 @@ impl ServerConfig {
 
     /// Creates the RPC context of a connection that can use the probes in `access`.
     fn rpc_context(&self, access: ProbeAccess, probes: &SharedProbes) -> RpcContext {
-        let lister = Arc::new(LimitedLister::new(access));
+        let lister = Arc::new(AllProbesLister::new());
         RpcContext::with_lister(lister, probes.configs.clone(), HostFiles::Deny)
             .with_probe_locks(ProbeLocks::new(probes.lock_dir.path()))
+            .with_access(access)
             .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
             .with_max_upload_size(self.max_upload_size.unwrap_or(DEFAULT_MAX_UPLOAD_SIZE))
             .with_max_uploads(self.max_uploads.unwrap_or(DEFAULT_MAX_UPLOADS))
@@ -214,7 +218,7 @@ fn new_token() -> Result<String, getrandom::Error> {
 
 /// What the connections know about the probes.
 struct SharedProbes {
-    configs: ProbeConfigs,
+    configs: Arc<ProbeConfigs>,
     lock_dir: TempDir,
     /// If a cleanup deletes the folder of an idle server, another user can create it.
     #[cfg(unix)]
@@ -225,7 +229,7 @@ impl SharedProbes {
     fn new(configs: ProbeConfigs) -> std::io::Result<Self> {
         let lock_dir = tempfile::tempdir()?;
         Ok(Self {
-            configs,
+            configs: Arc::new(configs),
             #[cfg(unix)]
             _lock_dir_lock: crate::rpc::probe_lock::lock_dir(lock_dir.path())?,
             lock_dir,
