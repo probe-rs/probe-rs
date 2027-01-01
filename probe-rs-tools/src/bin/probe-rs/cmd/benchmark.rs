@@ -4,10 +4,11 @@ use std::{
 };
 
 use anyhow::Context;
-use probe_rs::{MemoryInterface, config::Registry, probe::list::Lister};
+use probe_rs::{MemoryInterface, config::Registry};
 
 use crate::util::common_options::LoadedProbeOptions;
 use crate::util::common_options::ProbeOptions;
+use crate::util::devices::DeviceFinder;
 
 const PROBE_SPEEDS: [u32; 10] = [320, 640, 960, 3200, 6400, 9600, 32000, 64000, 96000, 320000];
 const TEST_SIZES: [usize; 5] = [1, 8, 32, 512, 8192];
@@ -83,10 +84,10 @@ struct TestData {
 }
 
 impl Cmd {
-    pub fn run(self, registry: &mut Registry, lister: &Lister) -> anyhow::Result<()> {
-        let common_options = self.common.load(registry)?;
+    pub fn run(self, registry: &mut Registry, devices: &DeviceFinder) -> anyhow::Result<()> {
+        let mut common_options = self.common.load(registry)?;
         // Without a max speed, use one speed like the other commands: from the command line, the
-        // probe table or the probe.
+        // device settings or the probe.
         let speeds = if self.max_speed == 0 {
             vec![None]
         } else {
@@ -104,8 +105,8 @@ impl Cmd {
         let mut passed = 0;
         for speed in speeds {
             let res = Cmd::benchmark_at_speed(
-                &common_options,
-                lister,
+                &mut common_options,
+                devices,
                 speed,
                 self.address,
                 self.word_size,
@@ -137,15 +138,15 @@ impl Cmd {
     /// Prints the probe and target info unless `printed_info` is already set. Returns the number
     /// of tests that passed.
     fn benchmark_at_speed(
-        common_options: &LoadedProbeOptions,
-        lister: &Lister,
+        common_options: &mut LoadedProbeOptions,
+        devices: &DeviceFinder,
         speed: Option<u32>,
         address: u64,
         word_size: u32,
         iterations: usize,
         printed_info: &mut bool,
     ) -> Result<usize, anyhow::Error> {
-        let mut probe = common_options.attach_probe(lister)?;
+        let mut probe = common_options.attach_probe(devices)?;
         if let Some(speed) = speed
             && probe.set_speed(speed).is_err()
         {
