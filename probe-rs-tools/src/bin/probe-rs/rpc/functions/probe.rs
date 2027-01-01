@@ -351,7 +351,7 @@ fn attach_once(
     target_serial: &OnceLock<Option<SharedTargetSerial>>,
 ) -> RpcResult<Result<Box<probe_rs::Session>, OpenFailure>> {
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.load(&mut registry)?;
+    let loaded = probe_options.with_device(device).load(&mut registry)?;
     // Detection comes first, and the image chip is the fallback.
     let target = loaded.get_target_selector()?;
     let target = match (target, image_chip) {
@@ -485,6 +485,7 @@ pub(crate) mod tests {
             wait_for_probe,
             cycle_power: false,
             target_serial: false,
+            detect_chip: false,
         }
     }
 
@@ -641,6 +642,7 @@ pub(crate) mod tests {
             wait_for_probe: Some(Duration::from_secs(600)),
             cycle_power: false,
             target_serial: false,
+            detect_chip: false,
         };
         let (server, tx, rx) = RpcApp::create_server_with_lister(
             16,
@@ -846,6 +848,7 @@ pub(crate) mod tests {
             wait_for_probe: Some(Duration::from_secs(600)),
             cycle_power: false,
             target_serial: false,
+            detect_chip: false,
         };
         let attach = tokio::spawn(async move { client.attach_probe(request).await });
         while lister.attempts() == 0 {
@@ -1118,6 +1121,7 @@ pub(crate) mod convert {
                 // client can cancel it.
                 attach_timeout: None,
                 target_serial: false,
+                detect_chip: request.detect_chip,
             }
         }
     }

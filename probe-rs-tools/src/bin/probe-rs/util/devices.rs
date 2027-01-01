@@ -18,6 +18,7 @@ use crate::util::device_settings::DeviceSettings;
 /// ```toml
 /// [devices.nucleo-f429zi]
 /// probe = "0483:374b:0670FF495254707867252236"
+/// chip = "STM32F429ZITx"
 ///
 /// [devices.microbit-shelf-2]
 /// probe = "0d28:0204"
@@ -48,6 +49,10 @@ pub struct Devices(BTreeMap<String, DeviceConfig>);
 pub struct DeviceConfig {
     /// The probe of the device. Each field that the selector leaves out matches every probe.
     pub probe: DebugProbeSelector,
+    /// The chip, if the command does not set it. Leave it out for a device that matches every probe
+    /// of a type: `303a:1001` is the ESP32-C3, the ESP32-S3, the ESP32-C6 and the ESP32-H2.
+    #[serde(default)]
+    pub chip: Option<String>,
     #[serde(default)]
     pub settings: DeviceSettings,
 }
@@ -152,6 +157,7 @@ impl From<Option<ProbeQuery>> for DeviceQuery {
 pub struct Device {
     /// `None` for an unknown device.
     pub name: Option<String>,
+    pub chip: Option<String>,
     pub settings: DeviceSettings,
     /// The ways to reach the target, the preferred one first. Never empty.
     entries: Vec<ProbeListItem>,
@@ -162,6 +168,7 @@ impl Device {
         let (name, config) = named.unzip();
         Self {
             name: name.cloned(),
+            chip: config.and_then(|config| config.chip.clone()),
             settings: config.map_or_else(DeviceSettings::default, |config| config.settings.clone()),
             entries,
         }
@@ -591,7 +598,7 @@ mod tests {
     fn invalid_devices_are_rejected() {
         for devices in [
             "\"0012:0001\".probe = \"0012:0001\"",
-            "board.settings.speed = 4000",
+            "board.chip = \"esp32c3\"",
             "board.probe = \"not a selector\"",
             "board = { probe = \"0012:0001\", speed = 4000 }",
         ] {

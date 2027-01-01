@@ -279,6 +279,8 @@ pub struct AttachRequest {
     pub cycle_power: bool,
     /// Open the serial port to the target.
     pub target_serial: bool,
+    /// Detect the chip, also if the device names one.
+    pub detect_chip: bool,
 }
 
 pub type AttachResponse = RpcResult<AttachResult>;

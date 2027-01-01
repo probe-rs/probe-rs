@@ -225,11 +225,24 @@ pub struct ProbeOptions {
     #[arg(skip)]
     #[serde(skip)]
     pub target_serial: bool,
+
+    /// Detect the chip, also if the device names one.
+    #[arg(skip)]
+    #[serde(skip)]
+    pub detect_chip: bool,
 }
 
 impl ProbeOptions {
     pub fn load(self, registry: &mut Registry) -> Result<LoadedProbeOptions<'_>, OperationError> {
         LoadedProbeOptions::new(self, registry)
+    }
+
+    /// Uses the chip of `device` if the options have none and do not ask to detect it.
+    pub fn with_device(mut self, device: &Device) -> Self {
+        if !self.detect_chip {
+            self.chip = self.chip.or_else(|| device.chip.clone());
+        }
+        self
     }
 
     /// Convenience method that attaches to the specified probe, target,
@@ -241,8 +254,8 @@ impl ProbeOptions {
     ) -> Result<(Session, LoadedProbeOptions<'r>), OperationError> {
         let mut common_options = self.load(registry)?;
 
-        let target = common_options.get_target_selector()?;
         let probe = common_options.attach_probe(devices)?;
+        let target = common_options.get_target_selector()?;
         let session = common_options.attach_session(probe, target)?;
 
         Ok((session, common_options))
@@ -340,7 +353,8 @@ impl<'r> LoadedProbeOptions<'r> {
     }
 
     /// Finds the device of the options and opens its probe, waiting for it while
-    /// [`ProbeOptions::attach_timeout`] has not passed.
+    /// [`ProbeOptions::attach_timeout`] has not passed. The chip of the device applies if the
+    /// options have none.
     ///
     /// Another process can hold the probe, in which case opening it fails, or
     /// the probe drops out of the probe list altogether.
@@ -349,9 +363,11 @@ impl<'r> LoadedProbeOptions<'r> {
         let start = Instant::now();
 
         loop {
-            let opened = self
-                .find_device(devices)
-                .and_then(|device| self.open_device(devices, &device));
+            let opened = self.find_device(devices).and_then(|device| {
+                let probe = self.open_device(devices, &device)?;
+                self.0 = self.0.clone().with_device(&device);
+                Ok(probe)
+            });
 
             let error = match opened {
                 Ok(probe) => return Ok(probe),
@@ -737,6 +753,8 @@ mod tests {
     use super::*;
     use crate::rpc::functions::ProbeAccess;
     use crate::util::busy_lister::BusyLister;
+    use figment2::Figment;
+    use figment2::providers::{Format as _, Toml};
     use probe_rs::integration::FakeProbe;
     use std::sync::Arc;
 
@@ -769,7 +787,31 @@ mod tests {
             allow_erase_all: false,
             attach_timeout,
             target_serial: false,
+            detect_chip: false,
         }
+    }
+
+    #[test]
+    fn the_chip_of_the_device_applies_only_without_another_choice() {
+        let (lister, _) = busy_lister(0);
+        let devices = "board = { probe = \"0012:0023\", chip = \"esp32c3\" }";
+        let devices = Figment::from(Toml::string(devices)).extract().unwrap();
+        let finder = DeviceFinder::new(lister, Arc::new(devices), ProbeAccess::All);
+        let found = finder.find(&DeviceQuery::default());
+
+        let options = probe_options(None);
+        let chip = |options: ProbeOptions| options.with_device(&found[0]).chip;
+        let other_chip = ProbeOptions {
+            chip: Some("esp32c6".to_owned()),
+            ..options.clone()
+        };
+        let detect_chip = ProbeOptions {
+            detect_chip: true,
+            ..options.clone()
+        };
+        assert_eq!(chip(options).as_deref(), Some("esp32c3"));
+        assert_eq!(chip(other_chip).as_deref(), Some("esp32c6"));
+        assert_eq!(chip(detect_chip), None);
     }
 
     /// `--attach-timeout` must also work for the commands that attach directly

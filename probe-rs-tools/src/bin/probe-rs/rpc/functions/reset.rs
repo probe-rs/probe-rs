@@ -99,7 +99,7 @@ fn reset_once(
     }
 
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.load(&mut registry)?;
+    let loaded = probe_options.with_device(device).load(&mut registry)?;
     let mut probe = match open_probe(ctx.devices(), &loaded, device) {
         Ok(probe) => probe,
         Err(failure) => return Ok(Err(failure)),

@@ -132,6 +132,7 @@ pub async fn attach_request(
         wait_for_probe: probe_options.attach_timeout,
         cycle_power: probe_options.cycle_power,
         target_serial: probe_options.target_serial,
+        detect_chip: probe_options.detect_chip,
     })
 }
 

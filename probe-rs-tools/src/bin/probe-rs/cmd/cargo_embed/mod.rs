@@ -242,6 +242,7 @@ async fn run_embed(
         allow_erase_all: config.flashing.enabled || config.gdb.enabled,
         attach_timeout: None,
         target_serial: false,
+        detect_chip: false,
     };
 
     let session = match cli::attach_probe(&client, probe_options, Some(&path), false).await {

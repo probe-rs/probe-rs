@@ -153,6 +153,7 @@ mod tests {
             allow_erase_all: false,
             attach_timeout: None,
             target_serial: false,
+            detect_chip: false,
         };
 
         attach_probe(client, options, None, false).await?;
