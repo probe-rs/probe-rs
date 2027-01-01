@@ -146,10 +146,7 @@ pub async fn target_info(
         let probe_options = ProbeOptions::from(&request);
         move |probe: &DebugProbeInfo| {
             let mut registry = ctx.registry_blocking();
-            let loaded = probe_options
-                .clone()
-                .with_probe(probe)
-                .load(&mut registry)?;
+            let loaded = probe_options.clone().load(&mut registry)?;
             Ok(open_probe(&ctx.lister(), &loaded, probe))
         }
     };

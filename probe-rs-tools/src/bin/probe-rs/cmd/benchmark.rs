@@ -84,7 +84,7 @@ struct TestData {
 
 impl Cmd {
     pub fn run(self, registry: &mut Registry, lister: &Lister) -> anyhow::Result<()> {
-        let common_options = self.common.load(registry)?;
+        let mut common_options = self.common.load(registry)?;
         // Without a max speed, use one speed like the other commands: from the command line, the
         // probe table or the probe.
         let speeds = if self.max_speed == 0 {
@@ -104,7 +104,7 @@ impl Cmd {
         let mut passed = 0;
         for speed in speeds {
             let res = Cmd::benchmark_at_speed(
-                &common_options,
+                &mut common_options,
                 lister,
                 speed,
                 self.address,
@@ -137,7 +137,7 @@ impl Cmd {
     /// Prints the probe and target info unless `printed_info` is already set. Returns the number
     /// of tests that passed.
     fn benchmark_at_speed(
-        common_options: &LoadedProbeOptions,
+        common_options: &mut LoadedProbeOptions,
         lister: &Lister,
         speed: Option<u32>,
         address: u64,

@@ -97,7 +97,7 @@ fn reset_once(
 
     let lister = ctx.lister();
     let mut registry = ctx.registry_blocking();
-    let loaded = probe_options.with_probe(probe).load(&mut registry)?;
+    let loaded = probe_options.load(&mut registry)?;
     let mut probe = match open_probe(&lister, &loaded, probe) {
         Ok(probe) => probe,
         Err(failure) => return Ok(Err(failure)),
