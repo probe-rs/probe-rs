@@ -258,7 +258,10 @@ impl TargetOutput {
         up_channels: Vec<u32>,
     ) -> Self {
         Self {
-            serial: Channel::new("serial".to_string(), decoders.auto_decoder()),
+            serial: Channel::new(
+                ChannelIdentifier::Unqualified("serial".to_string()),
+                decoders.auto_decoder(),
+            ),
             decoders,
             rtt_client,
             semihosting_streams: HashMap::new(),
@@ -279,20 +282,14 @@ impl TargetOutput {
     ) {
         if let Some(client) = &mut self.rtt_client {
             for processor in &mut client.channel_processors {
-                let output_file =
-                    ChannelIdentifier::Rtt(processor.channel.clone()).find_in(&mut self.files);
-                processor.flush(shared_writer, output_file).await;
+                processor.flush(shared_writer, &mut self.files).await;
             }
         }
         for (stream, channel) in &mut self.semihosting_streams {
-            let output_file =
-                ChannelIdentifier::Semihosting(stream.clone()).find_in(&mut self.files);
             let writer = semihosting_writer(stream, shared_writer, error_writer);
-            channel.flush(&writer, output_file).await;
+            channel.flush(&writer, &mut self.files).await;
         }
-        let output_file =
-            ChannelIdentifier::Unqualified("serial".to_string()).find_in(&mut self.files);
-        self.serial.flush(shared_writer, output_file).await;
+        self.serial.flush(shared_writer, &mut self.files).await;
     }
 
     pub(super) async fn handle_event(
@@ -311,22 +308,21 @@ impl TargetOutput {
                 self.write_rtt(channel, &bytes, shared_writer).await;
             }
             MonitorEvent::Semihosting(SemihostingEvent::Output { stream, bytes }) => {
-                let output_file =
-                    ChannelIdentifier::Semihosting(stream.clone()).find_in(&mut self.files);
-
                 let writer = semihosting_writer(&stream, shared_writer, error_writer);
                 let channel = self
                     .semihosting_streams
                     .entry(stream.clone())
-                    .or_insert_with(|| Channel::new(stream.clone(), self.decoders.auto_decoder()));
-                channel.process(&bytes, &writer, output_file).await;
+                    .or_insert_with(|| {
+                        Channel::new(
+                            ChannelIdentifier::Semihosting(stream.clone()),
+                            self.decoders.auto_decoder(),
+                        )
+                    });
+                channel.process(&bytes, &writer, &mut self.files).await;
             }
             MonitorEvent::Serial(SerialEvent::Output { bytes }) => {
-                let output_file =
-                    ChannelIdentifier::Unqualified("serial".to_string()).find_in(&mut self.files);
-
                 self.serial
-                    .process(&bytes, shared_writer, output_file)
+                    .process(&bytes, shared_writer, &mut self.files)
                     .await;
             }
         }
@@ -345,15 +341,7 @@ impl TargetOutput {
         };
 
         processor
-            .process(
-                bytes,
-                shared_writer,
-                // See ChannelIdentifier on why we access with clones here; also, while it'd be
-                // more efficient to resolve those lookups at channel discovery, it doesn't really
-                // matter, and again, ease of maintenance beats theoretical performance unless
-                // benchmarked otherwise.
-                ChannelIdentifier::Rtt(processor.channel.clone()).find_in(&mut self.files),
-            )
+            .process(bytes, shared_writer, &mut self.files)
             .await;
     }
 }
@@ -390,7 +378,7 @@ impl CliRttClient {
             .enumerate()
             .map(|(number, channel)| {
                 Channel::new(
-                    channel.name.clone(),
+                    ChannelIdentifier::Rtt(channel.name.clone()),
                     self.decoder(number, channel, decoders),
                 )
             })
@@ -400,8 +388,8 @@ impl CliRttClient {
         // If there are multiple channels, print the channel names.
         if up_channels.len() > 1 {
             let width = up_channels.iter().map(|c| c.name.len()).max().unwrap();
-            for processor in self.channel_processors.iter_mut() {
-                processor.print_channel_name(width);
+            for (processor, channel) in self.channel_processors.iter_mut().zip(up_channels) {
+                processor.print_channel_name(&channel.name, width);
             }
         }
     }
@@ -434,43 +422,39 @@ impl CliRttClient {
 }
 
 struct Channel {
-    channel: String,
+    identifier: ChannelIdentifier,
     decoder: StreamDecoder,
     printer_prefix: String,
 }
 
 impl Channel {
-    fn new(channel: String, decoder: StreamDecoder) -> Self {
+    fn new(identifier: ChannelIdentifier, decoder: StreamDecoder) -> Self {
         Self {
-            channel,
+            identifier,
             decoder,
             printer_prefix: String::new(),
         }
     }
 
-    fn print_channel_name(&mut self, width: usize) {
-        self.printer_prefix = format!("[{:width$}] ", self.channel, width = width);
+    fn print_channel_name(&mut self, name: &str, width: usize) {
+        self.printer_prefix = format!("[{name:width$}] ");
     }
 
     async fn process(
         &mut self,
         bytes: &[u8],
         shared_writer: &impl AsyncFn(&str),
-        copy_to: Option<&mut tokio::fs::File>,
+        files: &mut TargetOutputFiles,
     ) {
         if let Some(data) = self.decoder.process(bytes).ok().flatten() {
-            self.write(&data.to_string(), shared_writer, copy_to).await;
+            self.write(&data.to_string(), shared_writer, files).await;
         }
     }
 
-    async fn flush(
-        &mut self,
-        shared_writer: &impl AsyncFn(&str),
-        copy_to: Option<&mut tokio::fs::File>,
-    ) {
+    async fn flush(&mut self, shared_writer: &impl AsyncFn(&str), files: &mut TargetOutputFiles) {
         let data = self.decoder.flush();
         if !data.is_empty() {
-            self.write(&data, shared_writer, copy_to).await;
+            self.write(&data, shared_writer, files).await;
         }
     }
 
@@ -478,11 +462,13 @@ impl Channel {
         &self,
         data: &str,
         shared_writer: &impl AsyncFn(&str),
-        copy_to: Option<&mut tokio::fs::File>,
+        files: &mut TargetOutputFiles,
     ) {
         let message = format!("{}{}", self.printer_prefix, data);
         shared_writer(&message).await;
-        if let Some(copy_to) = copy_to {
+        // It'd be more efficient to resolve this lookup at channel discovery, but ease of
+        // maintenance beats theoretical performance unless benchmarked otherwise.
+        if let Some(copy_to) = self.identifier.find_in(files) {
             // Silently discarding output file errors
             _ = copy_to.write_all(data.as_bytes()).await;
         }
