@@ -497,7 +497,7 @@ async fn run_rttui_app(
         previous_panic_hook(panic_info);
     }));
 
-    let chip_name = config.general.chip.as_deref().unwrap_or_default();
+    let chip_name = session.target_metadata().await?.target_name;
 
     let timestamp_millis = OffsetDateTime::now_utc()
         .to_offset(timezone_offset)
