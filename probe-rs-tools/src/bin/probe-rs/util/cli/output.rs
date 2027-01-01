@@ -121,7 +121,8 @@ pub(crate) async fn connect_target_output_files(
             .append(true)
             .create(true)
             .open(value)
-            .await?;
+            .await
+            .with_context(|| format!("Failed to open output file {value}"))?;
         map.insert(key, value);
     }
     Ok(map)
