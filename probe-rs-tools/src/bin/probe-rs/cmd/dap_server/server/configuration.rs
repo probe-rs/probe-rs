@@ -73,7 +73,7 @@ pub struct SessionConfig {
     /// Protocol to use for target connection
     pub(crate) wire_protocol: Option<WireProtocol>,
 
-    /// How long to wait for a busy probe, in seconds.
+    /// How long to wait for a busy or missing probe, in seconds.
     #[serde(default)]
     pub(crate) attach_timeout: Option<f64>,
 

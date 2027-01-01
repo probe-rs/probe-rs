@@ -154,9 +154,9 @@ impl From<&AttachRequest> for OpenOptions {
     }
 }
 
-/// How long [`open_with_retry`] waits at least for a probe after a power cycle. The probe
-/// enumerates again, and udev gives access to it.
-const POWER_CYCLE_WAIT: Duration = Duration::from_secs(10);
+/// How long a probe can take to enumerate and to get access from udev. [`open_with_retry`] waits at
+/// least this long after a power cycle.
+const ENUMERATION_WAIT: Duration = Duration::from_secs(10);
 
 /// How long a power cycle turns the USB port off.
 const POWER_OFF_TIME: Duration = Duration::from_secs(1);
@@ -199,8 +199,8 @@ pub(super) async fn open_with_retry<T: Send + 'static>(
             OpenResult::Gone => return Ok(OpenResult::Gone),
         };
         let remaining = options.wait_for_probe.saturating_sub(start.elapsed());
-        retry.wait_for_probe = remaining.max(POWER_CYCLE_WAIT);
-        retry.wait_for_access = POWER_CYCLE_WAIT;
+        retry.wait_for_probe = remaining.max(ENUMERATION_WAIT);
+        retry.wait_for_access = ENUMERATION_WAIT;
     }
     retry
         .run(ctx, &query, target.as_ref(), LockScope::Target, attempt)
@@ -229,6 +229,7 @@ impl Retry<'_> {
         let start = Instant::now();
         // After a power cycle, the device was there before.
         let mut is_new = target.is_none();
+        let mut access_deadline = start + self.wait_for_access;
 
         loop {
             // Only the outcome of the last attempt is reported, so that the caller
@@ -240,10 +241,15 @@ impl Retry<'_> {
             let done = match &result {
                 OpenResult::Opened(..) => true,
                 OpenResult::Failed(error) => {
-                    let gets_access = elapsed < self.wait_for_access && is_access_denied(error);
+                    let gets_access = Instant::now() < access_deadline && is_access_denied(error);
                     !gets_access && !probe_may_become_available(error)
                 }
-                OpenResult::InUse | OpenResult::Gone => false,
+                OpenResult::InUse => false,
+                OpenResult::Gone => {
+                    // The probe enumerates when it comes back.
+                    access_deadline = Instant::now() + ENUMERATION_WAIT;
+                    false
+                }
             };
             if done || elapsed >= self.wait_for_probe {
                 return Ok(result);
@@ -762,6 +768,54 @@ pub(crate) mod tests {
         let result = client.attach_probe(request).await;
         assert!(matches!(result, Ok(AttachResult::Success(_))));
         assert!(lister.hidden_listings.load(Ordering::SeqCst) >= 3);
+    }
+
+    /// Lists the probe after `hidden_listings` lists, and refuses access to the first open.
+    #[derive(Debug)]
+    struct PluggedInLister {
+        probe: BusyLister,
+        hidden_listings: usize,
+        listings: AtomicUsize,
+        opens: AtomicUsize,
+    }
+
+    impl ProbeLister for PluggedInLister {
+        fn open(&self, selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
+            if self.opens.fetch_add(1, Ordering::SeqCst) == 0 {
+                let denied = std::io::ErrorKind::PermissionDenied;
+                return Err(DebugProbeError::Usb(denied.into()));
+            }
+            self.probe.open(selector)
+        }
+
+        fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
+            if self.listings.fetch_add(1, Ordering::SeqCst) < self.hidden_listings {
+                return Vec::new();
+            }
+            self.probe.list_with_access(selector)
+        }
+    }
+
+    /// udev gives access to a probe only after the probe enumerates.
+    #[tokio::test]
+    async fn access_is_awaited_only_for_a_probe_that_was_missing() {
+        for (hidden_listings, succeeds) in [(0, false), (1, true)] {
+            let lister = Arc::new(PluggedInLister {
+                probe: busy_lister(0),
+                hidden_listings,
+                listings: AtomicUsize::new(0),
+                opens: AtomicUsize::new(0),
+            });
+            let request = test_request(&lister.probe, Some(Duration::from_secs(600)));
+            let (server, tx, rx) =
+                RpcApp::create_server_with_lister(16, lister, Arc::default(), HostFiles::Allow);
+            tokio::spawn(server.run());
+            let client = RpcClient::new_local_from_wire(tx, rx);
+
+            let result = client.attach_probe(request).await.unwrap();
+            let attached = matches!(result, AttachResult::Success(_));
+            assert_eq!(attached, succeeds, "{hidden_listings}");
+        }
     }
 
     #[tokio::test]

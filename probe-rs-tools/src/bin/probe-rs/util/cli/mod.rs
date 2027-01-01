@@ -31,7 +31,9 @@ use probe_rs_rpc::probe::{
 use probe_rs_rpc::rtt_client::ScanRegion;
 use probe_rs_rpc::stack_trace::StackTrace;
 use probe_rs_rpc::stack_trace::StackTraceFrame;
-use probe_rs_rpc_client::{HostFiles, RpcClient, SemihostingOptions, SessionInterface};
+use probe_rs_rpc_client::{
+    ClientError, HostFiles, RpcClient, SemihostingOptions, SessionInterface,
+};
 use probe_rs_zephyr::log::Database as ZephyrLogDatabase;
 
 pub(crate) mod format;
@@ -106,10 +108,12 @@ pub async fn attach_request(
         client.load_chip_family(file).await?;
     }
 
+    let waits_for_probe = probe_options.attach_timeout.is_some_and(|t| !t.is_zero());
     let probe = match select_probe(
         client,
         to_wire_device_query(probe_options.probe.into()),
         probe_options.non_interactive,
+        waits_for_probe,
     )
     .await
     {
@@ -189,15 +193,21 @@ async fn print_setup_hints_if_relevant(client: &RpcClient) {
 }
 
 /// Returns the query of one device: `query`, or the choice of the user if `query` selects several.
+/// If `may_be_missing`, `query` can also select none: then the request that uses it waits or fails.
 pub async fn select_probe(
     client: &RpcClient,
     query: DeviceQuery,
     non_interactive: bool,
+    may_be_missing: bool,
 ) -> anyhow::Result<DeviceQuery> {
     use anyhow::Context as _;
     use std::io::Write as _;
 
-    match client.select_probe(query.clone()).await? {
+    let selected = match client.select_probe(query.clone()).await {
+        Err(ClientError::Remote(_)) if may_be_missing => return Ok(query),
+        selected => selected?,
+    };
+    match selected {
         SelectProbeResult::Success(_) => Ok(query),
         SelectProbeResult::MultipleProbes(list) => {
             if non_interactive {
@@ -607,7 +617,47 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rpc::functions::probe::tests::{busy_lister, test_request};
+    use crate::rpc::functions::{HostFiles as ServerFiles, RpcApp};
+    use crate::util::busy_lister::BusyLister;
     use probe_rs_rpc::probe::{UsbLocation, UsbProbeEntry};
+
+    /// Attaches to a probe that is missing from the first lists, and returns the error.
+    async fn attach_to_missing_probe(
+        lister: Arc<BusyLister>,
+        name: Option<&str>,
+        attach_timeout: Option<Duration>,
+    ) -> Option<String> {
+        let (server, tx, rx) = RpcApp::create_server_with_lister(
+            16,
+            lister.clone(),
+            Arc::default(),
+            ServerFiles::Allow,
+        );
+        tokio::spawn(server.run());
+        let client = RpcClient::new_local_from_wire(tx, rx);
+
+        let mut options = ProbeOptions::from(&test_request(&lister, attach_timeout));
+        options.attach_timeout = attach_timeout;
+        options.probe = name.map(|name| name.parse().unwrap());
+        let result = attach_probe(&client, options, None, false).await;
+        result.err().map(|error| format!("{error:?}"))
+    }
+
+    #[tokio::test]
+    async fn attach_timeout_waits_for_a_missing_probe() {
+        let lister = || Arc::new(busy_lister(2).hidden_while_busy());
+        let wait = Some(Duration::from_secs(600));
+
+        assert_eq!(attach_to_missing_probe(lister(), None, wait).await, None);
+
+        let error = attach_to_missing_probe(lister(), None, None).await.unwrap();
+        assert!(error.contains("No connected probes"), "{error}");
+
+        let error = attach_to_missing_probe(lister(), Some("typo"), wait).await;
+        let error = error.unwrap();
+        assert!(error.contains("No device has the name 'typo'"), "{error}");
+    }
 
     fn entry(name: Option<&str>, serial_number: &str, port: u8) -> DebugProbeEntry {
         DebugProbeEntry {

@@ -82,6 +82,7 @@ impl Cmd {
                 &client,
                 to_wire_device_query(self.common.probe.into()),
                 self.common.non_interactive,
+                false,
             )
             .await?;
 

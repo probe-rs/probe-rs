@@ -206,9 +206,10 @@ pub struct ProbeOptions {
     )]
     pub allow_erase_all: bool,
 
-    /// How long to wait for a busy probe, in seconds.
+    /// How long to wait for a busy or missing probe, in seconds.
     ///
-    /// Another process, or another user of the same server, can hold the probe.
+    /// Another process, or another user of the same server, can hold the probe, or
+    /// the probe is not connected yet.
     /// With this option the attach waits for the probe instead of failing
     /// immediately.
     #[arg(
