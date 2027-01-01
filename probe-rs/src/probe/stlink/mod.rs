@@ -154,7 +154,7 @@ impl DebugProbe for StLink<StLinkUsbDevice> {
                 }
             },
             Ordering::Equal | Ordering::Greater => {
-                let (available, _) = self.get_communication_frequencies(self.protocol)?;
+                let available = self.get_communication_frequencies(self.protocol)?;
 
                 let actual_speed_khz = available
                     .into_iter()
@@ -553,11 +553,9 @@ impl<D: StLinkUsb> StLink<D> {
         tracing::debug!("STLink version: {:?}", version);
 
         if self.hw_version >= 3 {
-            let (_, current) = self.get_communication_frequencies(WireProtocol::Swd)?;
-            self.swd_speed_khz = current;
-
-            let (_, current) = self.get_communication_frequencies(WireProtocol::Jtag)?;
-            self.jtag_speed_khz = current;
+            // The probe itself reports the speed of the last session, until it loses power.
+            self.swd_speed_khz = 3_300;
+            self.jtag_speed_khz = 1_777;
         }
 
         Ok(())
@@ -626,11 +624,11 @@ impl<D: StLinkUsb> StLink<D> {
         Ok(())
     }
 
-    /// Returns the current and available communication frequencies (V3 only)
+    /// Returns the available communication frequencies (V3 only)
     fn get_communication_frequencies(
         &mut self,
         protocol: WireProtocol,
-    ) -> Result<(Vec<u32>, u32), StlinkError> {
+    ) -> Result<Vec<u32>, StlinkError> {
         let cmd_proto = if protocol.is_jtag() { 1 } else { 0 };
 
         let mut buf = [0; 52];
@@ -646,13 +644,12 @@ impl<D: StLinkUsb> StLink<D> {
             .map(|chunk| chunk.pread_with::<u32>(0, LE).unwrap())
             .collect::<Vec<u32>>();
 
-        let current = values[1];
         let n = std::cmp::min(values[2], 10) as usize;
 
         values.rotate_left(3);
         values.truncate(n);
 
-        Ok((values, current))
+        Ok(values)
     }
 
     /// Select an AP to use
