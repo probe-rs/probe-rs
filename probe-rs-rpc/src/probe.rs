@@ -178,7 +178,22 @@ impl DebugProbeEntry {
     }
 }
 
-pub type ListProbesResponse = RpcResult<Vec<DebugProbeEntry>>;
+/// The devices that the client may use.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Schema, PartialEq)]
+pub struct ProbeList {
+    pub probes: Vec<DebugProbeEntry>,
+    pub not_connected: Vec<MissingDevice>,
+}
+
+/// A device of the configuration file without a connected probe.
+#[derive(Debug, Serialize, Deserialize, Clone, Schema, PartialEq)]
+pub struct MissingDevice {
+    pub name: String,
+    /// The probe selector in the configuration file.
+    pub selector: String,
+}
+
+pub type ListProbesResponse = RpcResult<ProbeList>;
 
 /// Selects devices of the server. An empty query selects the devices of the configuration file, and
 /// the probes without one.

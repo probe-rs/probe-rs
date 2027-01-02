@@ -1,13 +1,14 @@
 use probe_rs_rpc_client::RpcClient;
 
-use crate::util::cli::describe_entries;
+use crate::util::cli::{describe_entries, name_beside_selector};
 
 #[derive(clap::Parser)]
 pub struct Cmd {}
 
 impl Cmd {
     pub async fn run(self, client: RpcClient) -> anyhow::Result<()> {
-        let probes = client.list_probes().await?;
+        let list = client.list_probes().await?;
+        let probes = list.probes;
 
         if !probes.is_empty() {
             println!("The following debug probes were found:");
@@ -27,6 +28,19 @@ impl Cmd {
                 "Use `--probe <name>` for a device with its settings, or `--probe <selector>` for \
                  the probe with default settings."
             );
+        }
+
+        if !list.not_connected.is_empty() {
+            println!("Not connected:");
+            let lines = list.not_connected.iter().map(|device| {
+                let name = name_beside_selector(&device.name, &device.selector);
+                (name, &device.selector)
+            });
+            let width = lines.clone().map(|(name, _)| name.len()).max();
+            let width = width.unwrap_or_default();
+            for (name, selector) in lines {
+                println!("  {name:width$}  {selector}");
+            }
         }
 
         // Nudge the user about their setup if we found nothing, or found a probe we can't access.
