@@ -8,8 +8,8 @@ use probe_rs::meta::ImageChip;
 use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, Probe, ProbeTransport};
 use probe_rs_rpc::file::ServerPath;
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, ListProbesResponse, SelectProbeRequest, SelectProbeResponse,
-    SelectProbeResult, WireProtocol,
+    AttachRequest, AttachResult, ListProbesResponse, MissingDevice, ProbeList, SelectProbeRequest,
+    SelectProbeResponse, SelectProbeResult, WireProtocol,
 };
 
 use crate::rpc::SharedTargetSerial;
@@ -25,8 +25,16 @@ use crate::util::pwr::power_cycle;
 use probe_rs_rpc::{AttachEndpoint, RpcResult};
 
 pub fn list_probes(ctx: &mut RpcContext, _header: VarHeader, _request: ()) -> ListProbesResponse {
-    let devices = ctx.devices().list();
-    Ok(convert::to_wire_probe_entries(&devices))
+    let found = ctx.devices().list();
+    let missing = ctx.devices().not_connected(&found).into_iter();
+    let to_wire = |(name, probe): (&String, &DebugProbeSelector)| MissingDevice {
+        name: name.clone(),
+        selector: probe.to_string(),
+    };
+    Ok(ProbeList {
+        not_connected: missing.map(to_wire).collect(),
+        probes: convert::to_wire_probe_entries(&found),
+    })
 }
 
 pub async fn select_probe(

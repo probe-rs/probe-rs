@@ -79,7 +79,7 @@ pub(crate) fn render_diagnostics(registry: &Registry, error: OperationError) {
         ),
         OperationError::DeviceNotConnected { .. } | OperationError::UnknownDevice { .. } => (
             error.to_string(),
-            vec!["`probe-rs list` shows the names of the connected devices.".into()],
+            vec!["`probe-rs list` shows the devices of the configuration file.".into()],
         ),
         OperationError::FlashingFailed { source, target, target_spec, .. } => generate_flash_error_hints(registry, source, target, target_spec),
         OperationError::ChipDescriptionNotFound{ .. } => (
