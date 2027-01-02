@@ -902,12 +902,7 @@ impl<D: StLinkUsb> StLink<D> {
 
     // Limit log verbosity to "trace", to avoid spamming the log with read/write operations.
     #[tracing::instrument(level="trace", skip(self, data, apsel), fields(ap=apsel, length= data.len()))]
-    fn read_mem_32bit(
-        &mut self,
-        address: u32,
-        data: &mut [u8],
-        apsel: u8,
-    ) -> Result<(), DebugProbeError> {
+    fn read_mem_32bit(&mut self, address: u32, data: &mut [u8], apsel: u8) -> Result<(), ArmError> {
         // Do not attempt to read if there is no data to read.
         if data.is_empty() {
             return Ok(());
@@ -927,7 +922,7 @@ impl<D: StLinkUsb> StLink<D> {
         );
 
         if !address.is_multiple_of(4) {
-            return Err(DebugProbeError::from(StlinkError::UnalignedAddress));
+            return Err(ArmError::alignment_error(address.into(), 4));
         }
 
         retry_on_wait(|| {
@@ -939,7 +934,8 @@ impl<D: StLinkUsb> StLink<D> {
             )?;
 
             self.get_last_rw_status()
-        })?;
+        })
+        .map_err(DebugProbeError::from)?;
 
         tracing::trace!("Read ok");
 
@@ -947,12 +943,7 @@ impl<D: StLinkUsb> StLink<D> {
     }
 
     #[tracing::instrument(level="trace", skip(self, data, apsel), fields(ap=apsel, length= data.len()))]
-    fn read_mem_16bit(
-        &mut self,
-        address: u32,
-        data: &mut [u8],
-        apsel: u8,
-    ) -> Result<(), DebugProbeError> {
+    fn read_mem_16bit(&mut self, address: u32, data: &mut [u8], apsel: u8) -> Result<(), ArmError> {
         // Do not attempt to read if there is no data to read.
         if data.is_empty() {
             return Ok(());
@@ -968,7 +959,7 @@ impl<D: StLinkUsb> StLink<D> {
         );
 
         if !address.is_multiple_of(2) {
-            return Err(DebugProbeError::from(StlinkError::UnalignedAddress));
+            return Err(ArmError::alignment_error(address.into(), 2));
         }
 
         retry_on_wait(|| {
@@ -980,7 +971,8 @@ impl<D: StLinkUsb> StLink<D> {
             )?;
 
             self.get_last_rw_status()
-        })?;
+        })
+        .map_err(DebugProbeError::from)?;
 
         tracing::trace!("Read ok");
 
@@ -1044,12 +1036,7 @@ impl<D: StLinkUsb> StLink<D> {
         Ok(receive_buffer)
     }
 
-    fn write_mem_32bit(
-        &mut self,
-        address: u32,
-        data: &[u8],
-        apsel: u8,
-    ) -> Result<(), DebugProbeError> {
+    fn write_mem_32bit(&mut self, address: u32, data: &[u8], apsel: u8) -> Result<(), ArmError> {
         // Do not attempt to write if there is no data.
         if data.is_empty() {
             return Ok(());
@@ -1072,7 +1059,7 @@ impl<D: StLinkUsb> StLink<D> {
         );
 
         if !address.is_multiple_of(4) {
-            return Err(DebugProbeError::from(StlinkError::UnalignedAddress));
+            return Err(ArmError::alignment_error(address.into(), 4));
         }
 
         retry_on_wait(|| {
@@ -1084,17 +1071,13 @@ impl<D: StLinkUsb> StLink<D> {
             )?;
 
             self.get_last_rw_status()
-        })?;
+        })
+        .map_err(DebugProbeError::from)?;
 
         Ok(())
     }
 
-    fn write_mem_16bit(
-        &mut self,
-        address: u32,
-        data: &[u8],
-        apsel: u8,
-    ) -> Result<(), DebugProbeError> {
+    fn write_mem_16bit(&mut self, address: u32, data: &[u8], apsel: u8) -> Result<(), ArmError> {
         // Do not attempt to write if there is no data.
         if data.is_empty() {
             return Ok(());
@@ -1112,7 +1095,7 @@ impl<D: StLinkUsb> StLink<D> {
         );
 
         if !address.is_multiple_of(2) {
-            return Err(DebugProbeError::from(StlinkError::UnalignedAddress));
+            return Err(ArmError::alignment_error(address.into(), 2));
         }
 
         retry_on_wait(|| {
@@ -1124,7 +1107,8 @@ impl<D: StLinkUsb> StLink<D> {
             )?;
 
             self.get_last_rw_status()
-        })?;
+        })
+        .map_err(DebugProbeError::from)?;
 
         Ok(())
     }
@@ -1284,9 +1268,6 @@ pub enum StlinkError {
 
     /// The probe does not support multidrop SWD.
     MultidropNotSupported,
-
-    /// Attempted unaligned access.
-    UnalignedAddress,
 
     /// The firmware on the probe is outdated, and not supported by probe-rs. The minimum supported firmware version is {0}.
     /// Use the ST-Link updater utility to update your probe firmware.
