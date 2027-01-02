@@ -182,8 +182,15 @@ impl DebugProbeEntry {
 #[derive(Debug, Default, Serialize, Deserialize, Clone, Schema, PartialEq)]
 pub struct ProbeList {
     pub probes: Vec<DebugProbeEntry>,
-    /// The named devices without a connected probe.
-    pub not_connected: Vec<String>,
+    pub not_connected: Vec<MissingDevice>,
+}
+
+/// A device of the configuration file without a connected probe.
+#[derive(Debug, Serialize, Deserialize, Clone, Schema, PartialEq)]
+pub struct MissingDevice {
+    pub name: String,
+    /// The probe selector in the configuration file.
+    pub selector: String,
 }
 
 pub type ListProbesResponse = RpcResult<ProbeList>;

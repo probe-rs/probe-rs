@@ -31,7 +31,12 @@ impl Cmd {
         }
 
         if !list.not_connected.is_empty() {
-            println!("Not connected: {}", list.not_connected.join(", "));
+            println!("Not connected:");
+            let width = list.not_connected.iter().map(|device| device.name.len());
+            let width = width.max().unwrap_or_default();
+            for device in &list.not_connected {
+                println!("  {:width$}  {}", device.name, device.selector);
+            }
         }
 
         // Nudge the user about their setup if we found nothing, or found a probe we can't access.

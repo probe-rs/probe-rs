@@ -186,17 +186,18 @@ impl DeviceFinder {
         found
     }
 
-    /// The names that `access` allows but that have no connected probe. `found` is the result of
-    /// [`list`](Self::list).
-    pub fn not_connected(&self, found: &[Device]) -> Vec<String> {
+    /// The name and the selector of each device that `access` allows but that has no connected
+    /// probe. `found` is the result of [`list`](Self::list).
+    pub fn not_connected(&self, found: &[Device]) -> Vec<(&String, &DebugProbeSelector)> {
         let is_found = |name: &String| {
             found
                 .iter()
                 .any(|device| device.name.as_ref() == Some(name))
         };
-        let mut missing = self.devices.0.clone();
-        missing.retain(|name, device| !is_found(name) && self.access.allows(&device.probe));
-        missing.into_keys().collect()
+        let devices = self.devices.0.iter().map(|(name, d)| (name, &d.probe));
+        devices
+            .filter(|(name, probe)| !is_found(name) && self.access.allows(probe))
+            .collect()
     }
 
     /// The reason why `query` selects no device. A device that `access` does not allow is unknown, so
@@ -521,7 +522,11 @@ pub(crate) mod tests {
         let finder = finder(vec![probe(1, "A", 1)], devices);
 
         let found = finder.list();
-        assert_eq!(finder.not_connected(&found), ["gone"]);
+        let missing = finder.not_connected(&found);
+        let missing = missing
+            .iter()
+            .map(|(name, probe)| format!("{name} {probe}"));
+        assert_eq!(missing.collect::<Vec<_>>(), ["gone 0012:0002"]);
 
         let access = ProbeAccess::Allow(vec!["0012:0001".to_owned().try_into().unwrap()]);
         let limited = finder.with_access(access);

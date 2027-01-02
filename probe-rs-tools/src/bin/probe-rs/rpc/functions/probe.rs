@@ -8,7 +8,7 @@ use probe_rs::meta::ImageChip;
 use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, Probe, ProbeTransport};
 use probe_rs_rpc::file::ServerPath;
 use probe_rs_rpc::probe::{
-    AttachRequest, AttachResult, ListProbesResponse, ProbeList, SelectProbeRequest,
+    AttachRequest, AttachResult, ListProbesResponse, MissingDevice, ProbeList, SelectProbeRequest,
     SelectProbeResponse, SelectProbeResult, WireProtocol,
 };
 
@@ -26,8 +26,13 @@ use probe_rs_rpc::{AttachEndpoint, RpcResult};
 
 pub fn list_probes(ctx: &mut RpcContext, _header: VarHeader, _request: ()) -> ListProbesResponse {
     let found = ctx.devices().list();
+    let missing = ctx.devices().not_connected(&found).into_iter();
+    let to_wire = |(name, probe): (&String, &DebugProbeSelector)| MissingDevice {
+        name: name.clone(),
+        selector: probe.to_string(),
+    };
     Ok(ProbeList {
-        not_connected: ctx.devices().not_connected(&found),
+        not_connected: missing.map(to_wire).collect(),
         probes: convert::to_wire_probe_entries(&found),
     })
 }
