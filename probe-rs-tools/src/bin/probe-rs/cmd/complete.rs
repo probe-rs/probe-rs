@@ -27,8 +27,9 @@ pub struct Cmd {
 impl Cmd {
     /// Run the correct subcommand.
     pub fn run(&self, devices: &DeviceFinder) -> Result<()> {
-        let shell = Shell::from_env()
-            .or(self.shell)
+        let shell = self
+            .shell
+            .or_else(Shell::from_env)
             .ok_or_else(|| anyhow!("The current shell could not be determined. Please specify a shell with the --shell argument."))?;
 
         match &self.kind {
@@ -36,7 +37,7 @@ impl Cmd {
                 self.install(shell, *manual)?;
             }
             CompleteKind::ProbeList { input } => {
-                self.probe_list(devices, input)?;
+                self.probe_list(devices, input, shell)?;
             }
             CompleteKind::ChipList { input } => {
                 self.chips_list(input)?;
@@ -58,7 +59,7 @@ impl Cmd {
         let mut script = Vec::<u8>::new();
         generate(shell, &mut command, name, &mut script);
         let mut script = String::from_utf8_lossy(&script).to_string();
-        inject_dynamic_completions(shell, name, &mut script)?;
+        inject_dynamic_completions(shell, &mut script)?;
 
         let file_name = shell.file_name(BIN_NAME);
 
@@ -91,8 +92,8 @@ impl Cmd {
     }
 
     /// List all the found probes in a format the shell autocompletion understands.
-    fn probe_list(&self, devices: &DeviceFinder, input: &str) -> Result<()> {
-        println!("{}", list_probes(devices, input)?);
+    fn probe_list(&self, devices: &DeviceFinder, input: &str, shell: Shell) -> Result<()> {
+        println!("{}", list_probes(devices, input, shell)?);
         Ok(())
     }
 
@@ -147,29 +148,45 @@ pub fn list_chips(starts_with: &str) -> Result<String> {
 /// Lists all the probes that are available for autocompletion to read.
 /// This are all the probes that are currently connected.
 ///
-/// Output will be one line per probe and print the probe selector and the full name.
-pub fn list_probes(devices: &DeviceFinder, starts_with: &str) -> Result<String> {
+/// Output will be one line per probe and print the probe selector. In zsh, the full name follows as the
+/// description of the value.
+pub fn list_probes(devices: &DeviceFinder, starts_with: &str, shell: Shell) -> Result<String> {
     let mut output = String::new();
     let devices = devices.find(None);
     for entry in devices.iter().flat_map(Device::entries) {
         let probe = &entry.info;
-        if probe.identifier.starts_with(starts_with) {
-            let selector = probe.transport.to_string().replace(':', "\\:");
-            writeln!(&mut output, "{selector}B[{id}B]", id = probe.identifier)?;
+        let selector = probe.transport.to_string();
+        if !selector.starts_with(starts_with) {
+            continue;
+        }
+        if shell == Shell::Zsh {
+            let selector = escape_zsh_value(&selector);
+            let description = escape_zsh_value(&probe.identifier);
+            writeln!(output, "{selector}[{description}]")?;
+        } else {
+            writeln!(output, "{selector}")?;
         }
     }
     Ok(output)
 }
 
+/// Escapes the characters that separate the parts of an argument of zsh's `_values`.
+fn escape_zsh_value(text: &str) -> String {
+    let mut escaped = String::new();
+    for c in text.chars() {
+        if matches!(c, '\\' | ':' | '[' | ']') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped
+}
+
 /// Inject the dynamic completion portion.
-fn inject_dynamic_completions(
-    shell: Shell,
-    name: &str,
-    script: &mut String,
-) -> Result<(), anyhow::Error> {
+fn inject_dynamic_completions(shell: Shell, script: &mut String) -> Result<(), anyhow::Error> {
     match shell {
         Shell::Zsh => {
-            inject_dynamic_zsh_script(script, name)?;
+            inject_dynamic_zsh_script(script);
         }
         Shell::Bash => {
             inject_dynamic_bash_script(script)?;
@@ -181,6 +198,9 @@ fn inject_dynamic_completions(
 
 /// Inject the dynamic completion portion of the bash script.
 fn inject_dynamic_bash_script(script: &mut String) -> Result<(), anyhow::Error> {
+    // clap_complete gives a command with a hyphen in its name two different identifiers, so that no
+    // subcommand is completed.
+    *script = script.replace("probe__subcmd__rs", "probe__rs");
     dynamic_complete_bash_attribute(script, "chip-list", r#"\-\-chip"#)?;
     dynamic_complete_bash_attribute(script, "probe-list", r#"\-\-probe"#)?;
     Ok(())
@@ -196,23 +216,26 @@ fn dynamic_complete_bash_attribute(
         r#"(?s)({arg}\)\n *COMPREPLY=\(\$\()compgen \-f( "\$\{{cur\}}"\)\))"#
     ))?;
     *script = re
-        .replace_all(script, &format!(r#"${{1}}{BIN_NAME} complete {command}$2"#))
+        .replace_all(
+            script,
+            &format!(r#"${{1}}{BIN_NAME} complete --shell bash {command}$2"#),
+        )
         .into();
     Ok(())
 }
 
 /// Inject the dynamic completion portion of the ZSH script.
-fn inject_dynamic_zsh_script(script: &mut String, name: &str) -> Result<(), anyhow::Error> {
-    let re = regex::Regex::new(&format!(r#"(_{name} "\$@")"#))?;
-    let inject = format!(
+fn inject_dynamic_zsh_script(script: &mut String) {
+    let functions = format!(
         "{}\n{}",
         dynamic_complete_zsh_attribute("chip_list", "chip-list"),
         dynamic_complete_zsh_attribute("probe_list", "probe-list")
     );
-    *script = re.replace_all(script, format!("{inject}\n$1")).into();
-    replace_zsh_complete_types(script, "PROBE_SELECTOR", "probe_list")?;
-    replace_zsh_complete_types(script, "CHIP", "chip_list")?;
-    Ok(())
+    // A sourced script runs only the other branch of this `if`.
+    let start = r#"if [ "$funcstack[1]""#;
+    *script = script.replace(start, &format!("{functions}\n{start}"));
+    replace_zsh_complete_types(script, "PROBE", "probe_list");
+    replace_zsh_complete_types(script, "CHIP", "chip_list");
 }
 
 /// Injects a ZSH function for listing all possible values for a selector value.
@@ -222,23 +245,18 @@ fn dynamic_complete_zsh_attribute(fn_name: &str, command: &str) -> String {
     format!(
         r#"(( $+functions[_{BIN_NAME}_{fn_name}] )) ||
         _{BIN_NAME}_{fn_name}() {{
-            array_of_lines=("$${{(@f)$$({BIN_NAME} complete zsh {command} "" )}}")
-            _values 'flags' $$array_of_lines
+            array_of_lines=("${{(@f)$({BIN_NAME} complete --shell zsh {command} "" )}}")
+            [[ -n "$array_of_lines" ]] && _values 'flags' $array_of_lines
         }}"#
     )
 }
 
 /// Replaces the flag selectors with the functions injected with [`dynamic_complete_zsh_attribute`].
-fn replace_zsh_complete_types(
-    script: &mut String,
-    selector: &str,
-    fn_name: &str,
-) -> Result<(), anyhow::Error> {
-    let re = regex::Regex::new(&format!("({selector}: )"))?;
-    *script = re
-        .replace_all(script, format!("{selector}:_{BIN_NAME}_{fn_name}"))
-        .into();
-    Ok(())
+fn replace_zsh_complete_types(script: &mut String, selector: &str, fn_name: &str) {
+    *script = script.replace(
+        &format!(":{selector}:_default"),
+        &format!(":{selector}:_{BIN_NAME}_{fn_name}"),
+    );
 }
 
 trait ShellExt {
@@ -255,13 +273,14 @@ impl ShellExt for Zsh {
             return Ok(());
         };
 
-        let path = dir.home_dir().join(".zfunc/").join(file_name);
+        let zfunc = dir.home_dir().join(".zfunc");
+        let path = zfunc.join(file_name);
         write_script(&path, script)?;
         use std::io::Write;
 
         // Check if .zfunc is in FPATH
         if let Ok(fpath) = std::env::var("FPATH")
-            && !fpath.split(':').any(|p| p == path.to_str().unwrap())
+            && !fpath.split(':').any(|p| Path::new(p) == zfunc)
         {
             let zshrc_path = dir.home_dir().join(".zshrc");
             let export_cmd = r#"
@@ -384,42 +403,78 @@ fn write_script(path: &Path, script: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpc::functions::ProbeAccess;
-    use probe_rs::integration::{FakeProbeFactory, ProbeLister};
-    use probe_rs::probe::list::ProbeListItem;
-    use probe_rs::probe::{DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe};
-    use std::sync::Arc;
+    use crate::util::devices::tests::{finder, probe};
+    use std::collections::BTreeSet;
+    use std::thread::Builder;
 
-    /// Lists one probe with two interfaces, and one without an interface number.
-    #[derive(Debug)]
-    struct InterfacesLister;
+    #[test]
+    fn probes_are_completed_with_their_interface() {
+        let probes = [("A", Some(2)), ("A", Some(5)), ("B", None)];
+        let probes = probes.map(|(serial, interface)| probe(1, serial, interface));
+        let devices = finder(probes.to_vec(), "");
+        let complete = |input| list_probes(&devices, input, Shell::Bash).unwrap();
 
-    impl ProbeLister for InterfacesLister {
-        fn open(&self, _selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
-            unreachable!()
-        }
+        assert_eq!(complete(""), "0012:0001-2:A\n0012:0001-5:A\n0012:0001:B\n");
+        assert_eq!(complete("0012:0001-5"), "0012:0001-5:A\n");
+    }
 
-        fn list_with_access(&self, _selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
-            let probe = |serial_number: &str, interface| {
-                let serial_number = Some(serial_number.to_owned());
-                let factory = &FakeProbeFactory;
-                DebugProbeInfo::new("Mock", 0x12, 0x23, serial_number, factory, interface, false)
-            };
-            let probes = [probe("A", Some(2)), probe("A", Some(5)), probe("B", None)];
-            probes.map(ProbeListItem::accessible).to_vec()
+    #[test]
+    fn zsh_gets_escaped_selectors_with_a_description() {
+        let mut probe = probe(1, "[A]", None);
+        probe.identifier = "Mock: [1]".to_owned();
+        let devices = finder(vec![probe], "");
+
+        let completions = list_probes(&devices, "", Shell::Zsh).unwrap();
+        assert_eq!(completions.trim_end(), r"0012\:0001\:\[A\][Mock\: \[1\]]");
+    }
+
+    fn script(shell: Shell) -> String {
+        // The command line needs more stack than a test thread has.
+        let generate_script = move || {
+            let mut script = Vec::new();
+            generate(shell, &mut Cli::command(), BIN_NAME, &mut script);
+            let mut script = String::from_utf8(script).unwrap();
+            inject_dynamic_completions(shell, &mut script).unwrap();
+            script
+        };
+        let thread = Builder::new().stack_size(16 << 20).spawn(generate_script);
+        thread.unwrap().join().unwrap()
+    }
+
+    #[test]
+    fn the_zsh_script_completes_probes_and_chips() {
+        let script = script(Shell::Zsh);
+        for (option, command) in [("PROBE", "probe"), ("CHIP", "chip")] {
+            assert!(script.contains(&format!(":{option}:_probe-rs_{command}_list")));
+            assert!(!script.contains(&format!(":{option}:_default")));
+
+            // The functions exist also if the script is sourced.
+            let (top_level, _) = script.split_once("if [ \"$funcstack[1]\"").unwrap();
+            assert!(top_level.contains(&format!("_probe-rs_{command}_list() {{")));
         }
     }
 
     #[test]
-    fn probes_are_completed_with_their_interface() {
-        let devices =
-            DeviceFinder::new(Arc::new(InterfacesLister), Arc::default(), ProbeAccess::All);
-        let completions = list_probes(&devices, "").unwrap();
-        let selectors = completions
-            .lines()
-            .map(|line| line.split_once("B[").unwrap().0);
+    fn the_bash_script_completes_the_options_of_subcommands() {
+        let script = script(Shell::Bash);
+        let info = "probe__rs__subcmd__info";
+        assert!(script.contains(&format!("cmd=\"{info}\"")));
+        assert!(script.contains(&format!("\n        {info})")));
+    }
 
-        let expected = [r"0012\:0023-2\:A", r"0012\:0023-5\:A", r"0012\:0023\:B"];
-        assert_eq!(selectors.collect::<Vec<_>>(), expected);
+    #[test]
+    fn the_scripts_call_valid_commands() {
+        let calls = [Shell::Bash, Shell::Zsh].map(script).concat();
+        let calls = regex::Regex::new(r#"\$\(probe-rs (complete .*?) ""#)
+            .unwrap()
+            .captures_iter(&calls)
+            .map(|call| call[1].to_owned())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(calls.len(), 4);
+        for call in calls {
+            let arguments = call.split(' ').skip(1).chain([""]);
+            let command = Cmd::command().no_binary_name(true);
+            assert!(command.try_get_matches_from(arguments).is_ok(), "{call}");
+        }
     }
 }
