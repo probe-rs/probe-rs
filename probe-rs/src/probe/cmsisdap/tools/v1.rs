@@ -8,7 +8,7 @@ use crate::probe::{
         commands::{CmsisDapError, DEFAULT_USB_TIMEOUT},
     },
     list::ProbeListItem,
-    usb_util::list_usb_devices,
+    usb_util::{hid_devices, list_usb_devices},
 };
 use hidapi::HidApi;
 
@@ -19,12 +19,12 @@ pub(super) fn list_hid_only_devices(probes: &mut Vec<ProbeListItem>) {
         probes.len()
     );
 
-    let Ok(api) = HidApi::new() else {
+    let Ok(hid_devices) = hid_devices() else {
         return;
     };
 
     let usb_devices = usb_devices();
-    let candidates = api.device_list().filter_map(|device| {
+    let candidates = hid_devices.iter().filter_map(|device| {
         get_cmsisdap_hid_info(device).filter(|_| hid_interface_qualifies(device, &usb_devices))
     });
     for info in candidates {

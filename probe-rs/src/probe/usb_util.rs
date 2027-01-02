@@ -17,16 +17,21 @@ thread_local! {
 
     /// The USB serial ports that the [`DeviceSnapshot`] of this thread holds.
     static USB_SERIAL_PORTS: RefCell<Option<Vec<UsbSerialPort>>> = const { RefCell::new(None) };
+
+    /// The HID devices that the [`DeviceSnapshot`] of this thread holds.
+    #[cfg(feature = "cmsisdap_v1")]
+    static HID_DEVICES: RefCell<Option<Vec<hidapi::DeviceInfo>>> = const { RefCell::new(None) };
 }
 
-/// A snapshot of the USB devices and USB serial ports on the system.
+/// A snapshot of the USB devices, USB serial ports and HID devices on the system.
 ///
-/// Until it is dropped, [`list_usb_devices`] and [`usb_serial_ports`] return the same devices
-/// to every caller on this thread.
+/// Until it is dropped, [`list_usb_devices`], [`usb_serial_ports`] and `hid_devices` return the
+/// same devices to every caller on this thread.
 pub(crate) struct DeviceSnapshot(());
 
 impl DeviceSnapshot {
-    /// Lists the USB devices. The first call to [`usb_serial_ports`] lists the serial ports.
+    /// Lists the USB devices. The first call to [`usb_serial_ports`] lists the serial ports, and
+    /// the first call to `hid_devices` the HID devices.
     pub(crate) fn take() -> Self {
         // If listing fails, each caller of `list_usb_devices` lists again and reports the error.
         if let Ok(devices) = nusb::list_devices().wait() {
@@ -40,6 +45,8 @@ impl Drop for DeviceSnapshot {
     fn drop(&mut self) {
         USB_DEVICES.set(None);
         USB_SERIAL_PORTS.set(None);
+        #[cfg(feature = "cmsisdap_v1")]
+        HID_DEVICES.set(None);
     }
 }
 
@@ -318,6 +325,24 @@ pub(crate) fn usb_serial_ports() -> Result<Vec<UsbSerialPort>, serialport::Error
     }
 
     Ok(ports)
+}
+
+/// Lists the HID devices.
+#[cfg(feature = "cmsisdap_v1")]
+pub(crate) fn hid_devices() -> hidapi::HidResult<Vec<hidapi::DeviceInfo>> {
+    if let Some(devices) = HID_DEVICES.with_borrow(Clone::clone) {
+        return Ok(devices);
+    }
+
+    let api = hidapi::HidApi::new()?;
+    let devices: Vec<_> = api.device_list().cloned().collect();
+
+    // Keep the devices only while there is a snapshot to clear them.
+    if USB_DEVICES.with_borrow(Option::is_some) {
+        HID_DEVICES.set(Some(devices.clone()));
+    }
+
+    Ok(devices)
 }
 
 /// Selects USB serial ports. A `None` field matches all ports.
