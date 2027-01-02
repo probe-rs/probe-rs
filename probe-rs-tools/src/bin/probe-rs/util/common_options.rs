@@ -5,6 +5,8 @@ use std::{
 };
 
 use super::cargo::ArtifactError;
+use crate::rpc::functions::probe::convert::to_wire_probe_entries;
+use crate::util::cli::describe_entries;
 use crate::util::devices::{Device, DeviceFinder, list_entries};
 use crate::util::parse_u64;
 use probe_rs::{
@@ -13,8 +15,8 @@ use probe_rs::{
     flashing::{FileDownloadError, FlashError},
     meta::ImageChipError,
     probe::{
-        DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe, ProbeCreationError,
-        WireProtocol, list::Accessibility,
+        DebugProbeError, DebugProbeSelector, Probe, ProbeCreationError, WireProtocol,
+        list::Accessibility,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -318,17 +320,17 @@ impl<'r> LoadedProbeOptions<'r> {
     fn find_device(
         &mut self,
         devices: &DeviceFinder,
-        select: impl FnOnce(&[DebugProbeInfo]) -> Result<Option<usize>, OperationError>,
+        select: impl FnOnce(&[Device]) -> Result<Option<usize>, OperationError>,
     ) -> Result<Device, OperationError> {
         let mut found = devices.find(self.2.as_ref().or(self.0.probe.as_ref()));
         if found.len() > 1 {
-            let list = list_entries(&found);
+            let list = list_entries(found);
             if self.0.non_interactive {
                 return Err(OperationError::MultipleProbesFound { list });
             }
             let index = select(&list)?;
             let index = index.ok_or(OperationError::NoProbesFound)?;
-            self.2 = Some(DebugProbeSelector::from(&list[index]));
+            self.2 = Some(DebugProbeSelector::from(list[index].probe()));
             // The choice can name another driver than the preferred one.
             found = devices.find(self.2.as_ref());
         }
@@ -596,8 +598,8 @@ pub enum OperationError {
     #[error("Failed to open the debug probe.")]
     FailedToOpenProbe(#[from] DebugProbeError),
 
-    #[error("{} probes were found: {}", .list.len(), print_list(.list))]
-    MultipleProbesFound { list: Vec<DebugProbeInfo> },
+    #[error("{} probes were found: {}", .list.len(), print_device_list(.list))]
+    MultipleProbesFound { list: Vec<Device> },
 
     #[error("The flashing procedure failed for '{path}'.")]
     FlashingFailed {
@@ -685,12 +687,8 @@ fn setup_hint_warranted(error: &OperationError, devices: &DeviceFinder) -> bool 
 
 /// Lets the user choose one of `list` on the terminal. Returns `None` for an index that is not in
 /// the list.
-fn select_interactively(list: &[DebugProbeInfo]) -> Result<Option<usize>, OperationError> {
-    eprintln!("Available Probes:");
-    for (i, item) in list.iter().enumerate() {
-        eprintln!("{i}: {item}");
-    }
-
+fn select_interactively(list: &[Device]) -> Result<Option<usize>, OperationError> {
+    eprintln!("Available Probes:{}", print_device_list(list));
     eprint!("Selection: ");
     std::io::stderr().flush().unwrap();
 
@@ -706,12 +704,13 @@ fn select_interactively(list: &[DebugProbeInfo]) -> Result<Option<usize>, Operat
     Ok((index < list.len()).then_some(index))
 }
 
-/// Used in errors it can print a list of items.
-fn print_list(list: &[impl std::fmt::Display]) -> String {
+/// Formats each way to open the devices of `list` on its own line.
+fn print_device_list(list: &[Device]) -> String {
     let mut output = String::new();
 
-    for (i, entry) in list.iter().enumerate() {
-        output.push_str(&format!("\n    {}. {}", i + 1, entry));
+    let entries = to_wire_probe_entries(list);
+    for (i, entry) in describe_entries(&entries).iter().enumerate() {
+        output.push_str(&format!("\n    [{i}]: {entry}"));
     }
 
     output
@@ -815,8 +814,8 @@ mod tests {
             options.non_interactive = false;
             let mut options = options.load(&mut registry).unwrap();
 
-            let select = |list: &[DebugProbeInfo]| {
-                assert_eq!(list, probes);
+            let select = |list: &[Device]| {
+                assert!(list.iter().map(Device::probe).eq(&probes));
                 Ok(Some(index))
             };
             let device = options.find_device(&devices, select).unwrap();

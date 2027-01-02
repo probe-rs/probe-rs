@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// Settings of a device. A `None` field keeps the default.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct DeviceSettings {
+pub struct DeviceConfig {
     /// The protocol speed in kHz, if the command does not set it.
     pub speed: Option<u32>,
     /// The wire protocol, if the command does not set it.
@@ -158,7 +158,7 @@ where
         .transpose()
 }
 
-impl DeviceSettings {
+impl DeviceConfig {
     /// Applies the settings to `probe`. Call this before attach.
     pub fn apply(&self, probe: &mut Probe) -> Result<(), DebugProbeError> {
         if let Some(driver) = &self.driver {
@@ -193,7 +193,7 @@ mod tests {
     use probe_rs::probe::ftdi::{FtdiSwdConfig, PinLevel, SwdioWiring};
     use std::collections::BTreeMap;
 
-    fn parse(toml: &str) -> Option<DeviceSettings> {
+    fn parse(toml: &str) -> Option<DeviceConfig> {
         Figment::from(Toml::string(toml)).extract().ok()
     }
 

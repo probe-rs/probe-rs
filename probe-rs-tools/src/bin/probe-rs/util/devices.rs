@@ -8,13 +8,14 @@ use probe_rs::probe::{
 };
 
 use crate::rpc::functions::ProbeAccess;
-use crate::util::device_settings::DeviceSettings;
-use crate::util::probe_config::ProbeConfigs;
+use crate::util::device_config::DeviceConfig;
+
+pub use crate::util::probe_config::Devices;
 
 /// One target of a connected probe.
 #[derive(Debug, Clone)]
 pub struct Device {
-    pub settings: DeviceSettings,
+    pub config: DeviceConfig,
     /// The ways to reach the target, the preferred one first. Never empty.
     entries: Vec<ProbeListItem>,
 }
@@ -30,29 +31,39 @@ impl Device {
     }
 }
 
-/// Returns the probes as each of their drivers lists them, so that the user can choose the driver.
-pub fn list_entries(devices: &[Device]) -> Vec<DebugProbeInfo> {
-    let entries = devices.iter().flat_map(Device::entries);
-    entries.map(|entry| entry.info.clone()).collect()
+/// Returns one device for each driver that lists a probe, so that the user can choose the driver.
+pub fn list_entries(devices: Vec<Device>) -> Vec<Device> {
+    let mut list = Vec::new();
+    for mut device in devices {
+        let others = device.entries.split_off(1);
+        let others = others.into_iter().map(|entry| Device {
+            config: device.config.clone(),
+            entries: vec![entry],
+        });
+        let others = others.collect::<Vec<_>>();
+        list.push(device);
+        list.extend(others);
+    }
+    list
 }
 
 /// Finds and opens the devices that `access` allows.
 #[derive(Clone, Debug)]
 pub struct DeviceFinder {
     lister: Arc<dyn ProbeLister + Send + Sync>,
-    configs: Arc<ProbeConfigs>,
+    devices: Arc<Devices>,
     access: ProbeAccess,
 }
 
 impl DeviceFinder {
     pub fn new(
         lister: Arc<dyn ProbeLister + Send + Sync>,
-        configs: Arc<ProbeConfigs>,
+        devices: Arc<Devices>,
         access: ProbeAccess,
     ) -> Self {
         Self {
             lister,
-            configs,
+            devices,
             access,
         }
     }
@@ -71,8 +82,8 @@ impl DeviceFinder {
         targets
             .map(|entries| {
                 let selector = DebugProbeSelector::from(&entries[0].info);
-                let settings = self.configs.resolve(&selector);
-                Device { settings, entries }
+                let config = self.devices.resolve(&selector);
+                Device { config, entries }
             })
             .collect()
     }
@@ -81,7 +92,7 @@ impl DeviceFinder {
     pub fn open(&self, device: &Device) -> Result<Probe, DebugProbeError> {
         let selector = DebugProbeSelector::from(device.probe());
         let mut probe = self.lister.open(&selector)?;
-        device.settings.apply(&mut probe)?;
+        device.config.apply(&mut probe)?;
         Ok(probe)
     }
 

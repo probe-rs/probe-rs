@@ -19,7 +19,7 @@ use crate::util::common_options::{
     LoadedProbeOptions, OPEN_RETRY_INTERVAL, OperationError, ProbeOptions, is_access_denied,
     probe_may_become_available,
 };
-use crate::util::device_settings::SerialConfig;
+use crate::util::device_config::SerialConfig;
 use crate::util::devices::{Device, DeviceFinder, list_entries};
 use crate::util::pwr::power_cycle;
 use probe_rs_rpc::{AttachEndpoint, RpcResult};
@@ -303,7 +303,7 @@ pub(super) async fn find_device(
 
     if devices.len() > 1 {
         return Err(OperationError::MultipleProbesFound {
-            list: list_entries(&devices),
+            list: list_entries(devices),
         }
         .into());
     }
@@ -353,7 +353,7 @@ fn attach_once(
     };
 
     if open_serial {
-        let config = &device.settings.serial;
+        let config = &device.config.serial;
         // Open the serial port before attach, so that it receives the output after a reset.
         target_serial.get_or_init(|| open_target_serial(&mut probe, config));
     }
@@ -812,7 +812,7 @@ pub(crate) mod convert {
     use probe_rs_rpc::probe::{CJtagActivation, DebugProbeEntry};
 
     /// Returns an entry for each way to open the devices.
-    pub(super) fn to_wire_probe_entries(devices: &[Device]) -> Vec<DebugProbeEntry> {
+    pub(crate) fn to_wire_probe_entries(devices: &[Device]) -> Vec<DebugProbeEntry> {
         devices
             .iter()
             .flat_map(|device| device.entries().iter().cloned())

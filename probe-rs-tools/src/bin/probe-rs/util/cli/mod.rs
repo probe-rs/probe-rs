@@ -231,16 +231,9 @@ pub async fn select_probe(
                 .parse::<usize>()
                 .context("Failed to parse probe index")?;
 
-            let probe = list
-                .get(probe_idx)
-                .ok_or_else(|| anyhow::anyhow!("Probe not found"))?;
-
-            match client.select_probe(Some(probe.selector())).await? {
-                SelectProbeResult::Success(probe) => Ok(probe),
-                SelectProbeResult::MultipleProbes(_) => {
-                    anyhow::bail!("Did not expect multiple probes")
-                }
-            }
+            list.into_iter()
+                .nth(probe_idx)
+                .ok_or_else(|| anyhow::anyhow!("Probe not found"))
         }
     }
 }

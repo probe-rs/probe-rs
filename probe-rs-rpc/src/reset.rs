@@ -35,7 +35,7 @@ pub enum ResetMethod {
 pub struct ResetTargetRequest {
     /// How to open the probe. `resume_target` is not used.
     pub attach: AttachRequest,
-    /// Overrides `reset_line_connected` of the probe settings, but `Pin` fails if it is false.
+    /// Overrides `reset_line_connected` of the device settings, but `Pin` fails if it is false.
     pub method: Option<ResetMethod>,
     /// The core that a core reset resets.
     pub core: u32,

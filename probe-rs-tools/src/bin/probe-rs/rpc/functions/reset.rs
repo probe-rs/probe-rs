@@ -68,7 +68,7 @@ async fn reset_target_impl(
     if request.attach.cycle_power
         && let Some(device) = find_device(&ctx, &selector).await?
     {
-        reset_method(request.method, device.settings.reset_line_connected)?;
+        reset_method(request.method, device.config.reset_line_connected)?;
     }
 
     let attempt = {
@@ -90,7 +90,7 @@ fn reset_once(
     method: Option<ResetMethod>,
     core: usize,
 ) -> RpcResult<Result<(), OpenFailure>> {
-    let method = reset_method(method, device.settings.reset_line_connected)?;
+    let method = reset_method(method, device.config.reset_line_connected)?;
     let ignores_connect_under_reset =
         method == ResetMethod::Pin && probe_options.connect_under_reset;
     if method == ResetMethod::Pin {
@@ -174,7 +174,7 @@ fn pulse_reset(probe: &mut Probe) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Selects the reset method. `method` overrides the probe settings, but a line that the settings
+/// Selects the reset method. `method` overrides the device settings, but a line that the settings
 /// call unconnected cannot be pulsed.
 fn reset_method(
     method: Option<ResetMethod>,
@@ -182,7 +182,7 @@ fn reset_method(
 ) -> Result<ResetMethod, &'static str> {
     match (method, reset_line_connected) {
         (Some(ResetMethod::Pin), Some(false)) => {
-            Err("`reset_line_connected` is false in the probe settings")
+            Err("`reset_line_connected` is false in the device settings")
         }
         (Some(method), _) => Ok(method),
         (None, Some(true)) => Ok(ResetMethod::Pin),
