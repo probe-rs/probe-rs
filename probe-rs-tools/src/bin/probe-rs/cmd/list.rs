@@ -1,6 +1,6 @@
 use probe_rs_rpc_client::RpcClient;
 
-use crate::util::cli::describe_entries;
+use crate::util::cli::{describe_entries, name_beside_selector};
 
 #[derive(clap::Parser)]
 pub struct Cmd {}
@@ -32,10 +32,14 @@ impl Cmd {
 
         if !list.not_connected.is_empty() {
             println!("Not connected:");
-            let width = list.not_connected.iter().map(|device| device.name.len());
-            let width = width.max().unwrap_or_default();
-            for device in &list.not_connected {
-                println!("  {:width$}  {}", device.name, device.selector);
+            let lines = list.not_connected.iter().map(|device| {
+                let name = name_beside_selector(&device.name, &device.selector);
+                (name, &device.selector)
+            });
+            let width = lines.clone().map(|(name, _)| name.len()).max();
+            let width = width.unwrap_or_default();
+            for (name, selector) in lines {
+                println!("  {name:width$}  {selector}");
             }
         }
 

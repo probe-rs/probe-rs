@@ -254,9 +254,7 @@ pub fn describe_entries(entries: &[DebugProbeEntry]) -> Vec<String> {
     fn name(entry: &DebugProbeEntry) -> &str {
         match &entry.name {
             None => "(defaults)",
-            // The entry already shows its selector.
-            Some(name) if *name == entry.transport.to_string() => "(configured)",
-            Some(name) => name.as_str(),
+            Some(name) => name_beside_selector(name, &entry.transport.to_string()),
         }
     }
     let width = entries.iter().map(|entry| name(entry).len()).max();
@@ -281,6 +279,15 @@ pub fn describe_entries(entries: &[DebugProbeEntry]) -> Vec<String> {
             line
         })
         .collect()
+}
+
+/// The name of a configured device for a line that also shows `selector`.
+pub fn name_beside_selector<'a>(name: &'a str, selector: &str) -> &'a str {
+    if name == selector {
+        "(configured)"
+    } else {
+        name
+    }
 }
 
 /// More than one probe matched, and interactive selection was disabled.
