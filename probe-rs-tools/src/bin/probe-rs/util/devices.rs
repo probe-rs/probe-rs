@@ -31,10 +31,20 @@ impl Device {
     }
 }
 
-/// Returns the probes as each of their drivers lists them, so that the user can choose the driver.
-pub fn list_entries(devices: &[Device]) -> Vec<DebugProbeInfo> {
-    let entries = devices.iter().flat_map(Device::entries);
-    entries.map(|entry| entry.info.clone()).collect()
+/// Returns one device for each driver that lists a probe, so that the user can choose the driver.
+pub fn list_entries(devices: Vec<Device>) -> Vec<Device> {
+    let mut list = Vec::new();
+    for mut device in devices {
+        let others = device.entries.split_off(1);
+        let others = others.into_iter().map(|entry| Device {
+            config: device.config.clone(),
+            entries: vec![entry],
+        });
+        let others = others.collect::<Vec<_>>();
+        list.push(device);
+        list.extend(others);
+    }
+    list
 }
 
 /// Finds and opens the devices that `access` allows.

@@ -303,7 +303,7 @@ pub(super) async fn find_device(
 
     if devices.len() > 1 {
         return Err(OperationError::MultipleProbesFound {
-            list: list_entries(&devices),
+            list: list_entries(devices),
         }
         .into());
     }
@@ -812,7 +812,7 @@ pub(crate) mod convert {
     use probe_rs_rpc::probe::{CJtagActivation, DebugProbeEntry};
 
     /// Returns an entry for each way to open the devices.
-    pub(super) fn to_wire_probe_entries(devices: &[Device]) -> Vec<DebugProbeEntry> {
+    pub(crate) fn to_wire_probe_entries(devices: &[Device]) -> Vec<DebugProbeEntry> {
         devices
             .iter()
             .flat_map(|device| device.entries().iter().cloned())
