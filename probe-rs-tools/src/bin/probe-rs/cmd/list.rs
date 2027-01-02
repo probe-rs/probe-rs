@@ -22,6 +22,12 @@ impl Cmd {
         } else {
             println!("No debug probes were found.");
         }
+        if probes.iter().any(|probe| probe.name.is_some()) {
+            eprintln!(
+                "Use `--probe <name>` for a device with its settings, or `--probe <selector>` for \
+                 the probe with default settings."
+            );
+        }
 
         // Nudge the user about their setup if we found nothing, or found a probe we can't access.
         if probes.is_empty() || probes.iter().any(|probe| probe.inaccessible) {

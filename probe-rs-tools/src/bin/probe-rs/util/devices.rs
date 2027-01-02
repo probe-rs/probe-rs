@@ -10,6 +10,7 @@ use probe_rs::probe::{
 use serde::{Deserialize, Serialize};
 
 use crate::rpc::functions::ProbeAccess;
+use crate::util::common_options::OperationError;
 use crate::util::device_config::DeviceConfig;
 
 /// The devices of the configuration file, keyed by name. A device with the name of a virtual device
@@ -46,8 +47,9 @@ pub struct Devices(BTreeMap<String, DeviceConfig>);
 /// Selects devices, see [`DeviceFinder::find`].
 #[derive(Debug, Default, Clone)]
 pub struct DeviceQuery {
-    /// See [`Device::device_name`].
+    /// As `--probe` takes it: the [`Device::device_name`], or a selector if no device has the name.
     pub name: Option<String>,
+    /// Limits the query to this probe. `name` is then no selector.
     pub probe: Option<DebugProbeSelector>,
 }
 
@@ -86,6 +88,11 @@ impl Device {
     pub fn device_name(&self) -> String {
         let name = self.name.clone();
         name.unwrap_or_else(|| self.probe().transport.to_string())
+    }
+
+    /// Whether the name of the device is its exact selector.
+    fn is_bare_probe(&self) -> bool {
+        self.device_name() == self.probe().transport.to_string()
     }
 
     /// Selects this device and no other.
@@ -145,23 +152,54 @@ impl DeviceFinder {
     }
 
     /// Returns the devices that `query` selects: a configured device once for each target that it
-    /// matches, and each virtual device once. An empty query leaves out the virtual devices on the
+    /// matches, and each virtual device once. A selector with a serial number selects the bare probe,
+    /// unless it leaves several targets. An empty query leaves out the virtual devices on the
     /// targets of configured devices.
     pub fn find(&self, query: &DeviceQuery) -> Vec<Device> {
-        let mut found = self.candidates(query.probe.as_ref());
-        found.retain(|device| {
-            let name = query.name.as_ref();
-            name.is_none_or(|name| *name == device.device_name())
-        });
-        if query.name.is_none() && query.probe.is_none() {
-            let configured = found.iter().filter(|device| device.name.is_some());
-            let configured = configured.cloned().collect::<Vec<_>>();
-            found.retain(|device| {
-                let is_same = |other: &Device| is_same_target(&other.entries, &device.entries);
-                device.name.is_some() || !configured.iter().any(is_same)
-            });
+        let Some(name) = &query.name else {
+            let mut found = self.candidates(query.probe.as_ref());
+            if query.probe.is_none() {
+                let configured = found.iter().filter(|device| device.name.is_some());
+                let configured = configured.cloned().collect::<Vec<_>>();
+                found.retain(|device| {
+                    let is_same = |other: &Device| is_same_target(&other.entries, &device.entries);
+                    device.name.is_some() || !configured.iter().any(is_same)
+                });
+            }
+            return found;
+        };
+        let is_exact = query.probe.is_some() || self.devices.0.contains_key(name);
+        let selector = name.parse().ok().filter(|_| !is_exact);
+
+        let mut found = self.candidates(query.probe.as_ref().or(selector.as_ref()));
+        let is_named = |device: &Device| device.device_name() == *name;
+        if selector.is_none() || found.iter().any(is_named) {
+            found.retain(is_named);
+        } else if selector.as_ref().is_some_and(names_probe) {
+            let bare = found.iter().filter(|device| device.is_bare_probe());
+            let bare = bare.cloned().collect::<Vec<_>>();
+            let is_first_target = |d: &Device| is_same_target(&bare[0].entries, &d.entries);
+            if !bare.is_empty() && bare.iter().all(is_first_target) {
+                found = bare;
+            }
         }
         found
+    }
+
+    /// The reason why `query` selects no device. A device that `access` does not allow is unknown, so
+    /// that a client cannot learn its name.
+    pub fn not_found(&self, query: &DeviceQuery) -> OperationError {
+        let Some(name) = query.name.clone() else {
+            return OperationError::NoProbesFound;
+        };
+        let device = self.devices.0.get(&name);
+        if device.is_some_and(|device| self.access.allows(&device.probe)) {
+            OperationError::DeviceNotConnected { name }
+        } else if name.parse::<DebugProbeSelector>().is_ok() {
+            OperationError::NoProbesFound
+        } else {
+            OperationError::UnknownDevice { name }
+        }
     }
 
     /// Returns the configured and the virtual devices on the probes that `selector` selects.
@@ -231,6 +269,11 @@ impl DeviceFinder {
         let selector = DebugProbeSelector::from(device.probe());
         !self.lister.list(Some(&selector)).is_empty()
     }
+}
+
+/// Whether `selector` selects one probe, and not every probe of a type.
+fn names_probe(selector: &DebugProbeSelector) -> bool {
+    !matches!(selector, DebugProbeSelector::Usb(usb) if usb.serial_number.is_none())
 }
 
 fn names_interface(selector: &DebugProbeSelector) -> bool {
@@ -323,14 +366,15 @@ pub(crate) mod tests {
         DeviceFinder::new(Arc::new(ListLister(probes)), devices, ProbeAccess::All)
     }
 
-    fn query(probe: &str) -> DeviceQuery {
+    /// The query of `--probe text`.
+    fn query(text: &str) -> DeviceQuery {
         DeviceQuery {
-            name: None,
-            probe: (!probe.is_empty()).then(|| probe.parse().unwrap()),
+            name: (!text.is_empty()).then(|| text.to_owned()),
+            probe: None,
         }
     }
 
-    /// The names of the devices on the probes that `text` selects, `-` for a virtual device.
+    /// The names of the devices that `--probe text` selects, `-` for a virtual device.
     fn find(finder: &DeviceFinder, text: &str) -> Vec<String> {
         let found = finder.find(&query(text)).into_iter();
         found
@@ -345,9 +389,67 @@ pub(crate) mod tests {
         let finder = finder(probes, devices);
 
         assert_eq!(find(&finder, ""), ["any", "any", "one", "-"]);
-        assert_eq!(find(&finder, "0012:0001:A"), ["any", "one", "-"]);
-        assert_eq!(find(&finder, "0012:0001:B"), ["any", "-"]);
+        assert_eq!(find(&finder, "0012:0001"), ["any", "any", "one", "-", "-"]);
         assert_eq!(find(&finder, "0012:0002"), ["-"]);
+        assert_eq!(find(&finder, "one"), ["one"]);
+        assert_eq!(find(&finder, "any"), ["any", "any"]);
+        assert!(find(&finder, "other").is_empty());
+    }
+
+    #[test]
+    fn a_selector_with_a_serial_number_selects_the_bare_probe() {
+        let board = with_interface(probe(1, "AB", 1), 5);
+        let finder = finder(vec![board], "board.probe = \"0012:0001\"");
+
+        // "AB" in hex.
+        for exact in ["0012:0001-5:AB", "0012:0001:AB", "0012:0001:4142"] {
+            assert_eq!(find(&finder, exact), ["-"], "{exact}");
+        }
+        for short in ["0012:0001", "0012:0001-5"] {
+            assert_eq!(find(&finder, short), ["board", "-"], "{short}");
+        }
+    }
+
+    #[test]
+    fn a_serial_number_selects_the_replacement_of_a_virtual_device() {
+        let board = with_interface(probe(1, "A", 1), 5);
+        let devices = "\"0012:0001-5:A\".probe = \"0012:0001-5:A\"\nany.probe = \"0012:0001\"";
+        let finder = finder(vec![board], devices);
+
+        assert_eq!(find(&finder, "0012:0001:A"), ["0012:0001-5:A"]);
+    }
+
+    #[test]
+    fn a_serial_number_with_several_targets_selects_every_device() {
+        let targets = [5, 7].map(|interface| {
+            let mut probe = with_interface(probe(1, "A", 1), interface);
+            let ProbeTransport::Usb(usb) = &mut probe.transport else {
+                unreachable!()
+            };
+            usb.target_interface = Some(interface);
+            probe
+        });
+        let finder = finder(targets.to_vec(), "five.probe = \"0012:0001-5\"");
+
+        assert_eq!(find(&finder, "0012:0001:A"), ["five", "-", "-"]);
+        assert_eq!(find(&finder, "0012:0001-7:A"), ["-"]);
+    }
+
+    #[test]
+    fn only_an_allowed_name_of_the_configuration_file_is_not_connected() {
+        let devices = "one.probe = \"0012:0001\"\ntwo.probe = \"0012:0002\"";
+        let allow = "0012:0001".to_owned().try_into().unwrap();
+        let finder = finder(vec![], devices).with_access(ProbeAccess::Allow(vec![allow]));
+
+        let reason = |text| finder.not_found(&query(text));
+        assert!(matches!(
+            reason("one"),
+            OperationError::DeviceNotConnected { .. }
+        ));
+        for name in ["two", "other"] {
+            assert!(matches!(reason(name), OperationError::UnknownDevice { .. }));
+        }
+        assert!(matches!(reason("0012:0002"), OperationError::NoProbesFound));
     }
 
     #[test]
@@ -362,7 +464,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             find(&finder(probes, &devices), "0012:0001:A"),
-            ["0012:0001:A", "any"]
+            ["0012:0001:A"]
         );
     }
 
@@ -409,6 +511,7 @@ pub(crate) mod tests {
 
         assert_eq!(find(&finder, ""), ["mine"]);
         assert_eq!(finder.list().len(), 2);
+        assert!(find(&finder, "other").is_empty());
         assert!(find(&finder, "0012:0002").is_empty());
     }
 

@@ -9,7 +9,7 @@ use probe_rs_rpc::reset::{
     ResetCoreAndHaltRequest, ResetCoreRequest, ResetMethod, ResetTargetRequest, ResetTargetResponse,
 };
 
-use crate::rpc::functions::probe::convert::entry_query;
+use crate::rpc::functions::probe::convert::from_wire_device_query;
 use crate::rpc::functions::probe::{
     OpenFailure, OpenOptions, find_device, open_probe, open_with_retry,
 };
@@ -59,7 +59,7 @@ async fn reset_target_impl(
     ctx: RpcSpawnContext,
     request: ResetTargetRequest,
 ) -> ResetTargetResponse {
-    let query = entry_query(&request.attach.probe);
+    let query = from_wire_device_query(request.attach.probe.clone());
     let open_options = OpenOptions::from(&request.attach);
     let probe_options = ProbeOptions::from(&request.attach);
     let core = request.core as usize;
