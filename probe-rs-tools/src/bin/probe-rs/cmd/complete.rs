@@ -59,7 +59,7 @@ impl Cmd {
         let mut script = Vec::<u8>::new();
         generate(shell, &mut command, name, &mut script);
         let mut script = String::from_utf8_lossy(&script).to_string();
-        inject_dynamic_completions(shell, &mut script)?;
+        inject_dynamic_completions(shell, &mut script);
 
         let file_name = shell.file_name(BIN_NAME);
 
@@ -183,45 +183,40 @@ fn escape_zsh_value(text: &str) -> String {
 }
 
 /// Inject the dynamic completion portion.
-fn inject_dynamic_completions(shell: Shell, script: &mut String) -> Result<(), anyhow::Error> {
+fn inject_dynamic_completions(shell: Shell, script: &mut String) {
     match shell {
-        Shell::Zsh => {
-            inject_dynamic_zsh_script(script);
-        }
-        Shell::Bash => {
-            inject_dynamic_bash_script(script)?;
-        }
+        Shell::Zsh => inject_dynamic_zsh_script(script),
+        Shell::Bash => inject_dynamic_bash_script(script),
         _ => {}
     }
-    Ok(())
 }
 
 /// Inject the dynamic completion portion of the bash script.
-fn inject_dynamic_bash_script(script: &mut String) -> Result<(), anyhow::Error> {
+fn inject_dynamic_bash_script(script: &mut String) {
     // clap_complete gives a command with a hyphen in its name two different identifiers, so that no
     // subcommand is completed.
     *script = script.replace("probe__subcmd__rs", "probe__rs");
-    dynamic_complete_bash_attribute(script, "chip-list", r#"\-\-chip"#)?;
-    dynamic_complete_bash_attribute(script, "probe-list", r#"\-\-probe"#)?;
-    Ok(())
-}
 
-/// Inject the dynamic completion portion of a single selector for bash.
-fn dynamic_complete_bash_attribute(
-    script: &mut String,
-    command: &str,
-    arg: &str,
-) -> Result<(), anyhow::Error> {
-    let re = regex::Regex::new(&format!(
-        r#"(?s)({arg}\)\n *COMPREPLY=\(\$\()compgen \-f( "\$\{{cur\}}"\)\))"#
-    ))?;
-    *script = re
-        .replace_all(
-            script,
-            &format!(r#"${{1}}{BIN_NAME} complete --shell bash {command}$2"#),
-        )
-        .into();
-    Ok(())
+    // Bash replaces only the last word, `$2`. It is a part of the value if bash splits words at `:`,
+    // and contains the option if bash does not split words at `=`.
+    let complete_value = format!(
+        r#"    local line="${{COMP_LINE:0:COMP_POINT}}"
+    if [[ $line =~ [[:space:]]--(probe|chip)[[:space:]=]+([^[:space:]]*)$ ]]; then
+        local value="${{BASH_REMATCH[2]#[\"\']}}"
+        COMPREPLY=($({BIN_NAME} complete --shell bash ${{BASH_REMATCH[1]}}-list "$value"))
+        if [[ $2 == *"$value" ]]; then
+            local option="${{2%"$value"}}"
+            COMPREPLY=("${{COMPREPLY[@]/#/$option}}")
+        else
+            COMPREPLY=("${{COMPREPLY[@]#"${{value%"$2"}}"}}")
+        fi
+        return 0
+    fi
+
+"#
+    );
+    let start = r#"    for i in "${COMP_WORDS"#;
+    *script = script.replace(start, &format!("{complete_value}{start}"));
 }
 
 /// Inject the dynamic completion portion of the ZSH script.
@@ -273,37 +268,48 @@ impl ShellExt for Zsh {
             return Ok(());
         };
 
-        let zfunc = dir.home_dir().join(".zfunc");
-        let path = zfunc.join(file_name);
+        let path = dir.home_dir().join(".zfunc").join(file_name);
         write_script(&path, script)?;
-        use std::io::Write;
-
-        // Check if .zfunc is in FPATH
-        if let Ok(fpath) = std::env::var("FPATH")
-            && !fpath.split(':').any(|p| Path::new(p) == zfunc)
-        {
-            let zshrc_path = dir.home_dir().join(".zshrc");
-            let export_cmd = r#"
-# Add .zfunc to FPATH for autocompletion
-export FPATH="$HOME/.zfunc:$FPATH"
-"#;
-            let result = std::fs::OpenOptions::new()
-                .append(true)
-                .open(&zshrc_path)
-                .and_then(|mut file| writeln!(file, "{export_cmd}"))
-                .context("Failed to update .zshrc with FPATH");
-
-            match result {
-                Ok(_) => eprintln!("Added .zfunc to FPATH in .zshrc. Please reload your zsh."),
-                Err(e) => {
-                    eprintln!("Error: {e}");
-                    eprintln!("Please add the following line to your .zshrc manually:");
-                    eprintln!("{export_cmd}");
-                }
-            }
-        }
-
+        let zdotdir = std::env::var_os("ZDOTDIR").map(PathBuf::from);
+        let zdotdir = zdotdir.unwrap_or_else(|| dir.home_dir().to_path_buf());
+        update_zshrc(&zdotdir.join(".zshrc"));
         Ok(())
+    }
+}
+
+/// Adds the completion function to this `.zshrc`, if the file does not mention `.zfunc` yet.
+fn update_zshrc(path: &Path) {
+    // An earlier `compinit` did not see `.zfunc`. To run it again is slow, so register the function.
+    const SETUP: &str = "\
+# Completion of probe-rs
+fpath=(~/.zfunc $fpath)
+(( $+functions[compdef] )) || { autoload -Uz compinit && compinit }
+autoload -Uz _probe-rs && compdef _probe-rs probe-rs
+";
+    let file = path.display();
+    let zshrc = std::fs::read(path).unwrap_or_default();
+    let zshrc = String::from_utf8_lossy(&zshrc);
+    if zshrc.contains(SETUP) {
+        return;
+    }
+    if zshrc.contains(".zfunc") {
+        eprintln!("{file} already mentions .zfunc. If the completion does not work, use:");
+        eprintln!("{SETUP}");
+        return;
+    }
+
+    let result = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, format!("\n{SETUP}").as_bytes()));
+    match result {
+        Ok(()) => eprintln!("Added the completion to {file}. Please reload your zsh."),
+        Err(e) => {
+            eprintln!("Failed to update {file}: {e}");
+            eprintln!("Please add the following lines manually:");
+            eprintln!("{SETUP}");
+        }
     }
 }
 
@@ -434,7 +440,7 @@ mod tests {
             let mut script = Vec::new();
             generate(shell, &mut Cli::command(), BIN_NAME, &mut script);
             let mut script = String::from_utf8(script).unwrap();
-            inject_dynamic_completions(shell, &mut script).unwrap();
+            inject_dynamic_completions(shell, &mut script);
             script
         };
         let thread = Builder::new().stack_size(16 << 20).spawn(generate_script);
@@ -468,13 +474,63 @@ mod tests {
         let calls = regex::Regex::new(r#"\$\(probe-rs (complete .*?) ""#)
             .unwrap()
             .captures_iter(&calls)
-            .map(|call| call[1].to_owned())
+            .map(|call| call[1].replace("${BASH_REMATCH[1]}", "probe"))
             .collect::<BTreeSet<_>>();
-        assert_eq!(calls.len(), 4);
+        assert_eq!(calls.len(), 3);
         for call in calls {
             let arguments = call.split(' ').skip(1).chain([""]);
             let command = Cmd::command().no_binary_name(true);
             assert!(command.try_get_matches_from(arguments).is_ok(), "{call}");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bash_completes_values_however_it_splits_them() {
+        let script = script(Shell::Bash);
+        // The typed option, its last word as bash splits it, and the completed option.
+        for (typed, word, expected) in [
+            ("--probe ", "", "--probe 0483:374b"),
+            ("--probe 04", "04", "--probe 0483:374b"),
+            ("--probe 0483:", "", "--probe 0483:374b"),
+            ("--probe 0483:37", "37", "--probe 0483:374b"),
+            ("--probe 0483:37", "0483:37", "--probe 0483:374b"),
+            ("--probe \"0483:37", "0483:37", "--probe \"0483:374b"),
+            ("--probe=0483:37", "37", "--probe=0483:374b"),
+            ("--probe=0483:37", "--probe=0483:37", "--probe=0483:374b"),
+        ] {
+            let test = format!(
+                r#"{script}
+probe-rs() {{ [[ $4 == probe-list && 0483:374b == "$5"* ]] && echo 0483:374b; }}
+COMP_LINE='probe-rs info {typed}'
+COMP_POINT=${{#COMP_LINE}}
+_probe__rs probe-rs '{word}' ''
+echo "${{COMPREPLY[@]}}""#
+            );
+            let file = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(file.path(), test).unwrap();
+            let mut bash = std::process::Command::new("bash");
+            let output = bash.arg(file.path()).output().unwrap();
+            let completed = String::from_utf8(output.stdout).unwrap();
+
+            let before = typed.strip_suffix(word).unwrap();
+            assert_eq!(format!("{before}{}", completed.trim_end()), expected);
+        }
+    }
+
+    #[test]
+    fn zfunc_is_added_to_zshrc_once() {
+        let home = tempfile::tempdir().unwrap();
+        let zshrc = home.path().join(".zshrc");
+        for _ in 0..2 {
+            update_zshrc(&zshrc);
+            let content = std::fs::read_to_string(&zshrc).unwrap();
+            assert_eq!(content.matches("fpath=(~/.zfunc $fpath)").count(), 1);
+        }
+
+        let own_setup = "fpath+=~/.zfunc\ncompinit\n";
+        std::fs::write(&zshrc, own_setup).unwrap();
+        update_zshrc(&zshrc);
+        assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), own_setup);
     }
 }
