@@ -7,7 +7,7 @@ use std::{
 use super::cargo::ArtifactError;
 use crate::rpc::functions::probe::convert::to_wire_probe_entries;
 use crate::util::cli::describe_entries;
-use crate::util::devices::{Device, DeviceFinder, list_entries};
+use crate::util::devices::{Device, DeviceFinder, DeviceQuery, list_entries};
 use crate::util::parse_u64;
 use probe_rs::{
     Permissions, Session, Target,
@@ -251,8 +251,8 @@ impl ProbeOptions {
 pub struct LoadedProbeOptions<'r>(
     ProbeOptions,
     &'r mut Registry,
-    /// The probe that the user chose from several.
-    Option<DebugProbeSelector>,
+    /// The device that the user chose from several.
+    Option<DeviceQuery>,
 );
 
 impl<'r> LoadedProbeOptions<'r> {
@@ -322,20 +322,23 @@ impl<'r> LoadedProbeOptions<'r> {
         devices: &DeviceFinder,
         select: impl FnOnce(&[Device]) -> Result<Option<usize>, OperationError>,
     ) -> Result<Device, OperationError> {
-        let mut found = devices.find(self.2.as_ref().or(self.0.probe.as_ref()));
+        let query = self.2.clone().unwrap_or_else(|| DeviceQuery {
+            name: None,
+            probe: self.0.probe.clone(),
+        });
+        let mut found = devices.find(&query);
         if found.len() > 1 {
-            let list = list_entries(found);
+            let mut list = list_entries(found);
             if self.0.non_interactive {
                 return Err(OperationError::MultipleProbesFound { list });
             }
             let index = select(&list)?;
             let index = index.ok_or(OperationError::NoProbesFound)?;
-            self.2 = Some(DebugProbeSelector::from(list[index].probe()));
-            // The choice can name another driver than the preferred one.
-            found = devices.find(self.2.as_ref());
+            let device = list.swap_remove(index);
+            self.2 = Some(device.query());
+            return Ok(device);
         }
-        let device = found.into_iter().next();
-        device.ok_or(OperationError::NoProbesFound)
+        found.pop().ok_or(OperationError::NoProbesFound)
     }
 
     /// Finds the device of the options and opens its probe, waiting for it while
@@ -679,7 +682,7 @@ pub enum OperationError {
 fn setup_hint_warranted(error: &OperationError, devices: &DeviceFinder) -> bool {
     matches!(error, OperationError::NoProbesFound)
         || devices
-            .find(None)
+            .list()
             .iter()
             .flat_map(Device::entries)
             .any(|probe| probe.accessibility != Accessibility::Accessible)
@@ -727,7 +730,7 @@ mod tests {
     use super::*;
     use crate::rpc::functions::ProbeAccess;
     use crate::util::busy_lister::BusyLister;
-    use crate::util::devices::tests::{finder, probe};
+    use crate::util::devices::tests::{finder, probe, with_interface};
     use probe_rs::integration::FakeProbe;
     use std::sync::Arc;
 
@@ -802,27 +805,34 @@ mod tests {
     }
 
     #[test]
-    fn the_user_can_choose_the_driver_of_a_probe() {
+    fn the_user_can_choose_the_device_and_its_driver() {
         // Two drivers list the first probe, each with its own interface.
-        let probes = [("A", Some(2)), ("A", Some(5)), ("B", None)];
-        let probes = probes.map(|(serial, interface)| probe(1, serial, interface));
-        let devices = finder(probes.to_vec(), "");
+        let [xds, dap] = [2, 5].map(|interface| with_interface(probe(1, "A", 1), interface));
+        let probes = vec![xds, dap, probe(2, "B", 2)];
+        let devices = finder(probes.clone(), "board.probe = \"0012:0001\"");
+        let choices = [
+            (Some("board"), &probes[0]),
+            (Some("board"), &probes[1]),
+            (None, &probes[2]),
+        ];
+        let as_choice = |device: &Device| (device.name.clone(), device.probe().clone());
+        let choices = choices.map(|(name, probe)| (name.map(str::to_owned), probe.clone()));
         let mut registry = Registry::new();
 
-        for (index, chosen) in probes.iter().enumerate() {
+        for (index, choice) in choices.iter().enumerate() {
             let mut options = probe_options(None);
             options.non_interactive = false;
             let mut options = options.load(&mut registry).unwrap();
 
             let select = |list: &[Device]| {
-                assert!(list.iter().map(Device::probe).eq(&probes));
+                assert!(list.iter().map(as_choice).eq(choices.clone()));
                 Ok(Some(index))
             };
             let device = options.find_device(&devices, select).unwrap();
-            assert_eq!(device.probe(), chosen);
+            assert_eq!(&as_choice(&device), choice);
 
             let device = options.find_device(&devices, |_| panic!("asked twice"));
-            assert_eq!(device.unwrap().probe(), chosen);
+            assert_eq!(&as_choice(&device.unwrap()), choice);
         }
     }
 

@@ -1,26 +1,78 @@
-//! The connected probes that a client may use, with their settings from the configuration file.
+//! The devices of the configuration file, and the virtual devices: each listed selector of a connected
+//! probe with default settings, named after that selector.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, iter, sync::Arc};
 
 use probe_rs::probe::{
     DebugProbeError, DebugProbeInfo, DebugProbeSelector, Probe,
     list::{ProbeListItem, ProbeLister, group_by_target},
 };
+use serde::{Deserialize, Serialize};
 
 use crate::rpc::functions::ProbeAccess;
 use crate::util::device_config::DeviceConfig;
 
-pub use crate::util::probe_config::Devices;
+/// The devices of the configuration file, keyed by name. A device with the name of a virtual device
+/// replaces it.
+///
+/// ```toml
+/// [devices.nucleo-f429zi]
+/// probe = "0483:374b:0670FF495254707867252236"
+///
+/// [devices.microbit-shelf-2]
+/// probe = "0d28:0204"
+/// speed = 4000
+///
+/// [devices.esp-prog]
+/// probe = "0403:6010"
+///
+/// [devices.esp-prog.driver]
+/// type = "ftdi"
+/// uart = "b"
+/// uart_reset = "esp"
+///
+/// [devices.custom-ft232h]
+/// probe = "0403:6014"
+///
+/// [devices.custom-ft232h.driver]
+/// type = "ftdi"
+/// swd = { wiring = "direct" }
+/// reset = { pin = "c6", active = "low" }
+/// ```
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Devices(BTreeMap<String, DeviceConfig>);
 
-/// One target of a connected probe.
+/// Selects devices, see [`DeviceFinder::find`].
+#[derive(Debug, Default, Clone)]
+pub struct DeviceQuery {
+    /// See [`Device::device_name`].
+    pub name: Option<String>,
+    pub probe: Option<DebugProbeSelector>,
+}
+
+/// A device with a connected probe.
 #[derive(Debug, Clone)]
 pub struct Device {
+    /// The name in the configuration file. `None` for a virtual device.
+    pub name: Option<String>,
+    /// Its `probe` can match several probes. [`probe`](Self::probe) is the connected one.
     pub config: DeviceConfig,
     /// The ways to reach the target, the preferred one first. Never empty.
     entries: Vec<ProbeListItem>,
 }
 
 impl Device {
+    fn new(named: Option<(&String, &DeviceConfig)>, entries: Vec<ProbeListItem>) -> Self {
+        let (name, config) = named.unzip();
+        let default = || DeviceConfig::new(DebugProbeSelector::from(&entries[0].info));
+        Self {
+            name: name.cloned(),
+            config: config.cloned().unwrap_or_else(default),
+            entries,
+        }
+    }
+
     pub fn entries(&self) -> &[ProbeListItem] {
         &self.entries
     }
@@ -28,6 +80,20 @@ impl Device {
     /// The probe as its preferred driver lists it.
     pub fn probe(&self) -> &DebugProbeInfo {
         &self.entries[0].info
+    }
+
+    /// The name of the device. A virtual device has its exact selector as its name.
+    pub fn device_name(&self) -> String {
+        let name = self.name.clone();
+        name.unwrap_or_else(|| self.probe().transport.to_string())
+    }
+
+    /// Selects this device and no other.
+    pub fn query(&self) -> DeviceQuery {
+        DeviceQuery {
+            name: Some(self.device_name()),
+            probe: Some(DebugProbeSelector::from(self.probe())),
+        }
     }
 }
 
@@ -37,6 +103,7 @@ pub fn list_entries(devices: Vec<Device>) -> Vec<Device> {
     for mut device in devices {
         let others = device.entries.split_off(1);
         let others = others.into_iter().map(|entry| Device {
+            name: device.name.clone(),
             config: device.config.clone(),
             entries: vec![entry],
         });
@@ -72,26 +139,89 @@ impl DeviceFinder {
         Self { access, ..self }
     }
 
-    /// Returns one device for each target that `selector` selects. Without a selector, returns
-    /// every device.
-    pub fn find(&self, selector: Option<&DebugProbeSelector>) -> Vec<Device> {
-        let mut list = self.lister.list_with_access(selector);
-        list.retain(|entry| self.access.allows(&DebugProbeSelector::from(&entry.info)));
+    /// Returns all configured and virtual devices with a connected probe.
+    pub fn list(&self) -> Vec<Device> {
+        self.candidates(None)
+    }
 
-        let targets = group_by_target(list).into_iter();
-        targets
-            .map(|entries| {
-                let selector = DebugProbeSelector::from(&entries[0].info);
-                let config = self.devices.resolve(&selector);
-                Device { config, entries }
-            })
-            .collect()
+    /// Returns the devices that `query` selects: a configured device once for each target that it
+    /// matches, and each virtual device once. An empty query leaves out the virtual devices on the
+    /// targets of configured devices.
+    pub fn find(&self, query: &DeviceQuery) -> Vec<Device> {
+        let mut found = self.candidates(query.probe.as_ref());
+        found.retain(|device| {
+            let name = query.name.as_ref();
+            name.is_none_or(|name| *name == device.device_name())
+        });
+        if query.name.is_none() && query.probe.is_none() {
+            let configured = found.iter().filter(|device| device.name.is_some());
+            let configured = configured.cloned().collect::<Vec<_>>();
+            found.retain(|device| {
+                let is_same = |other: &Device| is_same_target(&other.entries, &device.entries);
+                device.name.is_some() || !configured.iter().any(is_same)
+            });
+        }
+        found
+    }
+
+    /// Returns the configured and the virtual devices on the probes that `selector` selects.
+    fn candidates(&self, selector: Option<&DebugProbeSelector>) -> Vec<Device> {
+        // Drivers list some probes only for a selector, for example a probe reached over TCP.
+        let of_devices = self.devices.0.values().map(|device| Some(&device.probe));
+        let selectors = iter::once(selector).chain(of_devices).collect::<Vec<_>>();
+        let mut lists = self.lister.list_many_with_access(&selectors);
+        for list in &mut lists {
+            list.retain(|entry| self.access.allows(&DebugProbeSelector::from(&entry.info)));
+        }
+        let mut targets = lists.into_iter().map(group_by_target);
+        let selected = targets.next().unwrap_or_default();
+
+        let mut found = Vec::new();
+        for (named, targets) in self.devices.0.iter().zip(targets) {
+            for mut entries in targets {
+                let same_target = selected
+                    .iter()
+                    .find(|other| is_same_target(other, &entries))
+                    .cloned();
+                entries.retain(|entry| selector.is_none_or(|s| s.matches_probe(&entry.info)));
+                // A driver can list the probe without its interface if the device does not name one.
+                if entries.is_empty() && !names_interface(&named.1.probe) {
+                    entries = same_target.unwrap_or_default();
+                }
+                if !entries.is_empty() {
+                    found.push(Device::new(Some(named), entries));
+                }
+            }
+        }
+        // Each driver of a probe has its own selector, and so its own virtual device.
+        let virtual_devices = selected
+            .into_iter()
+            .flatten()
+            .map(|entry| Device::new(None, vec![entry]));
+        found.extend(
+            virtual_devices.filter(|device| !self.devices.0.contains_key(&device.device_name())),
+        );
+        found
     }
 
     /// Opens `device` with its settings. Set the command line options after this.
     pub fn open(&self, device: &Device) -> Result<Probe, DebugProbeError> {
         let selector = DebugProbeSelector::from(device.probe());
         let mut probe = self.lister.open(&selector)?;
+        if let Some(name) = &device.name {
+            tracing::info!(
+                "Using the settings of the device '{name}': {:?}",
+                device.config
+            );
+        } else {
+            let configured = self.devices.0.iter();
+            for (name, _) in configured.filter(|(_, d)| d.probe.matches_probe(device.probe())) {
+                tracing::info!(
+                    "Using default settings, not the settings of the device '{name}', which has \
+                     the same probe"
+                );
+            }
+        }
         device.config.apply(&mut probe)?;
         Ok(probe)
     }
@@ -103,16 +233,28 @@ impl DeviceFinder {
     }
 }
 
+fn names_interface(selector: &DebugProbeSelector) -> bool {
+    matches!(selector, DebugProbeSelector::Usb(usb) if usb.interface.is_some())
+}
+
+/// Whether two groups of [`group_by_target`] are the same target. Identical probes cannot be told
+/// apart, so their groups are the same target only if they share an entry.
+fn is_same_target(a: &[ProbeListItem], b: &[ProbeListItem]) -> bool {
+    a[0].is_same_target(&b[0]) || a.iter().any(|entry| b.contains(entry))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use probe_rs::probe::ProbeCreationError;
 
     use figment2::Figment;
     use figment2::providers::{Format as _, Toml};
     use probe_rs::integration::{FakeProbe, FakeProbeFactory};
-    use probe_rs::probe::ProbeCreationError;
+    use probe_rs::probe::{ProbeTransport, UsbLocation};
 
-    /// Lists these probes. Opens those that do not have interface 2.
+    /// Lists these probes, but interface 9 only for a selector with an interface. Opens those that do
+    /// not have interface 2.
     #[derive(Debug)]
     struct ListLister(Vec<DebugProbeInfo>);
 
@@ -125,71 +267,222 @@ pub(crate) mod tests {
         }
 
         fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
-            let is_selected =
-                |probe: &&DebugProbeInfo| selector.is_none_or(|s| s.matches_probe(probe));
+            let is_selected = |probe: &&DebugProbeInfo| match selector {
+                Some(selector) if names_interface(selector) => selector.matches_probe(probe),
+                _ => {
+                    let is_match = selector.is_none_or(|s| s.matches_probe(probe));
+                    is_match && interface_of(probe) != Some(9)
+                }
+            };
             let selected = self.0.iter().filter(is_selected).cloned();
             selected.map(ProbeListItem::accessible).collect()
         }
     }
 
-    pub(crate) fn probe(
-        product_id: u16,
-        serial_number: &str,
-        interface: Option<u8>,
-    ) -> DebugProbeInfo {
+    /// A probe with the serial number `serial_number` on port `usb_port` of bus 1.
+    pub(crate) fn probe(product_id: u16, serial_number: &str, usb_port: u8) -> DebugProbeInfo {
+        let location = UsbLocation {
+            bus: "001".to_owned(),
+            ports: vec![usb_port],
+        };
         DebugProbeInfo::new(
             "Mock probe",
             0x12,
             product_id,
             Some(serial_number.to_owned()),
             &FakeProbeFactory,
-            interface,
+            None,
             false,
         )
+        .with_usb_location(Some(location))
     }
 
-    pub(crate) fn finder(probes: Vec<DebugProbeInfo>, configs: &str) -> DeviceFinder {
-        let configs = Figment::from(Toml::string(configs)).extract().unwrap();
-        DeviceFinder::new(
-            Arc::new(ListLister(probes)),
-            Arc::new(configs),
-            ProbeAccess::All,
-        )
+    pub(crate) fn with_interface(mut probe: DebugProbeInfo, interface: u8) -> DebugProbeInfo {
+        let ProbeTransport::Usb(usb) = &mut probe.transport else {
+            unreachable!()
+        };
+        usb.interface = Some(interface);
+        probe
+    }
+
+    fn interface_of(probe: &DebugProbeInfo) -> Option<u8> {
+        let ProbeTransport::Usb(usb) = &probe.transport else {
+            unreachable!()
+        };
+        usb.interface
+    }
+
+    fn parse(devices: &str) -> Result<Devices, Box<figment2::Error>> {
+        Figment::from(Toml::string(devices))
+            .extract()
+            .map_err(Box::new)
+    }
+
+    pub(crate) fn finder(probes: Vec<DebugProbeInfo>, devices: &str) -> DeviceFinder {
+        let devices = Arc::new(parse(devices).unwrap());
+        DeviceFinder::new(Arc::new(ListLister(probes)), devices, ProbeAccess::All)
+    }
+
+    fn query(probe: &str) -> DeviceQuery {
+        DeviceQuery {
+            name: None,
+            probe: (!probe.is_empty()).then(|| probe.parse().unwrap()),
+        }
+    }
+
+    /// The names of the devices on the probes that `text` selects, `-` for a virtual device.
+    fn find(finder: &DeviceFinder, text: &str) -> Vec<String> {
+        let found = finder.find(&query(text)).into_iter();
+        found
+            .map(|device| device.name.unwrap_or("-".to_owned()))
+            .collect()
     }
 
     #[test]
-    fn the_settings_of_the_probe_apply() {
-        let finder = finder(
-            vec![probe(1, "A", None), probe(1, "B", None)],
-            "[\"0012:0001:A\"]\nspeed = 1234",
-        );
+    fn each_matching_device_and_the_bare_probe_are_found() {
+        let probes = vec![probe(1, "A", 1), probe(1, "B", 2), probe(2, "C", 3)];
+        let devices = "one.probe = \"0012:0001:A\"\nany.probe = \"0012:0001\"";
+        let finder = finder(probes, devices);
 
-        // The selector does not need the serial number.
-        let found = finder.find(Some(&"0012:0001".parse().unwrap()));
-        assert_eq!(found.len(), 2);
+        assert_eq!(find(&finder, ""), ["any", "any", "one", "-"]);
+        assert_eq!(find(&finder, "0012:0001:A"), ["any", "one", "-"]);
+        assert_eq!(find(&finder, "0012:0001:B"), ["any", "-"]);
+        assert_eq!(find(&finder, "0012:0002"), ["-"]);
+    }
+
+    #[test]
+    fn a_device_with_the_name_of_a_virtual_device_replaces_it() {
+        let probes = vec![probe(1, "A", 1), probe(1, "B", 2)];
+        let exact = "\"0012:0001:A\" = { probe = \"0012:0001:A\", speed = 1234 }";
+        let devices = format!("{exact}\nany.probe = \"0012:0001\"");
+
+        assert_eq!(
+            find(&finder(probes.clone(), exact), "0012:0001"),
+            ["0012:0001:A", "-"]
+        );
+        assert_eq!(
+            find(&finder(probes, &devices), "0012:0001:A"),
+            ["0012:0001:A", "any"]
+        );
+    }
+
+    #[test]
+    fn a_found_device_can_be_found_again() {
+        let [first, second] = [2, 5].map(|interface| with_interface(probe(1, "A", 1), interface));
+        let probes = vec![first, second, probe(1, "B", 2)];
+        let any = "any.probe = \"0012:0001\"";
+        let replace_first = "\"0012:0001-2:A\".probe = \"0012:0001-2:A\"";
+        let replace_second = "\"0012:0001-5:A\".probe = \"0012:0001-5:A\"";
+
+        for (devices, count) in [(any, 6), (replace_first, 3), (replace_second, 3)] {
+            let finder = finder(probes.clone(), devices);
+            let choices = list_entries(finder.list());
+            assert_eq!(choices.len(), count, "{devices}");
+            for choice in choices {
+                let found = finder.find(&choice.query());
+                assert_eq!(found.len(), 1, "{devices}");
+                assert_eq!(found[0].name, choice.name);
+                assert_eq!(found[0].entries(), choice.entries());
+            }
+        }
+    }
+
+    #[test]
+    fn identical_probes_are_several_devices() {
+        let identical = || probe(1, "", 1).with_usb_location(None);
+        let named = finder(vec![identical(), identical()], "any.probe = \"0012:0001\"");
+        let unknown = finder(vec![identical(), identical()], "");
+
+        assert_eq!(find(&named, ""), ["any", "any"]);
+        assert_eq!(find(&named, "0012:0001"), ["any", "any", "-", "-"]);
+        for text in ["", "0012:0001"] {
+            assert_eq!(find(&unknown, text), ["-", "-"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_device_with_a_forbidden_probe_is_not_found() {
+        let probes = vec![probe(1, "A", 1), probe(2, "B", 2)];
+        let devices = "mine.probe = \"0012:0001\"\nother.probe = \"0012:0002\"";
+        let access = ProbeAccess::Allow(vec!["0012:0001".to_owned().try_into().unwrap()]);
+        let finder = finder(probes, devices).with_access(access);
+
+        assert_eq!(find(&finder, ""), ["mine"]);
+        assert_eq!(finder.list().len(), 2);
+        assert!(find(&finder, "0012:0002").is_empty());
+    }
+
+    #[test]
+    fn a_configured_device_opens_only_through_its_first_entry() {
+        let entries = [2, 5].map(|interface| with_interface(probe(1, "A", 1), interface));
+        let finder = finder(entries.to_vec(), "board.probe = \"0012:0001\"");
+
+        let found = finder.find(&DeviceQuery::default());
+        assert_eq!(found[0].name.as_deref(), Some("board"));
+        assert!(finder.open(&found[0]).is_err());
+
+        let found = finder.find(&query("0012:0001-5"));
+        assert!(finder.open(&found[0]).is_ok());
+    }
+
+    #[test]
+    fn each_driver_of_a_probe_has_its_own_virtual_device() {
+        let entries = [2, 5].map(|interface| with_interface(probe(1, "A", 1), interface));
+        for interface in [2, 5] {
+            let name = format!("0012:0001-{interface}:A");
+            let replacement = format!("\"{name}\".probe = \"{name}\"");
+            assert_eq!(find(&finder(entries.to_vec(), ""), ""), ["-", "-"]);
+            assert_eq!(
+                find(&finder(entries.to_vec(), &replacement), "0012:0001"),
+                [&name, "-"]
+            );
+            // The entry of one driver is enough for a run without `--probe`.
+            assert_eq!(
+                find(&finder(entries.to_vec(), &replacement), ""),
+                [name.as_str()]
+            );
+        }
+    }
+
+    #[test]
+    fn a_device_has_its_interface() {
+        let entries = [5, 9].map(|interface| with_interface(probe(1, "A", 1), interface));
+        let finder = finder(entries.to_vec(), "board.probe = \"0012:0001-9\"");
+
+        for text in ["", "0012:0001"] {
+            let found = finder.find(&query(text));
+            let board = found.iter().find(|device| device.name.is_some()).unwrap();
+            assert_eq!(interface_of(board.probe()), Some(9), "{text}");
+        }
+        assert_eq!(find(&finder, "0012:0001-5"), ["-"]);
+    }
+
+    #[test]
+    fn the_selector_chooses_the_interface_of_a_device_without_one() {
+        let entries = [5, 9].map(|interface| with_interface(probe(1, "A", 1), interface));
+        let finder = finder(entries.to_vec(), "board.probe = \"0012:0001:A\"");
+
+        for interface in [5, 9] {
+            let found = finder.find(&query(&format!("0012:0001-{interface}")));
+            assert_eq!(found[0].name.as_deref(), Some("board"));
+            assert_eq!(interface_of(found[0].probe()), Some(interface));
+        }
+    }
+
+    #[test]
+    fn the_settings_of_the_device_apply() {
+        let devices = "board = { probe = \"0012:0001\", speed = 1234 }";
+        let finder = finder(vec![probe(1, "A", 1)], devices);
+
+        let found = finder.list();
         assert_eq!(finder.open(&found[0]).unwrap().speed_khz(), 1234);
         assert_ne!(finder.open(&found[1]).unwrap().speed_khz(), 1234);
     }
 
     #[test]
-    fn a_forbidden_probe_is_not_found() {
-        let access = ProbeAccess::Allow(vec!["0012:0001".to_owned().try_into().unwrap()]);
-        let probes = vec![probe(1, "A", None), probe(2, "B", None)];
-        let finder = finder(probes, "").with_access(access);
-
-        assert_eq!(finder.find(None).len(), 1);
-        assert!(finder.find(Some(&"0012:0002".parse().unwrap())).is_empty());
-    }
-
-    #[test]
-    fn a_device_opens_only_through_its_first_entry() {
-        let finder = finder(vec![probe(1, "A", Some(2)), probe(1, "A", Some(5))], "");
-
-        let found = finder.find(None);
-        assert_eq!(found.len(), 1);
-        assert!(finder.open(&found[0]).is_err());
-
-        let found = finder.find(Some(&"0012:0001-5".parse().unwrap()));
-        assert!(finder.open(&found[0]).is_ok());
+    fn invalid_devices_are_rejected() {
+        for devices in ["board.speed = 4000", "board.probe = \"not a selector\""] {
+            assert!(parse(devices).is_err(), "{devices}");
+        }
     }
 }

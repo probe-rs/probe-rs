@@ -11,6 +11,9 @@ use crate::{Key, RpcResult, Session};
 // Separate from DebugProbeInfo because we can't serialize a &dyn ProbeFactory
 #[derive(Debug, Serialize, Deserialize, Clone, Schema, PartialEq)]
 pub struct DebugProbeEntry {
+    /// The name of the device in the configuration file of the server. `None` for a virtual device,
+    /// which is the probe with default settings.
+    pub name: Option<String>,
     /// The name of the debug probe.
     pub identifier: String,
     /// How the probe is reached.
@@ -144,18 +147,25 @@ impl Display for DebugProbeEntry {
 }
 
 impl DebugProbeEntry {
+    /// The name of the device. A virtual device has its exact selector as its name.
+    pub fn device_name(&self) -> String {
+        let name = self.name.clone();
+        name.unwrap_or_else(|| self.transport.to_string())
+    }
+
     pub fn selector(&self) -> DebugProbeSelector {
-        match &self.transport {
+        let this = self.clone();
+        match this.transport {
             ProbeTransport::Usb(usb) => DebugProbeSelector::Usb(UsbSelector {
                 vendor_id: usb.vendor_id,
                 product_id: usb.product_id,
-                serial_number: Some(usb.serial_number.clone()),
+                serial_number: Some(usb.serial_number),
                 interface: usb.interface,
-                usb_location: usb.usb_location.clone(),
+                usb_location: usb.usb_location,
             }),
-            ProbeTransport::Tcp(address) => DebugProbeSelector::Tcp(address.clone()),
-            ProbeTransport::Unix(address) => DebugProbeSelector::Unix(address.clone()),
-            ProbeTransport::Device(address) => DebugProbeSelector::Device(address.clone()),
+            ProbeTransport::Tcp(address) => DebugProbeSelector::Tcp(address),
+            ProbeTransport::Unix(address) => DebugProbeSelector::Unix(address),
+            ProbeTransport::Device(address) => DebugProbeSelector::Device(address),
         }
     }
 }

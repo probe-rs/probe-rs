@@ -34,27 +34,40 @@ impl ProbeListItem {
             accessibility: Accessibility::Accessible,
         }
     }
+
+    /// Whether both entries are certain to be the same target.
+    ///
+    /// Identical probes that cannot be told apart have the same
+    /// [`target_selector`](DebugProbeInfo::target_selector), but this returns `false` for them.
+    pub fn is_same_target(&self, other: &Self) -> bool {
+        is_same_target_selector(&self.info.target_selector(), &other.info.target_selector())
+    }
 }
 
 /// Collects the entries of each target, which several drivers can list. Targets keep the order of
 /// their first entry.
 ///
-/// Identical probes that cannot be told apart have the same
-/// [`target_selector`](DebugProbeInfo::target_selector), but each of them is a group of its own, so
-/// that a single group is always a single target.
+/// Identical probes that cannot be told apart are a group each, so that a single group is always a
+/// single target. See [`ProbeListItem::is_same_target`].
 pub fn group_by_target(list: Vec<ProbeListItem>) -> Vec<Vec<ProbeListItem>> {
     let mut groups: Vec<(DebugProbeSelector, Vec<ProbeListItem>)> = Vec::new();
     for item in list {
         let target = item.info.target_selector();
         let group = groups
             .iter_mut()
-            .find(|(other, _)| is_one_probe(&target) && *other == target);
+            .find(|(other, _)| is_same_target_selector(other, &target));
         match group {
             Some((_, group)) => group.push(item),
             None => groups.push((target, vec![item])),
         }
     }
     groups.into_iter().map(|(_, group)| group).collect()
+}
+
+/// Whether two [`target_selector`](DebugProbeInfo::target_selector)s are certain to be the same
+/// target.
+fn is_same_target_selector(a: &DebugProbeSelector, b: &DebugProbeSelector) -> bool {
+    is_one_probe(a) && a == b
 }
 
 /// Whether only one listed probe can have the target `target`.
@@ -161,6 +174,16 @@ pub trait ProbeLister: std::fmt::Debug {
     /// List probes found by the lister, annotating each with whether it can be accessed.
     fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem>;
 
+    /// Lists the probes of each selector, like [`list_with_access`](Self::list_with_access), and
+    /// returns one list for each selector, in the same order.
+    fn list_many_with_access(
+        &self,
+        selectors: &[Option<&DebugProbeSelector>],
+    ) -> Vec<Vec<ProbeListItem>> {
+        let list = |selector: &Option<_>| self.list_with_access(*selector);
+        selectors.iter().map(list).collect()
+    }
+
     /// List probes found by the lister, with optional filtering.
     fn list(&self, selector: Option<&DebugProbeSelector>) -> Vec<DebugProbeInfo> {
         self.list_with_access(selector)
@@ -200,15 +223,27 @@ impl ProbeLister for AllProbesLister {
     }
 
     fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
-        let mut list = vec![];
         let _snapshot = DeviceSnapshot::take();
-
-        for driver in DRIVERS.read().iter() {
-            list.extend(driver.list_probes_filtered(selector));
-        }
-
-        group_by_target(list).into_iter().flatten().collect()
+        list_with_drivers(selector)
     }
+
+    /// Scans the USB devices once, so all lists show the same devices.
+    fn list_many_with_access(
+        &self,
+        selectors: &[Option<&DebugProbeSelector>],
+    ) -> Vec<Vec<ProbeListItem>> {
+        let _snapshot = DeviceSnapshot::take();
+        let list = |selector: &Option<_>| list_with_drivers(*selector);
+        selectors.iter().map(list).collect()
+    }
+}
+
+fn list_with_drivers(selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
+    let mut list = vec![];
+    for driver in DRIVERS.read().iter() {
+        list.extend(driver.list_probes_filtered(selector));
+    }
+    group_by_target(list).into_iter().flatten().collect()
 }
 
 impl Default for AllProbesLister {

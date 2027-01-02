@@ -238,9 +238,21 @@ pub async fn select_probe(
     }
 }
 
-/// Describes `entries` for a list. USB ports are shown only for probes that look the same without
-/// them.
+/// Describes `entries` for a list. Names are shown if a device of the configuration file is in the
+/// list, and USB ports only for probes that look the same without them.
 pub fn describe_entries(entries: &[DebugProbeEntry]) -> Vec<String> {
+    let has_names = entries.iter().any(|entry| entry.name.is_some());
+    fn name(entry: &DebugProbeEntry) -> &str {
+        match &entry.name {
+            None => "(defaults)",
+            // The entry already shows its selector.
+            Some(name) if *name == entry.transport.to_string() => "(configured)",
+            Some(name) => name.as_str(),
+        }
+    }
+    let width = entries.iter().map(|entry| name(entry).len()).max();
+    let width = width.unwrap_or_default();
+
     entries
         .iter()
         .map(|entry| {
@@ -253,6 +265,9 @@ pub fn describe_entries(entries: &[DebugProbeEntry]) -> Vec<String> {
                 && let Some(location) = &usb.usb_location
             {
                 line += &format!(" on USB port {location}");
+            }
+            if has_names {
+                line = format!("{:width$}  {line}", name(entry));
             }
             line
         })
@@ -596,8 +611,9 @@ mod tests {
     use super::*;
     use probe_rs_rpc::probe::{UsbLocation, UsbProbeEntry};
 
-    fn entry(serial_number: &str, port: u8) -> DebugProbeEntry {
+    fn entry(name: Option<&str>, serial_number: &str, port: u8) -> DebugProbeEntry {
         DebugProbeEntry {
+            name: name.map(str::to_owned),
             identifier: "DAP".to_owned(),
             transport: ProbeTransport::Usb(UsbProbeEntry {
                 vendor_id: 0x0d28,
@@ -616,13 +632,30 @@ mod tests {
 
     #[test]
     fn the_usb_port_is_shown_for_probes_that_look_the_same() {
-        let entries = [entry("A", 1), entry("", 2), entry("", 3)];
+        let entries = [entry(None, "A", 1), entry(None, "", 2), entry(None, "", 3)];
         assert_eq!(
             describe_entries(&entries),
             [
                 "DAP -- 0d28:0204:A (CMSIS-DAP)",
                 "DAP -- 0d28:0204: (CMSIS-DAP) on USB port 1-4.2",
                 "DAP -- 0d28:0204: (CMSIS-DAP) on USB port 1-4.3",
+            ]
+        );
+    }
+
+    #[test]
+    fn names_are_shown_if_there_are_any() {
+        let entries = [
+            entry(Some("microbit"), "A", 1),
+            entry(Some("0d28:0204:B"), "B", 2),
+            entry(None, "A", 1),
+        ];
+        assert_eq!(
+            describe_entries(&entries),
+            [
+                "microbit      DAP -- 0d28:0204:A (CMSIS-DAP)",
+                "(configured)  DAP -- 0d28:0204:B (CMSIS-DAP)",
+                "(defaults)    DAP -- 0d28:0204:A (CMSIS-DAP)",
             ]
         );
     }
