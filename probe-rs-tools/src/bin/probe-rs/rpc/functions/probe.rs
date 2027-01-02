@@ -220,14 +220,11 @@ impl Retry<'_> {
         let cancel = ctx.cancellation_token();
         let attempt = Arc::new(attempt);
         let start = Instant::now();
-        // A query with a probe comes from a device that was found before.
-        let mut is_new = query.probe.is_none();
 
         loop {
             // Only the outcome of the last attempt is reported, so that the caller
             // learns why the probe is unusable now, not why it was earlier.
-            let result = open_once(ctx, query, scope, is_new, attempt.clone()).await?;
-            is_new = false;
+            let result = open_once(ctx, query, scope, attempt.clone()).await?;
 
             let elapsed = start.elapsed();
             let done = match &result {
@@ -250,20 +247,13 @@ impl Retry<'_> {
     }
 }
 
-/// Makes one attempt. If `is_new`, no earlier attempt could find the device, so this fails if its
-/// name is unknown.
 async fn open_once<T: Send + 'static>(
     ctx: &RpcSpawnContext,
     query: &DeviceQuery,
     scope: LockScope,
-    is_new: bool,
     attempt: Arc<impl Fn(&Device) -> RpcResult<Result<T, OpenFailure>> + Send + Sync + 'static>,
 ) -> RpcResult<OpenResult<T>> {
     let Some(device) = find_device(ctx, query).await? else {
-        let error = ctx.devices().not_found(query);
-        if is_new && !probe_may_become_available(&error) {
-            return Err(error.into());
-        }
         return Ok(OpenResult::Gone);
     };
     if ctx.host_files != HostFiles::Allow && reaches_other_targets(device.probe()) {
@@ -411,17 +401,16 @@ pub(crate) mod tests {
     use crate::rpc::functions::{AllowEntry, HostFiles, ProbeAccess, RpcApp};
     use crate::rpc::probe_lock::ProbeLocks;
     use crate::util::busy_lister::BusyLister;
-    use crate::util::cli::select_probe;
+    use crate::util::cli::attach_request;
     use figment2::Figment;
     use figment2::providers::{Format as _, Toml};
     use probe_rs::architecture::arm::FullyQualifiedApAddress;
     use probe_rs::integration::{FakeProbe, Operation, ProbeLister};
-    use probe_rs::probe::{DebugProbeError, list::ProbeListItem};
+    use probe_rs::probe::list::ProbeListItem;
     use probe_rs_rpc::probe::{DebugProbeSelector as WireSelector, DeviceQuery as WireDeviceQuery};
     use probe_rs_rpc_client::{ClientError, RpcClient, TransportError};
     use std::path::PathBuf;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const TEST_CHIP_NAME: &str = "nRF52833_xxAA";
 
@@ -721,83 +710,39 @@ pub(crate) mod tests {
         assert!(matches!(result, AttachResult::Success(_)));
     }
 
-    #[tokio::test]
-    async fn a_selected_probe_stays_selected() {
-        let lister = Arc::new(busy_lister(0));
-        let probe = DebugProbeSelector::from(&lister.info);
-        let context = RpcContext::with_lister(lister, Arc::default(), HostFiles::Allow);
-        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
-        tokio::spawn(server.run());
-        let client = RpcClient::new_local_from_wire(tx, rx);
-
-        let any = WireDeviceQuery::default();
-        let query = select_probe(&client, any, true).await.unwrap();
-        let query = convert::from_wire_device_query(query);
-        assert_eq!(query.probe, Some(probe));
-    }
-
-    #[tokio::test]
-    async fn an_unknown_name_fails_without_waiting_for_the_probe() {
-        let lister = Arc::new(busy_lister(0));
-        let mut request = test_request(&lister, Some(Duration::from_secs(600)));
-        request.probe.probe = None;
-        request.probe.name = Some("typo".to_owned());
-
-        let context = RpcContext::with_lister(lister, Arc::default(), HostFiles::Allow);
-        let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
-        tokio::spawn(server.run());
-        let client = RpcClient::new_local_from_wire(tx, rx);
-
-        let error = client.attach_probe(request).await.err();
-        let error = format!("{error:?}");
-        assert!(error.contains("No device has the name 'typo'"), "{error}");
-    }
-
-    /// Drops the probe out of the list for a while after the first attempt.
-    #[derive(Debug)]
-    struct VanishingLister {
-        probe: BusyLister,
-        hidden_listings: AtomicUsize,
-    }
-
-    impl ProbeLister for VanishingLister {
-        fn open(&self, selector: &DebugProbeSelector) -> Result<Probe, DebugProbeError> {
-            self.probe.open(selector)
-        }
-
-        fn list_with_access(&self, selector: Option<&DebugProbeSelector>) -> Vec<ProbeListItem> {
-            // Once after the failed open, and twice for the next attempt.
-            if self.probe.attempts() == 1 && self.hidden_listings.fetch_add(1, Ordering::SeqCst) < 3
-            {
-                return Vec::new();
-            }
-            self.probe.list_with_access(selector)
-        }
-    }
-
-    /// The client may use the probe, but not every probe that the name stands for.
-    #[tokio::test]
-    async fn a_name_is_not_unknown_after_its_probe_was_found() {
-        let lister = Arc::new(VanishingLister {
-            probe: busy_lister(1),
-            hidden_listings: AtomicUsize::new(0),
-        });
-        let mut request = test_request(&lister.probe, Some(Duration::from_secs(30)));
-        request.probe.probe = None;
-        request.probe.name = Some("board".to_owned());
-
+    /// What `--probe text` attaches to, on a server with the device `board` on the probe of `lister`.
+    async fn cli_query(lister: Arc<BusyLister>, text: &str) -> anyhow::Result<DeviceQuery> {
+        let options = ProbeOptions {
+            probe: Some(text.to_owned()),
+            ..ProbeOptions::from(&test_request(&lister, None))
+        };
         let devices = Toml::string("board.probe = \"0012:0023\"");
-        let devices = Figment::from(devices).extract().unwrap();
-        let allow = "0012:0023:busy_serial".to_owned().try_into().unwrap();
-        let context = RpcContext::with_lister(lister.clone(), Arc::new(devices), HostFiles::Allow)
-            .with_access(ProbeAccess::Allow(vec![allow]));
+        let devices = Figment::from(devices).extract()?;
+        let context = RpcContext::with_lister(lister, Arc::new(devices), HostFiles::Allow);
         let (server, tx, rx) = RpcApp::create_server_with_context(16, context);
         tokio::spawn(server.run());
         let client = RpcClient::new_local_from_wire(tx, rx);
 
-        let result = client.attach_probe(request).await;
-        assert!(matches!(result, Ok(AttachResult::Success(_))));
-        assert!(lister.hidden_listings.load(Ordering::SeqCst) >= 3);
+        let request = attach_request(&client, options, false).await?;
+        Ok(convert::from_wire_device_query(request.probe))
+    }
+
+    #[tokio::test]
+    async fn an_attach_request_has_the_selected_device() {
+        let lister = Arc::new(busy_lister(0));
+        // The configured device, and the bare probe.
+        for name in ["board", "0012:0023:busy_serial"] {
+            let query = cli_query(lister.clone(), name).await.unwrap();
+            assert_eq!(query.name.as_deref(), Some(name));
+            assert_eq!(query.probe, Some(DebugProbeSelector::from(&lister.info)));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_name_is_reported() {
+        let result = cli_query(Arc::new(busy_lister(0)), "typo").await;
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("No device has the name 'typo'"), "{error}");
     }
 
     #[tokio::test]
