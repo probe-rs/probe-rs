@@ -118,7 +118,7 @@ impl IdfLoader {
         &self,
         flash_loader: &mut FlashLoader,
         context: &mut ImageContext<'_>,
-        elf_buffer: &Vec<u8>,
+        elf_buffer: &[u8],
     ) -> Result<(), FileDownloadError> {
         let session = &mut *context.session;
         session

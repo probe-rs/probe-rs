@@ -50,6 +50,10 @@ nusb = "0.2.8"
 serde = { version = "1", features = ["derive"] }
 yaml_serde = "0.10"
 
+# shortcut: no espflash release supports the ESP32-H21 yet, replace with a version bump once 4.8 is out.
+[patch.crates-io]
+espflash = { git = "https://github.com/esp-rs/espflash", rev = "82685d9" }
+
 [workspace.metadata.release]
 shared-version = true
 tag-name = "v{{version}}"
