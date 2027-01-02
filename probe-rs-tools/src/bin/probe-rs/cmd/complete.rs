@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::{fmt::Write, path::Path};
 
@@ -151,8 +152,9 @@ pub fn list_chips(starts_with: &str) -> Result<String> {
 /// Output will be one line per probe and print the probe selector. In zsh, the full name follows as the
 /// description of the value.
 pub fn list_probes(devices: &DeviceFinder, starts_with: &str, shell: Shell) -> Result<String> {
-    let mut output = String::new();
-    let devices = devices.find(None);
+    // Several devices can have the same probe.
+    let mut lines = BTreeSet::new();
+    let devices = devices.list();
     for entry in devices.iter().flat_map(Device::entries) {
         let probe = &entry.info;
         let selector = probe.transport.to_string();
@@ -162,11 +164,12 @@ pub fn list_probes(devices: &DeviceFinder, starts_with: &str, shell: Shell) -> R
         if shell == Shell::Zsh {
             let selector = escape_zsh_value(&selector);
             let description = escape_zsh_value(&probe.identifier);
-            writeln!(output, "{selector}[{description}]")?;
+            lines.insert(format!("{selector}[{description}]\n"));
         } else {
-            writeln!(output, "{selector}")?;
+            lines.insert(format!("{selector}\n"));
         }
     }
+    let output = lines.into_iter().collect();
     Ok(output)
 }
 
@@ -409,15 +412,13 @@ fn write_script(path: &Path, script: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::util::devices::tests::{finder, probe};
-    use std::collections::BTreeSet;
+    use crate::util::devices::tests::{finder, probe, with_interface};
     use std::thread::Builder;
 
     #[test]
     fn probes_are_completed_with_their_interface() {
-        let probes = [("A", Some(2)), ("A", Some(5)), ("B", None)];
-        let probes = probes.map(|(serial, interface)| probe(1, serial, interface));
-        let devices = finder(probes.to_vec(), "");
+        let [first, second] = [2, 5].map(|interface| with_interface(probe(1, "A", 1), interface));
+        let devices = finder(vec![first, second, probe(1, "B", 2)], "");
         let complete = |input| list_probes(&devices, input, Shell::Bash).unwrap();
 
         assert_eq!(complete(""), "0012:0001-2:A\n0012:0001-5:A\n0012:0001:B\n");
@@ -425,8 +426,23 @@ mod tests {
     }
 
     #[test]
+    fn the_probes_of_configured_devices_are_completed_once() {
+        // Interface 9 is listed only for a device that selects it.
+        let [listed, hidden] = [5, 9].map(|interface| with_interface(probe(1, "A", 1), interface));
+        let devices = r#"
+            listed.probe = "0012:0001-5"
+            hidden.probe = "0012:0001-9"
+            "0012:0002:B".probe = "0012:0002:B"
+        "#;
+        let devices = finder(vec![listed, hidden, probe(2, "B", 2)], devices);
+
+        let completions = list_probes(&devices, "", Shell::Bash).unwrap();
+        assert_eq!(completions, "0012:0001-5:A\n0012:0001-9:A\n0012:0002:B\n");
+    }
+
+    #[test]
     fn zsh_gets_escaped_selectors_with_a_description() {
-        let mut probe = probe(1, "[A]", None);
+        let mut probe = probe(1, "[A]", 1);
         probe.identifier = "Mock: [1]".to_owned();
         let devices = finder(vec![probe], "");
 

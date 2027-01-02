@@ -66,8 +66,7 @@ pub(crate) struct Config {
     /// A named set of `--key=value` pairs.
     pub presets: HashMap<String, ConfigPreset>,
 
-    /// Settings for each probe, keyed by probe selector.
-    #[serde(rename = "probes")]
+    /// The devices of this machine, by name.
     pub devices: Devices,
 }
 

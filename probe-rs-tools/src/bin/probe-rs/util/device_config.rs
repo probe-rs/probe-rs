@@ -1,4 +1,4 @@
-//! The settings of a device in the configuration file.
+//! A device in the configuration file.
 
 use std::any::Any;
 
@@ -12,14 +12,16 @@ use probe_rs::probe::{
 };
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// Settings of a device. A `None` field keeps the default.
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+/// A device and its settings. A `None` field keeps the default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeviceConfig {
+    /// The probe of the device. Each field that the selector leaves out matches every probe.
+    pub probe: DebugProbeSelector,
     /// The protocol speed in kHz, if the command does not set it.
     pub speed: Option<u32>,
     /// The wire protocol, if the command does not set it.
-    #[serde(deserialize_with = "deserialize_protocol")]
+    #[serde(default, deserialize_with = "deserialize_protocol")]
     pub protocol: Option<WireProtocol>,
     /// The reset line of the probe is connected to the target's nRESET. `probe-rs reset` then uses a
     /// pin reset. The other commands use a pin reset only on request, for example for connect under
@@ -30,6 +32,7 @@ pub struct DeviceConfig {
     /// Settings of the probe driver.
     pub driver: Option<DriverConfig>,
     /// The serial port to the target.
+    #[serde(default)]
     pub serial: SerialConfig,
 }
 
@@ -159,6 +162,18 @@ where
 }
 
 impl DeviceConfig {
+    /// The device on `probe` with default settings.
+    pub fn new(probe: DebugProbeSelector) -> Self {
+        Self {
+            probe,
+            speed: None,
+            protocol: None,
+            reset_line_connected: None,
+            driver: None,
+            serial: SerialConfig::default(),
+        }
+    }
+
     /// Applies the settings to `probe`. Call this before attach.
     pub fn apply(&self, probe: &mut Probe) -> Result<(), DebugProbeError> {
         if let Some(driver) = &self.driver {
@@ -193,8 +208,10 @@ mod tests {
     use probe_rs::probe::ftdi::{FtdiSwdConfig, PinLevel, SwdioWiring};
     use std::collections::BTreeMap;
 
-    fn parse(toml: &str) -> Option<DeviceConfig> {
-        Figment::from(Toml::string(toml)).extract().ok()
+    /// Parses a device with these settings.
+    fn parse(settings: &str) -> Option<DeviceConfig> {
+        let toml = format!("probe = \"0012:0001\"\n{settings}");
+        Figment::from(Toml::string(&toml)).extract().ok()
     }
 
     #[test]

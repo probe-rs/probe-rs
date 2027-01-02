@@ -409,18 +409,7 @@ impl From<DebugProbeInfo> for DebugProbeSelector {
 
 impl From<&DebugProbeInfo> for DebugProbeSelector {
     fn from(selector: &DebugProbeInfo) -> Self {
-        match &selector.transport {
-            ProbeTransport::Usb(selector) => DebugProbeSelector::Usb(UsbSelector {
-                vendor_id: selector.vendor_id,
-                product_id: selector.product_id,
-                serial_number: Some(selector.serial_number.clone().unwrap_or_default()),
-                interface: selector.interface,
-                usb_location: selector.usb_location.clone(),
-            }),
-            ProbeTransport::Tcp(address) => DebugProbeSelector::Tcp(address.clone()),
-            ProbeTransport::Unix(address) => DebugProbeSelector::Unix(address.clone()),
-            ProbeTransport::Device(address) => DebugProbeSelector::Device(address.clone()),
-        }
+        selector.clone().into()
     }
 }
 

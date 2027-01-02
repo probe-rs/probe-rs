@@ -9,7 +9,7 @@ use probe_rs_rpc::reset::{
     ResetCoreAndHaltRequest, ResetCoreRequest, ResetMethod, ResetTargetRequest, ResetTargetResponse,
 };
 
-use crate::rpc::functions::probe::convert::from_wire_debug_probe_selector;
+use crate::rpc::functions::probe::convert::entry_query;
 use crate::rpc::functions::probe::{
     OpenFailure, OpenOptions, find_device, open_probe, open_with_retry,
 };
@@ -59,14 +59,14 @@ async fn reset_target_impl(
     ctx: RpcSpawnContext,
     request: ResetTargetRequest,
 ) -> ResetTargetResponse {
-    let selector = from_wire_debug_probe_selector(request.attach.probe.selector());
+    let query = entry_query(&request.attach.probe);
     let open_options = OpenOptions::from(&request.attach);
     let probe_options = ProbeOptions::from(&request.attach);
     let core = request.core as usize;
 
     // Do not cycle the power for a reset that cannot work.
     if request.attach.cycle_power
-        && let Some(device) = find_device(&ctx, &selector).await?
+        && let Some(device) = find_device(&ctx, &query).await?
     {
         reset_method(request.method, device.config.reset_line_connected)?;
     }
@@ -76,7 +76,7 @@ async fn reset_target_impl(
         move |device: &Device| reset_once(&ctx, probe_options.clone(), device, request.method, core)
     };
 
-    let opened = open_with_retry(&ctx, selector, open_options, "reset", attempt).await?;
+    let opened = open_with_retry(&ctx, query, open_options, "reset", attempt).await?;
     Ok(match opened.into_opened() {
         Ok(((), _lock)) => AttachResult::Success(()),
         Err(failure) => failure,
