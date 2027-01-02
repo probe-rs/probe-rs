@@ -8,16 +8,11 @@ use probe_rs_rpc_client::RpcClient;
 use tempfile::NamedTempFile;
 
 use crate::rpc::functions::{HostFiles, ProbeAccess, RpcApp};
-use crate::util::probe_config::ProbeConfigs;
 
 #[tokio::test]
 async fn local_resolve_upload_tracks_content_changes() {
-    let (_server, tx, rx) = RpcApp::create_server(
-        16,
-        ProbeAccess::All,
-        ProbeConfigs::default(),
-        HostFiles::Allow,
-    );
+    let (_server, tx, rx) =
+        RpcApp::create_server(16, ProbeAccess::All, Default::default(), HostFiles::Allow);
     let client = RpcClient::new_local_from_wire(tx, rx);
 
     let mut file = NamedTempFile::new().unwrap();
@@ -46,12 +41,8 @@ async fn a_changed_file_replaces_its_upload() {
         std::fs::read_to_string(upload.server_path().checked(&AnyFile).unwrap())
     };
 
-    let (server, tx, rx) = RpcApp::create_server(
-        16,
-        ProbeAccess::All,
-        ProbeConfigs::default(),
-        HostFiles::Deny,
-    );
+    let (server, tx, rx) =
+        RpcApp::create_server(16, ProbeAccess::All, Default::default(), HostFiles::Deny);
     let handle = tokio::spawn(async move { server.run().await });
     let client = RpcClient::new_from_wire(tx, rx);
 
@@ -75,12 +66,8 @@ async fn a_changed_file_replaces_its_upload() {
 
 #[tokio::test]
 async fn local_server_schema_matches_the_client() {
-    let (server, tx, rx) = RpcApp::create_server(
-        16,
-        ProbeAccess::All,
-        ProbeConfigs::default(),
-        HostFiles::Allow,
-    );
+    let (server, tx, rx) =
+        RpcApp::create_server(16, ProbeAccess::All, Default::default(), HostFiles::Allow);
     let handle = tokio::spawn(async move { server.run().await });
     let client = RpcClient::new_local_from_wire(tx, rx);
 

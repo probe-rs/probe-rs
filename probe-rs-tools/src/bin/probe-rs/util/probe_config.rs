@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use probe_rs::probe::DebugProbeSelector;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::util::device_settings::{DeviceSettings, SerialConfig};
+use crate::util::device_config::{DeviceConfig, SerialConfig};
 
 /// Settings for each probe, keyed by probe selector (`VID:PID`, `VID:PID:serial` or
 /// `VID:PID-interface`).
@@ -39,9 +39,9 @@ use crate::util::device_settings::{DeviceSettings, SerialConfig};
 /// ```
 #[derive(Debug, Default, Clone, Serialize)]
 #[serde(transparent)]
-pub struct ProbeConfigs(HashMap<DebugProbeSelector, DeviceSettings>);
+pub struct Devices(HashMap<DebugProbeSelector, DeviceConfig>);
 
-impl<'de> Deserialize<'de> for ProbeConfigs {
+impl<'de> Deserialize<'de> for Devices {
     /// Parses the selectors. Two keys must not select the same probes.
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -49,7 +49,7 @@ impl<'de> Deserialize<'de> for ProbeConfigs {
     {
         let mut keys = HashMap::new();
         let mut configs = HashMap::new();
-        for (key, config) in HashMap::<String, DeviceSettings>::deserialize(deserializer)? {
+        for (key, config) in HashMap::<String, DeviceConfig>::deserialize(deserializer)? {
             let selector = key.parse::<DebugProbeSelector>().map_err(|error| {
                 serde::de::Error::custom(format!(
                     "Invalid probe selector `{key}` in `probes`: {error}"
@@ -82,9 +82,9 @@ impl SerialConfig {
     }
 }
 
-impl DeviceSettings {
+impl DeviceConfig {
     /// Sets the fields of `self` that `other` sets.
-    fn merge(&mut self, other: &DeviceSettings) {
+    fn merge(&mut self, other: &DeviceConfig) {
         self.speed = other.speed.or(self.speed);
         self.protocol = other.protocol.or(self.protocol);
         self.reset_line_connected = other.reset_line_connected.or(self.reset_line_connected);
@@ -96,11 +96,11 @@ impl DeviceSettings {
     }
 }
 
-impl ProbeConfigs {
+impl Devices {
     /// Returns the settings for `probe`. An entry with a serial number overrides an entry with an
     /// interface, which overrides an entry with neither: `VID:PID:serial` overrides `VID:PID-1`,
     /// which overrides `VID:PID`.
-    pub fn resolve(&self, probe: &DebugProbeSelector) -> DeviceSettings {
+    pub fn resolve(&self, probe: &DebugProbeSelector) -> DeviceConfig {
         let mut matching = self
             .0
             .iter()
@@ -117,7 +117,7 @@ impl ProbeConfigs {
             | DebugProbeSelector::Device(_) => (true, false),
         });
 
-        let mut resolved = DeviceSettings::default();
+        let mut resolved = DeviceConfig::default();
         for (_, config) in matching {
             resolved.merge(config);
         }
@@ -132,15 +132,15 @@ mod tests {
     use figment2::providers::{Format as _, Toml};
     use probe_rs::probe::{WireProtocol, ch347::Ch347Config, target_serial::LineState};
 
-    use crate::util::device_settings::DriverConfig;
+    use crate::util::device_config::DriverConfig;
 
-    fn configs(toml: &str) -> ProbeConfigs {
+    fn configs(toml: &str) -> Devices {
         Figment::from(Toml::string(toml)).extract().unwrap()
     }
 
     fn is_rejected(toml: &str) -> bool {
         Figment::from(Toml::string(toml))
-            .extract::<ProbeConfigs>()
+            .extract::<Devices>()
             .is_err()
     }
 
@@ -183,7 +183,7 @@ mod tests {
 
         assert_eq!(
             configs.resolve(&probe("1111:2222")),
-            DeviceSettings::default()
+            DeviceConfig::default()
         );
     }
 

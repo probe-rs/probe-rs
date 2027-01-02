@@ -773,7 +773,7 @@ impl RpcClient {
     }
 
     /// Resets the target with the reset line of the probe or through the debug interface. The
-    /// probe settings select the method if the request does not.
+    /// device settings select the method if the request does not.
     pub async fn reset_target(
         &self,
         request: ResetTargetRequest,

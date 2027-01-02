@@ -8,13 +8,14 @@ use probe_rs::probe::{
 };
 
 use crate::rpc::functions::ProbeAccess;
-use crate::util::device_settings::DeviceSettings;
-use crate::util::probe_config::ProbeConfigs;
+use crate::util::device_config::DeviceConfig;
+
+pub use crate::util::probe_config::Devices;
 
 /// One target of a connected probe.
 #[derive(Debug, Clone)]
 pub struct Device {
-    pub settings: DeviceSettings,
+    pub config: DeviceConfig,
     /// The ways to reach the target, the preferred one first. Never empty.
     entries: Vec<ProbeListItem>,
 }
@@ -40,19 +41,19 @@ pub fn list_entries(devices: &[Device]) -> Vec<DebugProbeInfo> {
 #[derive(Clone, Debug)]
 pub struct DeviceFinder {
     lister: Arc<dyn ProbeLister + Send + Sync>,
-    configs: Arc<ProbeConfigs>,
+    devices: Arc<Devices>,
     access: ProbeAccess,
 }
 
 impl DeviceFinder {
     pub fn new(
         lister: Arc<dyn ProbeLister + Send + Sync>,
-        configs: Arc<ProbeConfigs>,
+        devices: Arc<Devices>,
         access: ProbeAccess,
     ) -> Self {
         Self {
             lister,
-            configs,
+            devices,
             access,
         }
     }
@@ -71,8 +72,8 @@ impl DeviceFinder {
         targets
             .map(|entries| {
                 let selector = DebugProbeSelector::from(&entries[0].info);
-                let settings = self.configs.resolve(&selector);
-                Device { settings, entries }
+                let config = self.devices.resolve(&selector);
+                Device { config, entries }
             })
             .collect()
     }
@@ -81,7 +82,7 @@ impl DeviceFinder {
     pub fn open(&self, device: &Device) -> Result<Probe, DebugProbeError> {
         let selector = DebugProbeSelector::from(device.probe());
         let mut probe = self.lister.open(&selector)?;
-        device.settings.apply(&mut probe)?;
+        device.config.apply(&mut probe)?;
         Ok(probe)
     }
 

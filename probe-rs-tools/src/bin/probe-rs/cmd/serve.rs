@@ -40,7 +40,7 @@ use self::login::{LoginListener, PendingLogin};
 use crate::{
     rpc::functions::{HostFiles, ProbeAccess, RpcApp, RpcContext},
     rpc::probe_lock::ProbeLocks,
-    util::{probe_config::ProbeConfigs, pwr},
+    util::{devices::Devices, pwr},
 };
 
 mod login;
@@ -95,7 +95,7 @@ impl ServerConfig {
     /// Creates the RPC context of a connection that can use the probes in `access`.
     fn rpc_context(&self, access: ProbeAccess, probes: &SharedProbes) -> RpcContext {
         let lister = Arc::new(AllProbesLister::new());
-        RpcContext::with_lister(lister, probes.configs.clone(), HostFiles::Deny)
+        RpcContext::with_lister(lister, probes.devices.clone(), HostFiles::Deny)
             .with_probe_locks(ProbeLocks::new(probes.lock_dir.path()))
             .with_access(access)
             .with_max_read_size(self.max_read_size.unwrap_or(DEFAULT_MAX_READ_SIZE))
@@ -218,7 +218,7 @@ fn new_token() -> Result<String, getrandom::Error> {
 
 /// What the connections know about the probes.
 struct SharedProbes {
-    configs: Arc<ProbeConfigs>,
+    devices: Arc<Devices>,
     lock_dir: TempDir,
     /// If a cleanup deletes the folder of an idle server, another user can create it.
     #[cfg(unix)]
@@ -226,10 +226,10 @@ struct SharedProbes {
 }
 
 impl SharedProbes {
-    fn new(configs: ProbeConfigs) -> std::io::Result<Self> {
+    fn new(devices: Devices) -> std::io::Result<Self> {
         let lock_dir = tempfile::tempdir()?;
         Ok(Self {
-            configs: Arc::new(configs),
+            devices: Arc::new(devices),
             #[cfg(unix)]
             _lock_dir_lock: crate::rpc::probe_lock::lock_dir(lock_dir.path())?,
             lock_dir,
@@ -383,11 +383,7 @@ pub struct Cmd {
 }
 
 impl Cmd {
-    pub async fn run(
-        self,
-        config: ServerConfig,
-        probe_configs: ProbeConfigs,
-    ) -> anyhow::Result<()> {
+    pub async fn run(self, config: ServerConfig, devices: Devices) -> anyhow::Result<()> {
         config.validate()?;
 
         if config.users.is_empty() {
@@ -404,7 +400,7 @@ impl Cmd {
             pwr::power_enable().await?;
         }
 
-        let probes = SharedProbes::new(probe_configs)?;
+        let probes = SharedProbes::new(devices)?;
 
         #[cfg(unix)]
         if let Some(socket_path) = config.socket_path() {
@@ -820,14 +816,14 @@ mod tests {
     use std::time::{Duration, Instant};
     use tokio_tungstenite::tungstenite::Message;
 
-    fn no_configs() -> SharedProbes {
-        SharedProbes::new(ProbeConfigs::default()).unwrap()
+    fn no_devices() -> SharedProbes {
+        SharedProbes::new(Devices::default()).unwrap()
     }
 
     #[cfg(unix)]
     #[test]
     fn a_cleanup_skips_the_lock_folder_of_an_idle_server() {
-        let probes = no_configs();
+        let probes = no_devices();
 
         // `systemd-tmpfiles` skips a folder that it cannot lock.
         let lock = File::open(probes.lock_dir.path()).unwrap().try_lock();
@@ -1006,7 +1002,7 @@ mod tests {
             max_read_size: Some(1024),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, &no_configs());
+        let context = config.rpc_context(ProbeAccess::All, &no_devices());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
 
@@ -1056,7 +1052,7 @@ mod tests {
             max_upload_size: Some(LIMIT as u64),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, &no_configs());
+        let context = config.rpc_context(ProbeAccess::All, &no_devices());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_from_wire(tx, rx);
@@ -1088,7 +1084,7 @@ mod tests {
             max_uploads: Some(1),
             ..ServerConfig::default()
         };
-        let context = config.rpc_context(ProbeAccess::All, &no_configs());
+        let context = config.rpc_context(ProbeAccess::All, &no_devices());
         let (server, tx, rx) = RpcApp::create_server_with_context(SERVER_DEPTH, context);
         let server = tokio::spawn(server.run());
         let client = RpcClient::new_from_wire(tx, rx);
@@ -1115,7 +1111,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         // No users, so every login fails.
-        let server = serve_websockets(listener, ServerConfig::default(), no_configs());
+        let server = serve_websockets(listener, ServerConfig::default(), no_devices());
 
         let client = async {
             let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/worker"))
@@ -1148,7 +1144,7 @@ mod tests {
     async fn a_too_long_login_closes_the_websocket() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = serve_websockets(listener, ServerConfig::default(), no_configs());
+        let server = serve_websockets(listener, ServerConfig::default(), no_devices());
 
         let client = async {
             let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/worker"))
@@ -1201,7 +1197,7 @@ mod tests {
             max_waiting_logins_per_ip: Some(1),
             ..ServerConfig::default()
         };
-        serve_websockets(listener, config, no_configs()).await
+        serve_websockets(listener, config, no_devices()).await
     }
 
     async fn log_in(address: std::net::SocketAddr) -> ClientWebsocket {

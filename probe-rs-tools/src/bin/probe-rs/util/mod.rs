@@ -3,7 +3,7 @@ pub mod busy_lister;
 pub mod cargo;
 pub mod cli;
 pub mod common_options;
-pub mod device_settings;
+pub mod device_config;
 pub mod devices;
 pub mod flash;
 pub mod logging;
